@@ -249,3 +249,34 @@ CREATE TABLE IF NOT EXISTS period_scores (
  FOREIGN KEY(owner_id,period) REFERENCES period_score_plans(owner_id,period),
  FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id)
 );
+-- Quick grade sheets keep an unclassified score matrix separate until the teacher
+-- identifies what was evaluated. Resolving a column copies its scores to grades.
+CREATE TABLE IF NOT EXISTS quick_grade_batches (
+ id uuid PRIMARY KEY, owner_id text NOT NULL, course_id uuid NOT NULL, period text NOT NULL,
+ title text NOT NULL DEFAULT '', revision integer NOT NULL DEFAULT 0 CHECK(revision>=0),
+ created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(id,owner_id),
+ FOREIGN KEY(course_id,owner_id) REFERENCES courses(id,owner_id),
+ FOREIGN KEY(owner_id,period) REFERENCES evaluation_plans(owner_id,period)
+);
+CREATE TABLE IF NOT EXISTS quick_grade_columns (
+ id uuid PRIMARY KEY, owner_id text NOT NULL, batch_id uuid NOT NULL, label text NOT NULL,
+ max_points numeric NOT NULL CHECK(max_points>0 AND max_points<=10000), position integer NOT NULL DEFAULT 1 CHECK(position>0),
+ activity_id uuid, title text, category text,
+ UNIQUE(id,batch_id,owner_id),
+ UNIQUE(batch_id,position),
+ FOREIGN KEY(batch_id,owner_id) REFERENCES quick_grade_batches(id,owner_id) ON DELETE CASCADE,
+ FOREIGN KEY(activity_id,owner_id) REFERENCES activities(id,owner_id),
+ CHECK(category IS NULL OR category IN ('exam','participation','notebook','sequence','homework','extra'))
+);
+ALTER TABLE quick_grade_columns ADD COLUMN IF NOT EXISTS position integer NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS quick_grade_scores (
+ owner_id text NOT NULL, batch_id uuid NOT NULL, column_id uuid NOT NULL, course_id uuid NOT NULL, student_id uuid NOT NULL,
+ score numeric CHECK(score IS NULL OR score>=0),
+ PRIMARY KEY(column_id,student_id),
+ FOREIGN KEY(column_id,batch_id,owner_id) REFERENCES quick_grade_columns(id,batch_id,owner_id) ON DELETE CASCADE,
+ FOREIGN KEY(batch_id,owner_id) REFERENCES quick_grade_batches(id,owner_id) ON DELETE CASCADE,
+ FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id)
+);
+CREATE INDEX IF NOT EXISTS idx_quick_grade_batches_course ON quick_grade_batches(owner_id,course_id,period,updated_at DESC);
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS quick_capture boolean NOT NULL DEFAULT false;

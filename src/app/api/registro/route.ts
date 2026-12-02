@@ -4,6 +4,7 @@ import { getDatabase } from '@/lib/db';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
 import { AppError, ActivityInput, AttendanceInput, DailyAssessmentInput, GradesInput, RosterRow, SharedActivityInput } from '@/lib/model';
+import { createQuickGradeBatch, editQuickGradeColumn, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '@/lib/quick-grades';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,6 +48,7 @@ export async function GET(req:NextRequest) {
       case 'competency-summary': data=await service.competencySummary(owner,q.get('courseId')||''); break;
       case 'teacher-ledger': data=await service.teacherLedger(owner,q.get('period')||undefined,q.get('courseId')||undefined); break;
       case 'period-sheet': data=await service.periodSheet(owner,q.get('period')||'P2',q.get('courseId')||'');break;
+      case 'quick-grades': data=await getQuickGradeSheet(await getDatabase(),owner,q.get('courseId')||'',q.get('period')||'P2');break;
       case 'audit': data=await service.audit(owner); break;
       case 'export': return new NextResponse(JSON.stringify(await service.exportData(owner),null,2),{headers:{...headers,'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="registro-docente-respaldo.json"'}});
       default: return NextResponse.json({error:'Operación no reconocida.'},{status:400,headers});
@@ -85,6 +87,10 @@ export async function POST(req:NextRequest) {
       case 'manage-roster': data=await service.manageRoster(owner,body.input);break;
       case 'period-sheet-plan': data=await service.savePeriodSheetPlan(owner,body.input);break;
       case 'period-sheet-grades': data=await service.savePeriodSheetGrades(owner,body.input);break;
+      case 'quick-grade-create': data=await createQuickGradeBatch(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-save': data=await saveQuickGradeScores(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-edit-column': data=await editQuickGradeColumn(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-assign': data=await resolveQuickGradeColumn(await getDatabase(),owner,body.input);break;
       case 'curriculum-sequence': data=await service.saveCurriculumSequence(owner,body.input);break;
       case 'sequence': {const input=body.input as {period?:unknown;sequence?:unknown}|null;if(typeof input?.period!=='string')throw new AppError(400,'Selecciona un período para guardar la secuencia.');data=await service.savePlanSequence(owner,input.period,input.sequence as NonNullable<import('@/lib/model').EvaluationPlan['sequence']>);break;}
       case 'plan': data=await service.updatePlan(owner,body.input as import('@/lib/model').EvaluationPlan);break;
