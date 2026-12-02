@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { createTestDatabase } from '../src/lib/db';
+import { RegistroService } from '../src/lib/service';
+import { createQuickGradeBatch, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '../src/lib/quick-grades';
+
+const root=path.resolve('.local'),directory=path.join(root,`quick-grade-matrix-${randomUUID()}`);
+let db:Awaited<ReturnType<typeof createTestDatabase>>;let service:RegistroService;let owner='quick-grade-matrix-teacher';
+before(async()=>{await mkdir(directory,{recursive:true});db=await createTestDatabase(path.join(directory,'postgres'));service=new RegistroService(db,{today:()=> '2026-11-20'});});
+after(async()=>{await db?.close();const resolved=path.resolve(directory);assert.ok(resolved.startsWith(root+path.sep));assert.ok(path.basename(resolved).startsWith('quick-grade-matrix-'));await rm(resolved,{recursive:true,force:true});});
+
+test('la matriz rápida guarda notas por estudiante sin afectar el libro hasta clasificar la columna',async()=>{
+ const plan=(await service.bootstrap(owner)).plan;const period=plan.period as 'P1'|'P2'|'P3'|'P4';
+ const course=await service.createCourse(owner,{code:'6Q',name:'Prueba rápida',startDate:plan.startDate,endDate:plan.endDate});
+ const students=await service.importRoster(owner,course.id,[{externalId:'one',number:1,name:'Ana Prueba'},{externalId:'two',number:2,name:'Luis Prueba'}]);
+ const created=await createQuickGradeBatch(db,owner,{courseId:course.id,period,title:'Segunda parte',columns:[{label:'Examen',maxPoints:15},{label:'Libreta',maxPoints:5},{label:'Tarea',maxPoints:2}]});
+ let sheet=await getQuickGradeSheet(db,owner,course.id,period);const batch=sheet.batches[0]!;const exam=batch.columns.find(item=>item.label==='Examen')!;
+ assert.equal(sheet.students.length,2);assert.equal(sheet.batches.length,1);assert.equal(sheet.batches[0]!.title,'Segunda parte');
+ await assert.rejects(saveQuickGradeScores(db,owner,{batchId:batch.id,revision:batch.revision,rows:[{studentId:students[0]!.id,scores:{[exam.id]:16}},{studentId:students[1]!.id,scores:{[exam.id]:0}}]}),/máximo/);
+ const saved=await saveQuickGradeScores(db,owner,{batchId:batch.id,revision:batch.revision,rows:[{studentId:students[0]!.id,scores:{[exam.id]:12}},{studentId:students[1]!.id,scores:{[exam.id]:0}}]});
+ sheet=await getQuickGradeSheet(db,owner,course.id,period);assert.equal(sheet.batches[0]!.revision,saved.revision);assert.equal(sheet.batches[0]!.scores[students[0]!.id]?.[exam.id],12);
+ assert.equal((await db.query('SELECT COUNT(*) AS count FROM grades WHERE owner_id=$1',[owner])).rows[0]!.count,0,'las notas aún sin clasificar se conservan aparte y no cambian el cálculo oficial');
+ const linked=await resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:exam.id,title:'Examen de cierre',category:'exam',date:plan.startDate});
+ assert.equal(linked.savedRows,2);assert.equal(linked.title,'Examen de cierre');
+ const grades=await service.grades(owner,linked.activityId);assert.equal(grades.activity.title,'Examen de cierre');assert.equal(grades.activity.maxPoints,15);assert.equal(grades.rows.find(row=>row.studentId===students[0]!.id)?.score,12);assert.equal(grades.rows.find(row=>row.studentId===students[1]!.id)?.score,0);
+ const report=await service.report(owner,course.id,students[0]!.id,period);const item=report.grades.find(row=>row.activityId===linked.activityId)!;assert.ok(item);assert.equal(item.quickCapture,true);assert.equal(item.countedInPeriod,true);assert.equal(item.score,12);
+ const after=await getQuickGradeSheet(db,owner,course.id,period);assert.equal(after.batches[0]!.columns.find(column=>column.id===exam.id)!.activityId,linked.activityId);
+ const notebook=after.batches[0]!.columns.find(item=>item.label==='Libreta')!,task=after.batches[0]!.columns.find(item=>item.label==='Tarea')!;
+ const savedPending=await saveQuickGradeScores(db,owner,{batchId:batch.id,revision:after.batches[0]!.revision,rows:[{studentId:students[0]!.id,scores:{[notebook.id]:4,[task.id]:2}},{studentId:students[1]!.id,scores:{[notebook.id]:3,[task.id]:1}}]});
+ assert.equal(savedPending.savedRows,2);const preserved=await getQuickGradeSheet(db,owner,course.id,period);assert.equal(preserved.batches[0]!.scores[students[0]!.id]?.[exam.id],12,'guardar otras columnas no altera la que ya fue integrada');
+ const notebookLinked=await resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:savedPending.revision,columnId:notebook.id,title:'Revisión de libreta',category:'notebook',date:plan.startDate});
+ const notebookReport=await service.report(owner,course.id,students[0]!.id,period);assert.equal(notebookReport.grades.find(row=>row.activityId===notebookLinked.activityId)?.included,true);assert.equal(notebookReport.categories.find(row=>row.key==='notebook')?.points,4,'la nota directa de libreta entra a la categoría seleccionada');
+ await assert.rejects(resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:savedPending.revision,columnId:exam.id,title:'Duplicado',category:'exam',date:plan.startDate}),/cambió/);
+ assert.notEqual(created.batches[0]?.id,undefined);
+});
+
+test('la matriz rápida valida pertenencia de curso, período y actividad antes de transferir notas',async()=>{
+ const plan=(await service.bootstrap(owner)).plan;const period=plan.period as 'P1'|'P2'|'P3'|'P4';const course=await service.createCourse(owner,{code:'6R',name:'Curso aislado',startDate:plan.startDate,endDate:plan.endDate});
+ const students=await service.importRoster(owner,course.id,[{externalId:'one',number:1,name:'Ana'}]);
+ const other=await service.createCourse(owner,{code:'6S',name:'Otro curso',startDate:plan.startDate,endDate:plan.endDate});
+ const outsiders=await service.importRoster(owner,other.id,[{externalId:'one',number:1,name:'Alicia'}]);
+ const sheet=await createQuickGradeBatch(db,owner,{courseId:course.id,period,columns:[{label:'Columna 1',maxPoints:10}]});const batch=sheet.batches[0]!;const column=batch.columns[0]!;
+ const otherActivity=await service.createActivity(owner,{courseId:other.id,period,category:'exam',title:'Actividad ajena',date:plan.startDate,maxPoints:10,requestId:randomUUID()});
+ await assert.rejects(saveQuickGradeScores(db,owner,{batchId:batch.id,revision:batch.revision,rows:[{studentId:outsiders[0]!.id,scores:{[column.id]:5}}]}),/ajenos/);
+ await assert.rejects(resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:batch.revision,columnId:column.id,activityId:otherActivity.id}),/no pertenece/);
+ assert.equal(students.length,1);
+});

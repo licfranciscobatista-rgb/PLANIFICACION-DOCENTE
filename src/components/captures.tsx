@@ -6,6 +6,7 @@ import type { Activity, AttendanceMark, AttendanceView, ClassLessonType, Course,
 import { apiPost, downloadJson, errorText, useRemote } from '@/lib/client';
 import { AttendanceWorkbookImportPanel } from './attendance-workbook-import';
 import PeriodEvaluationPanel from './period-evaluation';
+import { QuickGradeMatrix } from './quick-grade-matrix';
 import { suggestTeacherBlock } from '@/lib/timetable';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 
@@ -214,16 +215,19 @@ function AttendanceCapture({initial,courseCode,today,onReload,mode}:{initial:Att
 }
 export function GradesPanel({mode,course,activities,selectedActivityId,period,onOpenActivities,onConfigureActivity,onOpenPlan}:{mode:'activities'|'quick';course:Course;activities:Activity[];selectedActivityId?:string;period:string;onOpenActivities:()=>void;onConfigureActivity:(activityId:string,courseId:string)=>void;onOpenPlan:()=>void}){
   const [quickCapture,setQuickCapture]=useState<PeriodSheetCaptureKey|null>(null);
+  const [matrixOpen,setMatrixOpen]=useState(false);
   const list=activities.filter(a=>a.courseId===course.id&&(a.activeForGrading??true)&&isActivityEvaluationReady(a));
   const sameCategoryActivityCount=quickCapture&&quickCapture!=='discipline'?list.filter(activity=>activity.period===period&&activity.category===(quickCapture==='participation'?'participation':quickCapture)).length:0;
   const [selected,setSelected]=useState(selectedActivityId||list[0]?.id||'');useEffect(()=>{if(selectedActivityId)setSelected(selectedActivityId);},[selectedActivityId]);const id=list.some(a=>a.id===selected)?selected:list[0]?.id||'';
   const remote=useRemote<GradesView>('grades',{activityId:id},mode==='activities'&&Boolean(id));
-  return <><div className="section-heading"><div><p className="eyebrow">{mode==='quick'?'CAPTURA DIRECTA':'EVALUACIÓN'}</p><h1>{mode==='quick'?'Calificar':'Calificar actividad'}</h1><p className="muted">{mode==='quick'?'Elige una categoría para abrir su lista de estudiantes. La captura se guarda en el período activo.':`La actividad se prepara una vez para ${course.code}. Aquí calificas a toda la lista del curso en una sola matriz; no se crea una actividad por estudiante.`}</p></div></div>
+  return <><div className="section-heading"><div><p className="eyebrow">{mode==='quick'?'CAPTURA DIRECTA':'EVALUACIÓN'}</p><h1>{mode==='quick'?'Calificar':'Calificar actividad'}</h1><p className="muted">{mode==='quick'?'Pon las notas ahora en una matriz. Puedes explicar y clasificar cada columna después.':`La actividad se prepara una vez para ${course.code}. Aquí calificas a toda la lista del curso en una sola matriz; no se crea una actividad por estudiante.`}</p></div></div>
   {mode==='quick'?<>
-    <div className="panel quick-capture-menu"><div className="section-heading"><div><h2>¿Qué vas a calificar?</h2><p className="muted">Cada botón abre una captura separada para el curso seleccionado.</p></div></div><div className="toolbar quick-capture-buttons" role="tablist" aria-label="Capturas directas">
+    <section className="panel quick-matrix-entry"><div><p className="eyebrow">ENTRADA DIRECTA · {course.code}</p><h2>¿Necesitas poner notas ahora?</h2><p>Abre una matriz tipo Excel, escribe los puntajes de la lista y guárdalos. No necesitas crear ni programar la actividad antes.</p></div><button type="button" className="button primary" aria-expanded={matrixOpen} onClick={()=>{setMatrixOpen(value=>!value);setQuickCapture(null);}}><span>{matrixOpen?'Cerrar matriz':'Calificar sin programar'}</span></button></section>
+    {matrixOpen&&<QuickGradeMatrix course={course} period={period}/>}
+    {!matrixOpen&&<div className="panel quick-capture-menu"><div className="section-heading"><div><h2>Otras capturas directas</h2><p className="muted">Estas opciones siguen usando el reparto de categorías ya configurado.</p></div></div><div className="toolbar quick-capture-buttons" role="tablist" aria-label="Capturas directas por categoría">
       {([['participation','Participación'],['discipline','Disciplina'],['exam','Examen'],['notebook','Libreta']] as [PeriodSheetCaptureKey,string][]).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={quickCapture===key} className={'button '+(quickCapture===key?'primary':'secondary')} onClick={()=>setQuickCapture(key)}>{label}</button>)}
-    </div></div>
-    {quickCapture?<PeriodEvaluationPanel courses={[course]} period={period} captureType={quickCapture} sameCategoryActivityCount={sameCategoryActivityCount} onOpenPlan={onOpenPlan}/>:<div className="empty-state"><h2>Selecciona qué vas a calificar</h2><p>Las actividades preparadas están aparte y no se cambian desde estas capturas.</p></div>}
+    </div></div>}
+    {!matrixOpen&&quickCapture&&<PeriodEvaluationPanel courses={[course]} period={period} captureType={quickCapture} sameCategoryActivityCount={sameCategoryActivityCount} onOpenPlan={onOpenPlan}/>}
   </>:<>
   {list.length>0&&<div className="panel activity-selector"><label>Actividad preparada para {course.code}<select value={id} onChange={e=>setSelected(e.target.value)}>{list.map(a=><option value={a.id} key={a.id}>{a.date+' · '+(a.sequenceCode?a.sequenceCode+' · ':'')+a.title+' / '+a.maxPoints}</option>)}</select></label><p className="muted">Esta actividad corresponde al curso completo. Al abrirla verás una fila por estudiante y podrás guardar las notas del grupo juntas.</p></div>}
     {!id?<div className="empty-state"><h2>No hay actividades listas para calificar</h2><p>Una actividad aparece aquí cuando ya está asignada y configurada.</p><button className="button secondary" onClick={onOpenActivities}>Revisar Actividades</button></div>:remote.data?<GradeCapture key={id+remote.data.activity.revision} initial={remote.data} course={course} onOpenActivities={onOpenActivities} onConfigureActivity={onConfigureActivity}/>:<Loader error={remote.error}/>}</>}
