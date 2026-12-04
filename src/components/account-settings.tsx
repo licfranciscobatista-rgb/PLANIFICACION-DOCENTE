@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Check, KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import { Check, Eye, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { createAuthClient } from '@neon/auth/next';
+import Link from 'next/link';
 
 const authClient = createAuthClient();
 
@@ -56,6 +57,11 @@ export default function AccountSettings({ email }: { email: string }) {
       <div className="account-card-icon"><Mail size={20}/></div>
       <div className="account-identity-copy"><h2 id="account-email-title">Correo de la cuenta</h2><p className="muted">Este es el correo usado para iniciar sesión y recuperar el acceso.</p></div>
       <div className="account-email-value">{email || 'No disponible en esta sesión'}</div>
+    </section>
+
+    <section className="panel account-password-card" aria-labelledby="account-supervision-title">
+      <div className="account-panel-heading"><div><p className="eyebrow">ACOMPAÑAMIENTO</p><h2 id="account-supervision-title">Supervisión del registro</h2><p className="muted">Autoriza la consulta de asistencia y calificaciones, o canjea una invitación de otro docente.</p></div><div className="account-card-icon"><Eye size={20}/></div></div>
+      <div className="account-form-footer" style={{ paddingTop: 18 }}><p><ShieldCheck size={15}/> Los permisos de supervisión son de solo lectura.</p><Link href="/supervision" className="button secondary">Abrir supervisión</Link></div>
     </section>
 
     <section className="panel account-password-card" aria-labelledby="account-password-title">

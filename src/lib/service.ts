@@ -97,6 +97,7 @@ export class RegistroService {
  private validateOwner(ownerId: string) { if (typeof ownerId !== "string" || ownerId.length < 1 || ownerId.length > 200) throw new AppError(401, "La sesión de usuario no es válida."); }
  private async ensureOwner(ownerId: string) {
   this.validateOwner(ownerId);
+  if (this.options.readOnly) return;
   await this.db.transaction(async tx => {
    const created = await tx.query("INSERT INTO workspaces(owner_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING owner_id", [ownerId]);
    if (created.rows.length) {
