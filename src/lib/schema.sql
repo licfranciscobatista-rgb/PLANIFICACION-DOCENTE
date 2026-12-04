@@ -280,3 +280,19 @@ CREATE TABLE IF NOT EXISTS quick_grade_scores (
 );
 CREATE INDEX IF NOT EXISTS idx_quick_grade_batches_course ON quick_grade_batches(owner_id,course_id,period,updated_at DESC);
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS quick_capture boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS supervision_access (
+ id uuid PRIMARY KEY,
+ owner_id text NOT NULL REFERENCES workspaces(owner_id),
+ owner_label text NOT NULL,
+ email text NOT NULL,
+ code_hash text UNIQUE,
+ viewer_id text,
+ invite_expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
+ access_expires_at timestamptz,
+ revoked_at timestamptz,
+ CHECK(viewer_id IS NULL OR viewer_id <> owner_id),
+ CHECK((viewer_id IS NULL) = (access_expires_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_supervision_owner ON supervision_access(owner_id);
+CREATE INDEX IF NOT EXISTS idx_supervision_viewer ON supervision_access(viewer_id) WHERE revoked_at IS NULL;
