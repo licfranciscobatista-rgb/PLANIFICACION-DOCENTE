@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flujo del registro docente</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111111,#f2f3f5);--mut:light-dark(#5b6068,#9aa1ab);--rule:light-dark(#e6e7ea,#262a31);
+--blue:#0a5cff;--red:#e6261f;--amber:#ffb400;--green:#00a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.05;font-weight:800;margin:0 0 14px;letter-spacing:-.01em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:800;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{font-size:18px;color:var(--mut);max-width:62ch}
+nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+nav a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px 8px 10px;border:2px solid var(--rule);border-radius:999px;color:var(--ink);text-decoration:none;font-weight:600}
+nav a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+nav i{width:28px;height:8px;border-radius:4px;display:block}
+section{border-top:6px solid var(--ink)}
+.sub{color:var(--mut);margin-bottom:18px}
+.map{overflow-x:auto;margin-inline:-4px;padding:4px}
+svg{display:block;width:100%;min-width:860px;height:auto;font-family:Figtree,system-ui,sans-serif}
+.n{font-size:15px;font-weight:800;fill:currentColor}
+.d{font-size:13px;fill:var(--mut)}
+.st{fill:var(--bg);stroke-width:4}
+.ix{fill:var(--bg);stroke:var(--ink);stroke-width:5}
+figcaption{color:var(--mut);font-size:15px;margin-top:10px;max-width:70ch}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0;border-top:2px solid var(--ink);margin-top:10px}
+.rules div{padding:16px 18px 18px 0;border-bottom:1px solid var(--rule)}
+.rules b{display:block;font-size:17px;margin-bottom:4px}
+.rules span{color:var(--mut)}
+ol{margin:10px 0 0;padding-left:22px;max-width:75ch}
+ol li{margin-bottom:10px}
+ol b{font-weight:800}
+.note{font-size:14px;color:var(--mut);margin-top:18px}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Flujo del registro docente</h1>
+<p class="lead">Tres líneas que se cruzan en dos estaciones: el curso preparado alimenta el trabajo diario y las calificaciones, y todo desemboca en el libro del período.</p>
+<nav aria-label="Secciones">
+<a href="#preparacion"><i style="background:var(--blue)"></i>Preparación</a>
+<a href="#diario"><i style="background:var(--amber)"></i>Trabajo diario</a>
+<a href="#calificaciones"><i style="background:var(--green)"></i>Calificaciones</a>
+<a href="#reglas"><i style="background:var(--ink)"></i>Reglas que bloquean</a>
+</nav>
+</div></header>
+
+<section class="band" id="preparacion"><div class="wrap">
+<h2>Preparación: el curso por un lado, la planificación por otro</h2>
+<p class="sub">Las dos ramas son independientes: la secuencia no necesita la nómina, y la nómina no necesita la secuencia.</p>
+<figure style="margin:0">
+<div class="map">
+<svg viewBox="0 0 1200 300" role="img" aria-label="Desde el inicio de sesión salen dos líneas: la del curso (crear curso, lista, horario, plan de evaluación) y la de planificación (secuencia, revisar, distribuir P1 a P4, activar por curso, puntos o rúbrica); ambas llegan a Listo para trabajar.">
+<path d="M150 150 L220 80 L940 80 L1010 150" fill="none" stroke="var(--blue)" stroke-width="10" stroke-linejoin="round"/>
+<path d="M150 150 L220 220 L940 220 L1010 150" fill="none" stroke="var(--red)" stroke-width="10" stroke-linejoin="round"/>
+<g stroke="var(--blue)">
+<circle class="st" cx="300" cy="80" r="10"/><circle class="st" cx="490" cy="80" r="10"/><circle class="st" cx="680" cy="80" r="10"/><circle class="st" cx="870" cy="80" r="10"/>
+</g>
+<g stroke="var(--red)">
+<circle class="st" cx="280" cy="220" r="10"/><circle class="st" cx="440" cy="220" r="10"/><circle class="st" cx="600" cy="220" r="10"/><circle class="st" cx="760" cy="220" r="10"/><circle class="st" cx="910" cy="220" r="10"/>
+</g>
+<circle class="ix" cx="150" cy="150" r="16"/><circle class="ix" cx="1010" cy="150" r="16"/>
+<g text-anchor="middle">
+<text x="300" y="38" class="n">Crear curso</text><text x="300" y="56" class="d">código, días y bloques</text>
+<text x="490" y="38" class="n">Lista del curso</text><text x="490" y="56" class="d">o importar nómina de Excel</text>
+<text x="680" y="38" class="n">Horario docente</text><text x="680" y="56" class="d">franjas de cada curso</text>
+<text x="870" y="38" class="n">Plan de evaluación</text><text x="870" y="56" class="d">pesos por período</text>
+<text x="280" y="256" class="n">Secuencia</text><text x="280" y="274" class="d">subida o manual</text>
+<text x="440" y="256" class="n">Revisar</text><text x="440" y="274" class="d">actividades e indicadores</text>
+<text x="600" y="256" class="n">Distribuir</text><text x="600" y="274" class="d">entre P1–P4</text>
+<text x="760" y="256" class="n">Activar</text><text x="760" y="274" class="d">por curso y período</text>
+<text x="910" y="256" class="n">Calificación</text><text x="910" y="274" class="d">puntos o rúbrica</text>
+</g>
+<text x="126" y="146" text-anchor="end" class="n">Inicio</text><text x="126" y="164" text-anchor="end" class="d">de sesión</text>
+<text x="1036" y="146" class="n">Listo para</text><text x="1036" y="164" class="d">trabajar</text>
+</svg>
+</div>
+<figcaption>El plan de evaluación (pesos por categoría, provisional o confirmado) es lo que después da el total del libro de calificaciones.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="diario"><div class="wrap">
+<h2>Trabajo diario: el horario abre la sesión correcta</h2>
+<p class="sub">La asistencia valida contra la misma nómina que usan las calificaciones.</p>
+<figure style="margin:0">
+<div class="map">
+<svg viewBox="0 0 1200 310" role="img" aria-label="Línea del trabajo diario: el horario detecta el bloque de hoy, se comprueba si la sesión es futura, se registra asistencia, luego participación y conducta, resumen semanal y registro mensual en PDF; la asistencia importada de Excel se une al registro mensual.">
+<path d="M80 110 L1080 110" fill="none" stroke="var(--amber)" stroke-width="10"/>
+<path d="M330 110 L400 180 L470 180" fill="none" stroke="var(--mut)" stroke-width="5" stroke-dasharray="10 8"/>
+<path d="M850 250 L980 250 L1050 180 L1050 110" fill="none" stroke="var(--amber)" stroke-width="6" stroke-linejoin="round"/>
+<g stroke="var(--amber)">
+<circle class="st" cx="150" cy="110" r="10"/><circle class="st" cx="520" cy="110" r="10"/><circle class="st" cx="700" cy="110" r="10"/><circle class="st" cx="870" cy="110" r="10"/>
+<circle class="st" cx="850" cy="250" r="9"/>
+</g>
+<rect x="316" y="96" width="28" height="28" transform="rotate(45 330 110)" fill="var(--bg)" stroke="var(--ink)" stroke-width="4"/>
+<circle cx="470" cy="180" r="8" fill="var(--bg)" stroke="var(--mut)" stroke-width="4"/>
+<circle class="ix" cx="1050" cy="110" r="16"/>
+<g text-anchor="middle">
+<text x="150" y="68" class="n">Horario</text><text x="150" y="86" class="d">detecta el bloque de hoy</text>
+<text x="330" y="68" class="n">¿Sesión futura?</text><text x="330" y="86" class="d">se comprueba la fecha</text>
+<text x="520" y="68" class="n">Asistencia</text><text x="520" y="86" class="d">P · A · T · E · R</text>
+<text x="700" y="68" class="n">Valoración diaria</text><text x="700" y="86" class="d">participación y conducta</text>
+<text x="870" y="68" class="n">Resumen semanal</text><text x="870" y="86" class="d">por curso</text>
+<text x="1050" y="68" class="n">Registro mensual</text><text x="1050" y="86" class="d">descargable en PDF</text>
+<text x="850" y="284" class="n">Importar asistencia</text><text x="850" y="302" class="d">desde libros de Excel</text>
+</g>
+<text x="420" y="132" class="d" text-anchor="middle">no</text>
+<text x="488" y="176" class="n">Sí: queda programada</text><text x="488" y="194" class="d">no admite asistencia todavía</text>
+</svg>
+</div>
+<figcaption>Solo las sesiones realmente impartidas cuentan para el registro mensual; las futuras se quedan en el calendario sin marcas.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="calificaciones"><div class="wrap">
+<h2>Calificaciones: dos vías, un solo libro</h2>
+<p class="sub">La actividad preparada viene de la planificación; la matriz directa permite anotar primero y clasificar después.</p>
+<figure style="margin:0">
+<div class="map">
+<svg viewBox="0 0 1200 360" role="img" aria-label="Desde la decisión de cómo capturar salen dos líneas: actividad preparada (comprobar que esté activa y configurada, calificar la lista completa, guardar notas) y matriz directa (crear renglones con parte, anotar notas, clasificar, vincular partes); ambas llegan al libro de calificaciones, que alimenta el informe por estudiante, el historial y respaldo y la supervisión.">
+<path d="M150 180 L250 80 L760 80 L860 180" fill="none" stroke="var(--green)" stroke-width="10" stroke-linejoin="round"/>
+<path d="M150 180 L250 280 L760 280 L860 180" fill="none" stroke="var(--blue)" stroke-width="10" stroke-linejoin="round"/>
+<path d="M860 180 L940 100 L1000 100 M860 180 L1000 180 M860 180 L940 260 L1000 260" fill="none" stroke="var(--ink)" stroke-width="8" stroke-linejoin="round"/>
+<g stroke="var(--green)"><circle class="st" cx="290" cy="80" r="10"/><circle class="st" cx="615" cy="80" r="10"/><circle class="st" cx="730" cy="80" r="10"/></g>
+<rect x="446" y="66" width="28" height="28" transform="rotate(45 460 80)" fill="var(--bg)" stroke="var(--ink)" stroke-width="4"/>
+<g stroke="var(--blue)"><circle class="st" cx="300" cy="280" r="10"/><circle class="st" cx="440" cy="280" r="10"/><circle class="st" cx="580" cy="280" r="10"/><circle class="st" cx="720" cy="280" r="10"/></g>
+<g stroke="var(--ink)"><circle class="st" cx="1000" cy="100" r="10"/><circle class="st" cx="1000" cy="180" r="10"/><circle class="st" cx="1000" cy="260" r="10"/></g>
+<circle class="ix" cx="150" cy="180" r="16"/><circle class="ix" cx="860" cy="180" r="18"/>
+<g text-anchor="middle">
+<text x="290" y="38" class="n">Actividad preparada</text><text x="290" y="56" class="d">desde la planificación</text>
+<text x="460" y="38" class="n">¿Activa y configurada?</text><text x="460" y="56" class="d">si no, a Configurar cursos</text>
+<text x="615" y="38" class="n">Calificar</text><text x="615" y="56" class="d">lista completa</text>
+<text x="730" y="38" class="n">Guardar notas</text><text x="730" y="56" class="d">puntos o rúbrica</text>
+<text x="300" y="316" class="n">Crear renglones</text><text x="300" y="334" class="d">cada uno con su parte</text>
+<text x="440" y="316" class="n">Anotar notas</text><text x="440" y="334" class="d">ahora, sin clasificar</text>
+<text x="580" y="316" class="n">Clasificar</text><text x="580" y="334" class="d">actividad o nota directa</text>
+<text x="720" y="316" class="n">Vincular partes</text><text x="720" y="334" class="d">al libro oficial</text>
+</g>
+<text x="126" y="176" text-anchor="end" class="n">¿Cómo se</text><text x="126" y="194" text-anchor="end" class="n">captura?</text>
+<text x="834" y="176" text-anchor="end" class="n">Libro de calificaciones</text><text x="834" y="194" text-anchor="end" class="d">provisional o completo</text>
+<text x="1020" y="96" class="n">Informe</text><text x="1020" y="114" class="d">por estudiante</text>
+<text x="1020" y="176" class="n">Historial</text><text x="1020" y="194" class="d">y respaldo</text>
+<text x="1020" y="256" class="n">Supervisión</text><text x="1020" y="274" class="d">solo lectura, revocable</text>
+</svg>
+</div>
+<figcaption>Verde: la actividad preparada. Azul: la matriz de captura directa. El libro suma las dos según el plan de evaluación del período.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="reglas"><div class="wrap">
+<h2>Reglas que bloquean un paso</h2>
+<p class="sub">Son los puntos donde un docente se queda parado; la app explica el motivo en cada caso.</p>
+<div class="rules">
+<div><b>Sesión futura</b><span>Queda programada y no acepta asistencia ni valoraciones hasta su fecha.</span></div>
+<div><b>Actividad no activa</b><span>No recibe notas hasta activarla en Configurar cursos.</span></div>
+<div><b>Rúbrica sin criterios</b><span>Hay que definir sus criterios antes de capturar.</span></div>
+<div><b>Sin distribución por indicador</b><span>Con secuencia revisada, la rúbrica debe repartir puntos entre indicadores.</span></div>
+<div><b>Diagnóstica sin puntos</b><span>Se queda en la secuencia; no se convierte en nota.</span></div>
+<div><b>Cambio desde otra pestaña</b><span>Si la sesión o las notas cambiaron, pide recargar conservando el borrador.</span></div>
+</div>
+
+<h2 style="margin-top:40px">Qué cambió frente al diagrama anterior</h2>
+<ol>
+<li><b>La planificación ya no depende de la nómina.</b> Sale directamente del inicio de sesión.</li>
+<li><b>Se añadió el plan de evaluación por período</b>, que es lo que da el total del libro.</li>
+<li><b>“Configurar cursos” pasa a ser “Activar por curso y período”</b>; los días y bloques se definen al crear el curso.</li>
+<li><b>La matriz directa vincula sus partes al libro oficial</b> antes de llegar al total.</li>
+<li><b>Se añadieron</b> las importaciones de Excel, el registro mensual en PDF y la supervisión de solo lectura.</li>
+</ol>
+<p class="note">Basado en el código publicado del registro docente (rama main, diciembre de 2026).</p>
+</div></section>
+</body>
+</html>
