@@ -5,6 +5,7 @@ import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
 import { AppError, ActivityInput, AttendanceInput, DailyAssessmentInput, GradesInput, RosterRow, SharedActivityInput } from '@/lib/model';
 import { createQuickGradeBatch, editQuickGradeColumn, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '@/lib/quick-grades';
+import { linkQuickGradeParts } from '@/lib/course-period-parts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -91,6 +92,7 @@ export async function POST(req:NextRequest) {
       case 'quick-grade-save': data=await saveQuickGradeScores(await getDatabase(),owner,body.input);break;
       case 'quick-grade-edit-column': data=await editQuickGradeColumn(await getDatabase(),owner,body.input);break;
       case 'quick-grade-assign': data=await resolveQuickGradeColumn(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-link-parts': data=await linkQuickGradeParts(await getDatabase(),owner,body.input);break;
       case 'curriculum-sequence': data=await service.saveCurriculumSequence(owner,body.input);break;
       case 'sequence': {const input=body.input as {period?:unknown;sequence?:unknown}|null;if(typeof input?.period!=='string')throw new AppError(400,'Selecciona un período para guardar la secuencia.');data=await service.savePlanSequence(owner,input.period,input.sequence as NonNullable<import('@/lib/model').EvaluationPlan['sequence']>);break;}
       case 'plan': data=await service.updatePlan(owner,body.input as import('@/lib/model').EvaluationPlan);break;

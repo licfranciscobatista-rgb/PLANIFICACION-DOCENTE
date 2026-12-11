@@ -29,14 +29,16 @@ export async function getQuickGradeSheet(db:DBAdapter,owner:string,courseId:stri
  const students=(await db.query('SELECT id,number,name FROM students WHERE owner_id=$1 AND course_id=$2 AND active=true ORDER BY number,id',[owner,courseId])).rows.map(row=>({id:str(row.id),number:Number(row.number),name:str(row.name)}));
  const activityRows=(await db.query("SELECT id,title,category,max_points,scoring_mode,active_for_grading FROM activities WHERE owner_id=$1 AND course_id=$2 AND period=$3 AND active_for_grading=true AND scoring_mode='points' ORDER BY activity_date,title,id",[owner,courseId,period])).rows;
  const batchRows=(await db.query('SELECT id,title,revision,created_at::text AS created_at,updated_at::text AS updated_at FROM quick_grade_batches WHERE owner_id=$1 AND course_id=$2 AND period=$3 ORDER BY updated_at DESC,id',[owner,courseId,period])).rows;
+ const linkedColumns=(await db.query('SELECT column_id FROM course_period_parts WHERE owner_id=$1 AND course_id=$2 AND period=$3 AND column_id IS NOT NULL',[owner,courseId,period])).rows;
+ const linkedIds=new Set(linkedColumns.map(row=>str(row.column_id)));
  const batches=[];
  for(const batch of batchRows){
   const columns=(await db.query('SELECT id,label,max_points,activity_id,title,category FROM quick_grade_columns WHERE owner_id=$1 AND batch_id=$2 ORDER BY position,id',[owner,batch.id])).rows;
   const scores=(await db.query('SELECT column_id,student_id,score FROM quick_grade_scores WHERE owner_id=$1 AND batch_id=$2',[owner,batch.id])).rows;
   const scoreMap:Record<string,Record<string,number|null>>={};for(const row of scores)(scoreMap[str(row.student_id)]??={})[str(row.column_id)]=num(row.score);
-  batches.push({id:str(batch.id),title:str(batch.title),revision:Number(batch.revision),createdAt:str(batch.created_at),updatedAt:str(batch.updated_at),columns:columns.map(column=>({id:str(column.id),label:str(column.label),maxPoints:Number(column.max_points),activityId:str(column.activity_id)||null,title:str(column.title)||null,category:str(column.category)||null})),scores:scoreMap});
+  batches.push({id:str(batch.id),title:str(batch.title),revision:Number(batch.revision),createdAt:str(batch.created_at),updatedAt:str(batch.updated_at),columns:columns.map(column=>({id:str(column.id),label:str(column.label),maxPoints:Number(column.max_points),activityId:str(column.activity_id)||null,title:str(column.title)||null,category:str(column.category)||null,partLinked:linkedIds.has(str(column.id))})),scores:scoreMap});
  }
- return {course:{id:str(course.id),code:str(course.code),name:str(course.name)},period,periodDates:{start:plan.startDate,end:plan.endDate},categories:plan.categories.map(item=>({key:item.key,label:item.label})),students,activities:activityRows.map(row=>({id:str(row.id),title:str(row.title),category:str(row.category),maxPoints:Number(row.max_points)})),batches};
+ return {course:{id:str(course.id),code:str(course.code),name:str(course.name)},period,periodDates:{start:plan.startDate,end:plan.endDate},categories:plan.categories.map(item=>({key:item.key,label:item.label})),students,activities:activityRows.map(row=>({id:str(row.id),title:str(row.title),category:str(row.category),maxPoints:Number(row.max_points)})),linkedPartCount:linkedColumns.length,batches};
 }
 
 export async function createQuickGradeBatch(db:DBAdapter,owner:string,input:unknown){
@@ -70,6 +72,7 @@ export async function editQuickGradeColumn(db:DBAdapter,owner:string,input:unkno
  const value=parsed(editColumnSchema,input);return db.transaction(async tx=>{
   const batch=(await tx.query('SELECT revision FROM quick_grade_batches WHERE owner_id=$1 AND id=$2 FOR UPDATE',[owner,value.batchId])).rows[0];if(!batch)throw new AppError(404,'No se encontró la matriz rápida.');if(Number(batch.revision)!==value.revision)throw new AppError(409,'La matriz cambió en otra sesión. Recárgala antes de editar.');
   const column=(await tx.query('SELECT id,max_points,activity_id FROM quick_grade_columns WHERE owner_id=$1 AND batch_id=$2 AND id=$3 FOR UPDATE',[owner,value.batchId,value.columnId])).rows[0];if(!column)throw new AppError(404,'No se encontró esa columna.');if(column.activity_id)throw new AppError(409,'Esta columna ya forma parte de una actividad y se conserva como historial.');
+  if((await tx.query('SELECT 1 FROM course_period_parts WHERE owner_id=$1 AND column_id=$2',[owner,value.columnId])).rows.length)throw new AppError(409,'Esta columna está vinculada al libro oficial. Su máximo y nombre se conservan.');
   const max=(await tx.query('SELECT max(score) AS score FROM quick_grade_scores WHERE owner_id=$1 AND batch_id=$2 AND column_id=$3',[owner,value.batchId,value.columnId])).rows[0]?.score;if(max!=null&&Number(max)>value.maxPoints)throw new AppError(400,`El máximo no puede ser menor que la nota guardada (${Number(max)}).`);
   await tx.query('UPDATE quick_grade_columns SET label=$4,max_points=$5 WHERE owner_id=$1 AND batch_id=$2 AND id=$3',[owner,value.batchId,value.columnId,value.label,value.maxPoints]);await tx.query('UPDATE quick_grade_batches SET revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=$2',[owner,value.batchId]);return {revision:Number(batch.revision)+1};
  });
@@ -80,6 +83,7 @@ export async function resolveQuickGradeColumn(db:DBAdapter,owner:string,input:un
  return db.transaction(async tx=>{
   const batch=(await tx.query('SELECT id,course_id,period,title,revision FROM quick_grade_batches WHERE owner_id=$1 AND id=$2 FOR UPDATE',[owner,value.batchId])).rows[0];if(!batch)throw new AppError(404,'No se encontró la matriz rápida.');if(Number(batch.revision)!==value.revision)throw new AppError(409,'La matriz cambió en otra sesión. Recárgala antes de asignar.');
   const column=(await tx.query('SELECT id,label,max_points,activity_id FROM quick_grade_columns WHERE owner_id=$1 AND batch_id=$2 AND id=$3 FOR UPDATE',[owner,value.batchId,value.columnId])).rows[0];if(!column)throw new AppError(404,'No se encontró esa columna.');if(column.activity_id)throw new AppError(409,'Esta columna ya está integrada al registro.');
+  if((await tx.query('SELECT 1 FROM course_period_parts WHERE owner_id=$1 AND column_id=$2',[owner,value.columnId])).rows.length)throw new AppError(409,'Esta columna ya determina una parte del libro oficial. No se puede sumar otra vez como actividad.');
   const saved=(await tx.query('SELECT student_id,score FROM quick_grade_scores WHERE owner_id=$1 AND batch_id=$2 AND column_id=$3',[owner,value.batchId,value.columnId])).rows;
   let activityId:string,title:string,category:ActivityCategoryKey,maxPoints=Number(column.max_points);
   if(value.activityId){

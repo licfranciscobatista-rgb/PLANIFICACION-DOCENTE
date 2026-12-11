@@ -279,6 +279,18 @@ CREATE TABLE IF NOT EXISTS quick_grade_scores (
  FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id)
 );
 CREATE INDEX IF NOT EXISTS idx_quick_grade_batches_course ON quick_grade_batches(owner_id,course_id,period,updated_at DESC);
+-- A course may choose four direct 25-point parts as its official period total.
+-- Source columns remain in the quick capture so later corrections are reflected
+-- without copying or double counting their scores.
+CREATE TABLE IF NOT EXISTS course_period_parts (
+ owner_id text NOT NULL, course_id uuid NOT NULL, period text NOT NULL,
+ part_number integer NOT NULL CHECK(part_number BETWEEN 1 AND 4),
+ column_id uuid,
+ PRIMARY KEY(owner_id,course_id,period,part_number),
+ UNIQUE(owner_id,column_id),
+ FOREIGN KEY(course_id,owner_id) REFERENCES courses(id,owner_id),
+ FOREIGN KEY(column_id) REFERENCES quick_grade_columns(id)
+);
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS quick_capture boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS supervision_access (

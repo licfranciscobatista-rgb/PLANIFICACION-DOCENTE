@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createTestDatabase } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
 import { createQuickGradeBatch, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '../src/lib/quick-grades';
+import { linkQuickGradeParts } from '../src/lib/course-period-parts';
 
 const root=path.resolve('.local'),directory=path.join(root,`quick-grade-matrix-${randomUUID()}`);
 let db:Awaited<ReturnType<typeof createTestDatabase>>;let service:RegistroService;let owner='quick-grade-matrix-teacher';
@@ -47,4 +48,31 @@ test('la matriz rápida valida pertenencia de curso, período y actividad antes 
  await assert.rejects(saveQuickGradeScores(db,owner,{batchId:batch.id,revision:batch.revision,rows:[{studentId:outsiders[0]!.id,scores:{[column.id]:5}}]}),/ajenos/);
  await assert.rejects(resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:batch.revision,columnId:column.id,activityId:otherActivity.id}),/no pertenece/);
  assert.equal(students.length,1);
+});
+
+test('dos partes de 25 llegan solo al libro del curso vinculado y conservan los vacíos pendientes',async()=>{
+ const plan=(await service.bootstrap(owner)).plan;const period=plan.period as 'P1'|'P2'|'P3'|'P4';
+ const course=await service.createCourse(owner,{code:'6T',name:'Partes oficiales',startDate:plan.startDate,endDate:plan.endDate});
+ const other=await service.createCourse(owner,{code:'6U',name:'Sin partes',startDate:plan.startDate,endDate:plan.endDate});
+ const students=await service.importRoster(owner,course.id,[{externalId:'one',number:1,name:'Nota parcial'},{externalId:'two',number:2,name:'Pendiente segunda'}]);
+ await service.importRoster(owner,other.id,[{externalId:'one',number:1,name:'Otro curso'}]);
+ const created=await createQuickGradeBatch(db,owner,{courseId:course.id,period,title:'Primeras dos partes',columns:[{label:'Primera parte P2',maxPoints:25},{label:'Segunda parte P2',maxPoints:25}]});
+ const batch=created.batches[0]!,first=batch.columns[0]!,second=batch.columns[1]!;
+ const saved=await saveQuickGradeScores(db,owner,{batchId:batch.id,revision:batch.revision,rows:[{studentId:students[0]!.id,scores:{[first.id]:25,[second.id]:8.3}},{studentId:students[1]!.id,scores:{[first.id]:10,[second.id]:null}}]});
+ await linkQuickGradeParts(db,owner,{batchId:batch.id,revision:saved.revision});
+ const ledger=await service.teacherLedger(owner,period,course.id);
+ const one=ledger.rows.find(row=>row.student.id===students[0]!.id)!;
+ const two=ledger.rows.find(row=>row.student.id===students[1]!.id)!;
+ assert.deepEqual(one.parts?.map(part=>part.points),[25,8.3,null,null]);
+ assert.equal(one.weightedTotal,33.3);assert.equal(one.finalized,false);
+ assert.deepEqual(two.parts?.map(part=>part.points),[10,null,null,null]);assert.equal(two.weightedTotal,10);
+ assert.equal((await service.teacherLedger(owner,period,other.id)).rows[0]!.parts,undefined);
+ assert.equal((await db.query('SELECT COUNT(*) AS count FROM grades WHERE owner_id=$1 AND course_id=$2',[owner,course.id])).rows[0]!.count,0,'vincular partes no crea actividades duplicadas');
+ await assert.rejects(linkQuickGradeParts(db,owner,{batchId:batch.id,revision:saved.revision}),/ya está vinculada/);
+ await assert.rejects(resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:first.id,title:'Duplicado',category:'exam',date:plan.startDate}),/libro oficial/);
+ const later=await createQuickGradeBatch(db,owner,{courseId:course.id,period,title:'Últimas dos partes',columns:[{label:'Tercera parte',maxPoints:25},{label:'Cuarta parte',maxPoints:25}]});
+ const laterBatch=later.batches[0]!;await linkQuickGradeParts(db,owner,{batchId:laterBatch.id,revision:laterBatch.revision});
+ const completedPlan=(await service.teacherLedger(owner,period,course.id)).rows.find(row=>row.student.id===students[0]!.id)!;
+ assert.deepEqual(completedPlan.parts?.map(part=>part.points),[25,8.3,null,null]);
+ await assert.rejects(linkQuickGradeParts(db,owner,{batchId:laterBatch.id,revision:laterBatch.revision}),/ya tienen sus partes/);
 });
