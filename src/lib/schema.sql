@@ -314,3 +314,13 @@ CREATE TABLE IF NOT EXISTS supervision_access (
 );
 CREATE INDEX IF NOT EXISTS idx_supervision_owner ON supervision_access(owner_id);
 CREATE INDEX IF NOT EXISTS idx_supervision_viewer ON supervision_access(viewer_id) WHERE revoked_at IS NULL;
+
+-- An activity counts as configured only after its evaluation method was saved
+-- (or it already holds grades). Including it in grades no longer implies it.
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS evaluation_configured boolean;
+UPDATE activities a SET evaluation_configured=(
+ EXISTS(SELECT 1 FROM audit_entries e WHERE e.owner_id=a.owner_id AND e.entity_id=a.id::text AND e.operation='activity.evaluation.configured')
+ OR (NOT a.quick_capture AND EXISTS(SELECT 1 FROM grades g WHERE g.owner_id=a.owner_id AND g.activity_id=a.id AND g.score IS NOT NULL))
+) WHERE a.evaluation_configured IS NULL;
+ALTER TABLE activities ALTER COLUMN evaluation_configured SET DEFAULT false;
+ALTER TABLE activities ALTER COLUMN evaluation_configured SET NOT NULL;

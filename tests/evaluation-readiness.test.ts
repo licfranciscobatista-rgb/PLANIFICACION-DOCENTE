@@ -15,9 +15,11 @@ test('la lista de calificaciones solo ofrece actividades con un método realment
   assert.equal(isActivityEvaluationReady({ ...base, instrument: 'Instrumento importado sin confirmar' }), false);
   assert.equal(isActivityEvaluationReady({ ...base, instrument: 'Puntaje directo' }), true,
     'el flujo directo estándar puede capturarse inmediatamente al crear la actividad');
-  assert.equal(isActivityEvaluationReady({ ...base, instrument: 'Valoración del docente', revision: 1 }), true,
+  assert.equal(isActivityEvaluationReady({ ...base, instrument: 'Valoración del docente', evaluationConfigured: true }), true,
     'un método directo queda listo después de guardarse, aunque conserve un nombre propio');
-  assert.equal(isActivityEvaluationReady({ ...base, scoringMode: 'rubric', instrument: 'Rúbrica', revision: 1 }), false,
+  assert.equal(isActivityEvaluationReady({ ...base, instrument: 'Valoración del docente', revision: 2 } as Activity), false,
+    'incluir o quitar la actividad cambia su versión, pero no la configura');
+  assert.equal(isActivityEvaluationReady({ ...base, scoringMode: 'rubric', instrument: 'Rúbrica', evaluationConfigured: true }), false,
     'una rúbrica sin criterios ni indicadores no debe pasar a captura');
   assert.equal(isActivityEvaluationReady({ ...base, scoringMode: 'rubric', rubric: [{ id: 'c1' } as Activity['rubric'][number]], indicatorPoints: [{ indicatorId: 'i1' } as Activity['indicatorPoints'][number]] }), true);
 });

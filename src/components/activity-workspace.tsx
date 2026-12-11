@@ -704,7 +704,7 @@ function EvaluationDrawer({activity,sequence,criteria,courseCode,linkedCourses,b
     return {id,label,levels,indicatorId:defaultIndicatorId,weight:1,originLabel:useSourceScale?'Anexo de la secuencia':savedTemplate?'Plantilla de criterios':'Secuencia'};
   }):[];
   const directReady=activity.scoringMode==='points'&&activity.instrument==='Puntaje directo'&&activity.revision===0;
-  const modeWasSaved=activity.revision>0||activity.indicatorPoints.length>0||activity.rubric.length>0||directReady;
+  const modeWasSaved=Boolean(activity.evaluationConfigured)||activity.indicatorPoints.length>0||activity.rubric.length>0||directReady;
   const [mode,setMode]=useState<'points'|'rubric'|null>(modeWasSaved?activity.scoringMode:activity.scoringMode==='rubric'?'rubric':null);
   const [applyToActivityIds,setApplyToActivityIds]=useState<string[]>([]);
   const savedManualIndicators=activity.indicatorPoints.filter(item=>!sequence.indicators.some(indicator=>indicator.id===item.indicatorId));
