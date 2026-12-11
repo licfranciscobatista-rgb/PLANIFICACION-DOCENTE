@@ -5,7 +5,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createTestDatabase } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
-import { createQuickGradeBatch, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '../src/lib/quick-grades';
+import { createQuickGradeBatch, editQuickGradeColumn, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '../src/lib/quick-grades';
 import { linkQuickGradeParts } from '../src/lib/course-period-parts';
 
 const root=path.resolve('.local'),directory=path.join(root,`quick-grade-matrix-${randomUUID()}`);
@@ -69,10 +69,40 @@ test('dos partes de 25 llegan solo al libro del curso vinculado y conservan los 
  assert.equal((await service.teacherLedger(owner,period,other.id)).rows[0]!.parts,undefined);
  assert.equal((await db.query('SELECT COUNT(*) AS count FROM grades WHERE owner_id=$1 AND course_id=$2',[owner,course.id])).rows[0]!.count,0,'vincular partes no crea actividades duplicadas');
  await assert.rejects(linkQuickGradeParts(db,owner,{batchId:batch.id,revision:saved.revision}),/ya está vinculada/);
- await assert.rejects(resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:first.id,title:'Duplicado',category:'exam',date:plan.startDate}),/libro oficial/);
+ const integrated=await resolveQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:first.id,title:'Primera parte evaluada',category:'exam',date:plan.startDate});
+ assert.equal(integrated.savedRows,2,'una parte puede conservar su subtotal y además registrar qué actividad fue');
+ assert.equal((await service.teacherLedger(owner,period,course.id)).rows.find(row=>row.student.id===students[0]!.id)!.weightedTotal,33.3,'la actividad vinculada no duplica los puntos de las partes');
  const later=await createQuickGradeBatch(db,owner,{courseId:course.id,period,title:'Últimas dos partes',columns:[{label:'Tercera parte',maxPoints:25},{label:'Cuarta parte',maxPoints:25}]});
  const laterBatch=later.batches[0]!;await linkQuickGradeParts(db,owner,{batchId:laterBatch.id,revision:laterBatch.revision});
  const completedPlan=(await service.teacherLedger(owner,period,course.id)).rows.find(row=>row.student.id===students[0]!.id)!;
  assert.deepEqual(completedPlan.parts?.map(part=>part.points),[25,8.3,null,null]);
- await assert.rejects(linkQuickGradeParts(db,owner,{batchId:laterBatch.id,revision:laterBatch.revision}),/ya tienen sus partes/);
+ await assert.rejects(linkQuickGradeParts(db,owner,{batchId:laterBatch.id,revision:laterBatch.revision}),/ya está vinculada/);
+});
+
+test('varios renglones de evaluación se suman dentro de una parte y el libro limita el aporte a 25',async()=>{
+ const plan=(await service.bootstrap(owner)).plan;const period=plan.period as 'P1'|'P2'|'P3'|'P4';
+ const course=await service.createCourse(owner,{code:'6V',name:'Matriz por conceptos',startDate:plan.startDate,endDate:plan.endDate});
+ const students=await service.importRoster(owner,course.id,[{externalId:'one',number:1,name:'Llega al tope'},{externalId:'two',number:2,name:'Suma menor'}]);
+ const created=await createQuickGradeBatch(db,owner,{courseId:course.id,period,title:'Primera parte · conceptos',columns:[
+  {label:'Participación',maxPoints:5,partNumber:1},
+  {label:'Disciplina',maxPoints:5,partNumber:1},
+  {label:'Examen',maxPoints:15,partNumber:1},
+  {label:'Libreta',maxPoints:10,partNumber:1},
+  {label:'Puntos extra',maxPoints:5,partNumber:2},
+ ]});
+ const batch=created.batches[0]!;const columns=Object.fromEntries(batch.columns.map(column=>[column.label,column]));
+ const saved=await saveQuickGradeScores(db,owner,{batchId:batch.id,revision:batch.revision,rows:[
+  {studentId:students[0]!.id,scores:{[columns['Participación']!.id]:5,[columns['Disciplina']!.id]:5,[columns['Examen']!.id]:15,[columns['Libreta']!.id]:10,[columns['Puntos extra']!.id]:2}},
+  {studentId:students[1]!.id,scores:{[columns['Participación']!.id]:2,[columns['Disciplina']!.id]:3,[columns['Examen']!.id]:12,[columns['Libreta']!.id]:8,[columns['Puntos extra']!.id]:3}},
+ ]});
+ const ledger=await service.teacherLedger(owner,period,course.id);
+ const first=ledger.rows.find(row=>row.student.id===students[0]!.id)!;
+ const second=ledger.rows.find(row=>row.student.id===students[1]!.id)!;
+ assert.deepEqual(first.parts?.map(part=>part.points),[25,2,null,null]);
+ assert.equal(first.parts?.[0]?.rawPoints,35,'se conserva la suma bruta al aplicar el tope oficial');
+ assert.deepEqual(second.parts?.map(part=>part.points),[25,3,null,null]);
+ assert.equal(first.weightedTotal,27);assert.equal(second.weightedTotal,28);
+ await assert.rejects(editQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:columns['Examen']!.id,label:'Examen',maxPoints:15,partNumber:2}),/no puede moverse/);
+ const sheet=await getQuickGradeSheet(db,owner,course.id,period);
+ assert.equal(sheet.batches[0]!.columns.find(column=>column.id===columns['Examen']!.id)!.partNumber,1);
 });

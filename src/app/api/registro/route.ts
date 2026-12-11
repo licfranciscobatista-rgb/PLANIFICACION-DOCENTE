@@ -4,7 +4,7 @@ import { getDatabase } from '@/lib/db';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
 import { AppError, ActivityInput, AttendanceInput, DailyAssessmentInput, GradesInput, RosterRow, SharedActivityInput } from '@/lib/model';
-import { createQuickGradeBatch, editQuickGradeColumn, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '@/lib/quick-grades';
+import { addQuickGradeColumn, createQuickGradeBatch, editQuickGradeColumn, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '@/lib/quick-grades';
 import { linkQuickGradeParts } from '@/lib/course-period-parts';
 
 export const runtime = 'nodejs';
@@ -89,6 +89,7 @@ export async function POST(req:NextRequest) {
       case 'period-sheet-plan': data=await service.savePeriodSheetPlan(owner,body.input);break;
       case 'period-sheet-grades': data=await service.savePeriodSheetGrades(owner,body.input);break;
       case 'quick-grade-create': data=await createQuickGradeBatch(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-add-column': data=await addQuickGradeColumn(await getDatabase(),owner,body.input);break;
       case 'quick-grade-save': data=await saveQuickGradeScores(await getDatabase(),owner,body.input);break;
       case 'quick-grade-edit-column': data=await editQuickGradeColumn(await getDatabase(),owner,body.input);break;
       case 'quick-grade-assign': data=await resolveQuickGradeColumn(await getDatabase(),owner,body.input);break;

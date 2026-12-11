@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS quick_grade_columns (
  id uuid PRIMARY KEY, owner_id text NOT NULL, batch_id uuid NOT NULL, label text NOT NULL,
  max_points numeric NOT NULL CHECK(max_points>0 AND max_points<=10000), position integer NOT NULL DEFAULT 1 CHECK(position>0),
  activity_id uuid, title text, category text,
+ part_number integer CHECK(part_number IS NULL OR part_number BETWEEN 1 AND 4),
  UNIQUE(id,batch_id,owner_id),
  UNIQUE(batch_id,position),
  FOREIGN KEY(batch_id,owner_id) REFERENCES quick_grade_batches(id,owner_id) ON DELETE CASCADE,
@@ -270,6 +271,7 @@ CREATE TABLE IF NOT EXISTS quick_grade_columns (
  CHECK(category IS NULL OR category IN ('exam','participation','notebook','sequence','homework','extra'))
 );
 ALTER TABLE quick_grade_columns ADD COLUMN IF NOT EXISTS position integer NOT NULL DEFAULT 1;
+ALTER TABLE quick_grade_columns ADD COLUMN IF NOT EXISTS part_number integer CHECK(part_number IS NULL OR part_number BETWEEN 1 AND 4);
 CREATE TABLE IF NOT EXISTS quick_grade_scores (
  owner_id text NOT NULL, batch_id uuid NOT NULL, column_id uuid NOT NULL, course_id uuid NOT NULL, student_id uuid NOT NULL,
  score numeric CHECK(score IS NULL OR score>=0),
@@ -291,6 +293,10 @@ CREATE TABLE IF NOT EXISTS course_period_parts (
  FOREIGN KEY(course_id,owner_id) REFERENCES courses(id,owner_id),
  FOREIGN KEY(column_id) REFERENCES quick_grade_columns(id)
 );
+-- Existing single-column links become the first component of that 25-point part.
+UPDATE quick_grade_columns c SET part_number=p.part_number
+FROM course_period_parts p
+WHERE p.column_id=c.id AND p.owner_id=c.owner_id AND c.part_number IS NULL;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS quick_capture boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS supervision_access (

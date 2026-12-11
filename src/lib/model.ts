@@ -101,16 +101,17 @@ export interface TeacherLedgerScore {
  pending: number;
  comment?: string;
 }
+export type PeriodPartSummary={number:number;label:string;maxPoints:25;points:number|null;rawPoints:number;gradedColumns:number;columnCount:number};
 export interface TeacherLedgerSummary {
  directPlan?:PeriodSheetPlan;
  period: string;
  availablePeriods: string[];
  categories: Pick<CategoryReport,"key"|"label"|"group"|"weight"|"expectedRaw">[];
  groups: { key: string; label: string; columns: TeacherLedgerColumn[] }[];
- rows: { course: Pick<Course,"id"|"code"|"name">; student: Student; categories: CategoryReport[]; scores: TeacherLedgerScore[]; parts?: {number:number;label:string;maxPoints:25;points:number|null}[]; rawTotal: number; rawPossible: number; bonusPoints: number; bonusPossible: number; weightedTotal: number | null; finalized: boolean; observations: string[] }[];
+ rows: { course: Pick<Course,"id"|"code"|"name">; student: Student; categories: CategoryReport[]; scores: TeacherLedgerScore[]; parts?: PeriodPartSummary[]; rawTotal: number; rawPossible: number; bonusPoints: number; bonusPossible: number; weightedTotal: number | null; finalized: boolean; observations: string[] }[];
  note: string;
 }
 export interface StudentReport { directEvaluation?: PeriodSheetResult; directEvaluationMode?:"exclusive"|"combined"; student: Student; course: { id: string; code: string; name: string }; plan: EvaluationPlan; attendance: { present: number; absent: number; late: number; excused: number; pending: number; sessions: number; percent: number | null }; categories: CategoryReport[]; competencies: CompetencyScore[]; bonusPoints: number; bonusPossible: number; total: number | null; provisionalTotal: number | null; grades: (GradeRow & { activityId: string; title: string; date: string; category: ActivityCategoryKey; maxPoints: number; included: boolean; countedInPeriod?:boolean; quickCapture?:boolean; rubric: RubricCriterion[]; indicatorPoints: ActivityIndicatorPoint[]; scoringMode: 'points'|'rubric'; competency: CompetencyKey | null; sequenceCode: string; sequenceActivityId?: string | null; sequencePlannedPeriod?: string | null; evidence: string; instrument: string; purpose: string })[]; timeline: { date: string; block: number; status: AttendanceMark; behavior: number | null; discipline: number | null; participation: number | null; dailyAssessmentRequired: boolean; comment: string; sessionStatus: SessionStatus }[]; notices: string[] }
 export interface ServiceOptions { demo?: boolean; seedDemoRoster?: boolean; today?: () => string; demoNote?: string; readOnly?: boolean }
-export interface StudentReport { parts?: {number:number;label:string;maxPoints:25;points:number|null}[] }
+export interface StudentReport { parts?: PeriodPartSummary[] }
 export class AppError extends Error { constructor(public status: number, message: string, public code = "VALIDATION") { super(message); this.name = "AppError"; } }
