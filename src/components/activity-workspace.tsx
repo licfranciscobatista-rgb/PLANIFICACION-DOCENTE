@@ -8,6 +8,7 @@ import { proposeActivities, proposeSequenceFromPdfPages } from '@/lib/sequence-i
 import { parseRubricWorkbook, type ImportedRubricCriterion } from '@/lib/rubric-import';
 import { allocateRubricPoints } from '@/lib/rubric-allocation';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
+import { ACTIVITY_CATEGORY_LABELS } from '@/lib/activity-labels';
 
 
 type Section = 'all' | 'criteria' | 'indicators' | 'sequence';
@@ -20,7 +21,7 @@ const LEVELS: LevelDraft[] = [
   { label: 'Bueno', points: 2, description: '' },
   { label: 'Excelente', points: 3, description: '' },
 ];
-const CATEGORY_LABELS: Record<ActivityCategoryKey, string> = { exam: 'Exámenes', participation: 'Participación y conducta', notebook: 'Libretas y tareas', sequence: 'Actividades de secuencia', homework: 'Prácticas para casa', extra: 'Puntos extra' };
+const CATEGORY_LABELS: Record<ActivityCategoryKey, string> = ACTIVITY_CATEGORY_LABELS;
 const PURPOSE_LABELS: Record<EvaluationPurpose, string> = { diagnostica: 'Diagnóstica', formativa: 'Formativa', sumativa: 'Sumativa', formativa_sumativa: 'Formativa y sumativa' };
 const newId = () => crypto.randomUUID();
 function criterionKey(value:string){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^a-z0-9]/g,'');}
