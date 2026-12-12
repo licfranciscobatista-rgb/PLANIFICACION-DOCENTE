@@ -22,7 +22,9 @@ const levelOrder = [
 ] as const;
 
 function xml(source: string, part: string): Document {
-  const doc = new DOMParser({ errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined } }).parseFromString(source, 'application/xml');
+  const doc = new DOMParser({
+    errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined },
+  }).parseFromString(source, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length || !doc.documentElement) {
     throw new Error(`El archivo Excel tiene un XML inválido (${part}).`);
   }
@@ -30,7 +32,9 @@ function xml(source: string, part: string): Document {
 }
 
 function descendants(node: Document | Element, localName: string): Element[] {
-  return Array.from(node.getElementsByTagName('*')).filter(element => element.localName === localName);
+  return Array.from(node.getElementsByTagName('*')).filter(
+    (element) => element.localName === localName,
+  );
 }
 
 function normalizeTarget(target: string): string {
@@ -45,7 +49,11 @@ function normalizeTarget(target: string): string {
 }
 
 function normalizeHeader(value: string): string {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 }
 
 function columnIndex(reference: string): number {
@@ -60,16 +68,22 @@ function cellText(cell: Element, sharedStrings: string[]): string {
   const valueNode = descendants(cell, 'v')[0];
   if (type === 's' && valueNode) {
     const index = Number(valueNode.textContent);
-    return Number.isInteger(index) ? sharedStrings[index] ?? '' : '';
+    return Number.isInteger(index) ? (sharedStrings[index] ?? '') : '';
   }
-  if (type === 'inlineStr') return descendants(cell, 't').map(node => node.textContent ?? '').join('');
+  if (type === 'inlineStr')
+    return descendants(cell, 't')
+      .map((node) => node.textContent ?? '')
+      .join('');
   return valueNode?.textContent?.trim() ?? '';
 }
 
-export async function parseRubricWorkbook(input: ArrayBuffer | Uint8Array): Promise<ImportedRubricWorkbook> {
+export async function parseRubricWorkbook(
+  input: ArrayBuffer | Uint8Array,
+): Promise<ImportedRubricWorkbook> {
   const byteLength = input.byteLength;
   if (!byteLength) throw new Error('Selecciona un libro de Excel que no esté vacío.');
-  if (byteLength > maxWorkbookBytes) throw new Error('El libro supera el límite de 25 MB para importar criterios.');
+  if (byteLength > maxWorkbookBytes)
+    throw new Error('El libro supera el límite de 25 MB para importar criterios.');
 
   let archive: JSZip;
   try {
@@ -79,7 +93,8 @@ export async function parseRubricWorkbook(input: ArrayBuffer | Uint8Array): Prom
   }
   const workbookFile = archive.file('xl/workbook.xml');
   const relationshipsFile = archive.file('xl/_rels/workbook.xml.rels');
-  if (!workbookFile || !relationshipsFile) throw new Error('El archivo no contiene una estructura de libro Excel compatible.');
+  if (!workbookFile || !relationshipsFile)
+    throw new Error('El archivo no contiene una estructura de libro Excel compatible.');
 
   const [workbookText, relationshipsText, sharedStringsText] = await Promise.all([
     workbookFile.async('text'),
@@ -90,13 +105,29 @@ export async function parseRubricWorkbook(input: ArrayBuffer | Uint8Array): Prom
   const relationships = xml(relationshipsText, 'workbook.xml.rels');
   const sharedStringsDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
   const sharedStrings = sharedStringsDoc
-    ? descendants(sharedStringsDoc, 'si').map(item => descendants(item, 't').map(text => text.textContent ?? '').join(''))
+    ? descendants(sharedStringsDoc, 'si').map((item) =>
+        descendants(item, 't')
+          .map((text) => text.textContent ?? '')
+          .join(''),
+      )
     : [];
 
-  const targets = new Map(descendants(relationships, 'Relationship').map(item => [item.getAttribute('Id'), item.getAttribute('Target')]));
-  const criteriaSheet = descendants(workbook, 'sheet').find(item => normalizeHeader(item.getAttribute('name') ?? '') === 'criterios');
+  const targets = new Map(
+    descendants(relationships, 'Relationship').map((item) => [
+      item.getAttribute('Id'),
+      item.getAttribute('Target'),
+    ]),
+  );
+  const criteriaSheet = descendants(workbook, 'sheet').find(
+    (item) => normalizeHeader(item.getAttribute('name') ?? '') === 'criterios',
+  );
   if (!criteriaSheet) throw new Error('No encontré una hoja llamada «Criterios» en el libro.');
-  const relationshipId = criteriaSheet.getAttribute('r:id') || criteriaSheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+  const relationshipId =
+    criteriaSheet.getAttribute('r:id') ||
+    criteriaSheet.getAttributeNS(
+      'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+      'id',
+    );
   const target = relationshipId ? targets.get(relationshipId) : null;
   if (!target) throw new Error('No pude localizar la hoja «Criterios» dentro del libro.');
   const sheetPath = normalizeTarget(target);
@@ -121,8 +152,15 @@ export async function parseRubricWorkbook(input: ArrayBuffer | Uint8Array): Prom
   let levelColumns = new Map<string, number>();
   for (const [number, row] of rows) {
     const normalized = new Map([...row].map(([column, value]) => [column, normalizeHeader(value)]));
-    const criterion = [...normalized].find(([, value]) => ['criterio', 'criterios', 'queseevalua'].includes(value));
-    const levels = new Map(levelOrder.map(level => [level.key, [...normalized].find(([, value]) => value === level.key)?.[0] ?? 0]));
+    const criterion = [...normalized].find(([, value]) =>
+      ['criterio', 'criterios', 'queseevalua'].includes(value),
+    );
+    const levels = new Map(
+      levelOrder.map((level) => [
+        level.key,
+        [...normalized].find(([, value]) => value === level.key)?.[0] ?? 0,
+      ]),
+    );
     if (criterion && [...levels.values()].every(Boolean)) {
       headerRow = number;
       criterionColumn = criterion[0];
@@ -130,7 +168,10 @@ export async function parseRubricWorkbook(input: ArrayBuffer | Uint8Array): Prom
       break;
     }
   }
-  if (!headerRow) throw new Error('La hoja «Criterios» necesita columnas para Criterio, Excelente, Bueno, Suficiente e Insuficiente.');
+  if (!headerRow)
+    throw new Error(
+      'La hoja «Criterios» necesita columnas para Criterio, Excelente, Bueno, Suficiente e Insuficiente.',
+    );
 
   const criteria: ImportedRubricCriterion[] = [];
   const labels = new Set<string>();
@@ -138,25 +179,34 @@ export async function parseRubricWorkbook(input: ArrayBuffer | Uint8Array): Prom
     if (number <= headerRow) continue;
     const label = row.get(criterionColumn)?.trim() ?? '';
     if (!label) continue;
-    if (label.length > 200) throw new Error(`El criterio de la fila ${number} supera los 200 caracteres.`);
+    if (label.length > 200)
+      throw new Error(`El criterio de la fila ${number} supera los 200 caracteres.`);
     const key = normalizeHeader(label);
-    if (labels.has(key)) throw new Error(`El criterio «${label}» aparece más de una vez en la hoja «Criterios».`);
-    const levels = levelOrder.map(level => {
+    if (labels.has(key))
+      throw new Error(`El criterio «${label}» aparece más de una vez en la hoja «Criterios».`);
+    const levels = levelOrder.map((level) => {
       const description = row.get(levelColumns.get(level.key) ?? 0)?.trim() ?? '';
-      if (!description) throw new Error(`Falta el descriptor «${level.label}» para «${label}» (fila ${number}).`);
-      if (description.length > 1000) throw new Error(`El descriptor «${level.label}» de «${label}» supera los 1000 caracteres.`);
+      if (!description)
+        throw new Error(`Falta el descriptor «${level.label}» para «${label}» (fila ${number}).`);
+      if (description.length > 1000)
+        throw new Error(`El descriptor «${level.label}» de «${label}» supera los 1000 caracteres.`);
       return { label: level.label, points: level.points, description };
     });
     labels.add(key);
     criteria.push({ label, levels });
-    if (criteria.length > 50) throw new Error('La hoja contiene más de 50 criterios; divide la importación para revisarla con claridad.');
+    if (criteria.length > 50)
+      throw new Error(
+        'La hoja contiene más de 50 criterios; divide la importación para revisarla con claridad.',
+      );
   }
-  if (!criteria.length) throw new Error('La hoja «Criterios» no contiene criterios con sus cuatro descriptores.');
+  if (!criteria.length)
+    throw new Error('La hoja «Criterios» no contiene criterios con sus cuatro descriptores.');
 
   const visibility = criteriaSheet.getAttribute('state');
   return {
     sheetName: criteriaSheet.getAttribute('name') ?? 'Criterios',
-    sheetVisibility: visibility === 'hidden' || visibility === 'veryHidden' ? visibility : 'visible',
+    sheetVisibility:
+      visibility === 'hidden' || visibility === 'veryHidden' ? visibility : 'visible',
     criteria,
   };
 }

@@ -12,7 +12,21 @@ export default async function SupervisionPage() {
     email = identity.email;
   } catch (error) {
     if (error instanceof AccessError && error.status === 401) redirect('/auth/sign-in');
-    return <main className="login-page"><div className="login-card"><h1>Acceso a supervisión</h1><p>{error instanceof Error ? error.message : 'No se pudo acceder a esta página.'}</p><Link href="/auth/sign-in" className="button primary">Iniciar sesión</Link></div></main>;
+    return (
+      <main className="login-page">
+        <div className="login-card">
+          <h1>Acceso a supervisión</h1>
+          <p>{error instanceof Error ? error.message : 'No se pudo acceder a esta página.'}</p>
+          <Link href="/auth/sign-in" className="button primary">
+            Iniciar sesión
+          </Link>
+        </div>
+      </main>
+    );
   }
-  return <main className="workspace" style={{ minHeight: '100dvh', paddingTop: 32 }}><Supervision email={email}/></main>;
+  return (
+    <main className="workspace" style={{ minHeight: '100dvh', paddingTop: 32 }}>
+      <Supervision email={email} />
+    </main>
+  );
 }

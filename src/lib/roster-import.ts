@@ -16,17 +16,27 @@ export interface ImportedRosterWorkbook {
 const maxWorkbookBytes = 25 * 1024 * 1024;
 
 function xml(source: string, part: string): Document {
-  const doc = new DOMParser({ errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined } }).parseFromString(source, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length || !doc.documentElement) throw new Error(`El archivo Excel tiene un XML inválido (${part}).`);
+  const doc = new DOMParser({
+    errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined },
+  }).parseFromString(source, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length || !doc.documentElement)
+    throw new Error(`El archivo Excel tiene un XML inválido (${part}).`);
   return doc;
 }
 
 function descendants(node: Document | Element, localName: string): Element[] {
-  return Array.from(node.getElementsByTagName('*')).filter(element => element.localName === localName);
+  return Array.from(node.getElementsByTagName('*')).filter(
+    (element) => element.localName === localName,
+  );
 }
 
 function normalize(value: string): string {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 }
 
 function courseSheetAliases(courseCode: string): Set<string> {
@@ -63,9 +73,12 @@ function cellText(cell: Element, sharedStrings: string[]): string {
   const value = descendants(cell, 'v')[0];
   if (type === 's' && value) {
     const index = Number(value.textContent);
-    return Number.isInteger(index) ? sharedStrings[index] ?? '' : '';
+    return Number.isInteger(index) ? (sharedStrings[index] ?? '') : '';
   }
-  if (type === 'inlineStr') return descendants(cell, 't').map(node => node.textContent ?? '').join('');
+  if (type === 'inlineStr')
+    return descendants(cell, 't')
+      .map((node) => node.textContent ?? '')
+      .join('');
   return value?.textContent?.trim() ?? '';
 }
 
@@ -75,39 +88,75 @@ function stableStudentId(courseCode: string, name: string): string {
   return `workbook-${courseCode.toLocaleUpperCase()}-${digest}`;
 }
 
-export async function parseRosterWorkbook(input: ArrayBuffer | Uint8Array, courseCodes: string[]): Promise<ImportedRosterWorkbook> {
+export async function parseRosterWorkbook(
+  input: ArrayBuffer | Uint8Array,
+  courseCodes: string[],
+): Promise<ImportedRosterWorkbook> {
   if (!input.byteLength) throw new Error('Selecciona un libro de Excel que no esté vacío.');
-  if (input.byteLength > maxWorkbookBytes) throw new Error('El libro supera el límite de 25 MB para importar nóminas.');
-  if (!courseCodes.length || courseCodes.length > 20 || courseCodes.some(code => !/^[\p{L}\p{N}_-]{1,12}$/u.test(code)) || new Set(courseCodes.map(code => code.toLocaleUpperCase())).size !== courseCodes.length) {
+  if (input.byteLength > maxWorkbookBytes)
+    throw new Error('El libro supera el límite de 25 MB para importar nóminas.');
+  if (
+    !courseCodes.length ||
+    courseCodes.length > 20 ||
+    courseCodes.some((code) => !/^[\p{L}\p{N}_-]{1,12}$/u.test(code)) ||
+    new Set(courseCodes.map((code) => code.toLocaleUpperCase())).size !== courseCodes.length
+  ) {
     throw new Error('No pude determinar los códigos de los cursos que deben recibir la nómina.');
   }
 
   let archive: JSZip;
-  try { archive = await JSZip.loadAsync(input); }
-  catch { throw new Error('No pude abrir el libro. Usa un archivo .xlsx o .xlsm sin contraseña.'); }
+  try {
+    archive = await JSZip.loadAsync(input);
+  } catch {
+    throw new Error('No pude abrir el libro. Usa un archivo .xlsx o .xlsm sin contraseña.');
+  }
 
   const workbookFile = archive.file('xl/workbook.xml');
   const relationshipsFile = archive.file('xl/_rels/workbook.xml.rels');
-  if (!workbookFile || !relationshipsFile) throw new Error('El archivo no contiene una estructura de libro Excel compatible.');
+  if (!workbookFile || !relationshipsFile)
+    throw new Error('El archivo no contiene una estructura de libro Excel compatible.');
   const [workbookText, relationshipsText, sharedStringsText] = await Promise.all([
-    workbookFile.async('text'), relationshipsFile.async('text'), archive.file('xl/sharedStrings.xml')?.async('text') ?? Promise.resolve(''),
+    workbookFile.async('text'),
+    relationshipsFile.async('text'),
+    archive.file('xl/sharedStrings.xml')?.async('text') ?? Promise.resolve(''),
   ]);
   const workbook = xml(workbookText, 'workbook.xml');
   const relationships = xml(relationshipsText, 'workbook.xml.rels');
   const sharedStringsDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
-  const sharedStrings = sharedStringsDoc ? descendants(sharedStringsDoc, 'si').map(item => descendants(item, 't').map(text => text.textContent ?? '').join('')) : [];
-  const targets = new Map(descendants(relationships, 'Relationship').map(item => [item.getAttribute('Id'), item.getAttribute('Target')]));
+  const sharedStrings = sharedStringsDoc
+    ? descendants(sharedStringsDoc, 'si').map((item) =>
+        descendants(item, 't')
+          .map((text) => text.textContent ?? '')
+          .join(''),
+      )
+    : [];
+  const targets = new Map(
+    descendants(relationships, 'Relationship').map((item) => [
+      item.getAttribute('Id'),
+      item.getAttribute('Target'),
+    ]),
+  );
   const sheets = descendants(workbook, 'sheet');
 
   const imported: ImportedCourseRoster[] = [];
   for (const requestedCode of courseCodes) {
     const code = requestedCode.toLocaleUpperCase();
     const aliases = courseSheetAliases(code);
-    const matches = sheets.filter(item => aliases.has(normalize(item.getAttribute('name') ?? '').replace(/\s+/g, '')));
+    const matches = sheets.filter((item) =>
+      aliases.has(normalize(item.getAttribute('name') ?? '').replace(/\s+/g, '')),
+    );
     if (!matches.length) throw new Error(`No encontré una pestaña llamada «${code}» en el libro.`);
-    if (matches.length > 1) throw new Error(`Encontré varias pestañas que podrían corresponder a «${code}». Deja solo una con datos de ese curso.`);
+    if (matches.length > 1)
+      throw new Error(
+        `Encontré varias pestañas que podrían corresponder a «${code}». Deja solo una con datos de ese curso.`,
+      );
     const sheet = matches[0]!;
-    const relationshipId = sheet.getAttribute('r:id') || sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    const relationshipId =
+      sheet.getAttribute('r:id') ||
+      sheet.getAttributeNS(
+        'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+        'id',
+      );
     const target = relationshipId ? targets.get(relationshipId) : null;
     if (!target) throw new Error(`No pude localizar la pestaña «${code}» dentro del libro.`);
     const path = normalizeTarget(target);
@@ -126,17 +175,34 @@ export async function parseRosterWorkbook(input: ArrayBuffer | Uint8Array, cours
       rows.set(rowNumber, cells);
     }
 
-    let headerRow = 0, numberColumn = 0, nameColumn = 0;
+    let headerRow = 0,
+      numberColumn = 0,
+      nameColumn = 0;
     for (const [rowNumber, row] of rows) {
-      const headers = new Map([...row].map(([column, value]) => [normalize(value).replace(/ /g, ''), column]));
-      const number = ['id', 'no', 'numero', 'numerodelista'].map(key => headers.get(key)).find(Boolean) ?? 0;
-      const name = ['estudiante', 'estudiantes', 'alumno', 'alumnos', 'nombre', 'nombrecompleto'].map(key => headers.get(key)).find(Boolean) ?? 0;
-      if (number && name) { headerRow = rowNumber; numberColumn = number; nameColumn = name; break; }
+      const headers = new Map(
+        [...row].map(([column, value]) => [normalize(value).replace(/ /g, ''), column]),
+      );
+      const number =
+        ['id', 'no', 'numero', 'numerodelista'].map((key) => headers.get(key)).find(Boolean) ?? 0;
+      const name =
+        ['estudiante', 'estudiantes', 'alumno', 'alumnos', 'nombre', 'nombrecompleto']
+          .map((key) => headers.get(key))
+          .find(Boolean) ?? 0;
+      if (number && name) {
+        headerRow = rowNumber;
+        numberColumn = number;
+        nameColumn = name;
+        break;
+      }
     }
-    if (!headerRow) throw new Error(`La pestaña «${code}» necesita encabezados de número/ID y estudiante/nombre.`);
+    if (!headerRow)
+      throw new Error(
+        `La pestaña «${code}» necesita encabezados de número/ID y estudiante/nombre.`,
+      );
 
     const roster: RosterRow[] = [];
-    const ids = new Set<string>(), numbers = new Set<number>();
+    const ids = new Set<string>(),
+      numbers = new Set<number>();
     let previousRowNumber = headerRow;
     for (const [rowNumber, row] of [...rows].sort((a, b) => a[0] - b[0])) {
       if (rowNumber <= headerRow) continue;
@@ -158,17 +224,33 @@ export async function parseRosterWorkbook(input: ArrayBuffer | Uint8Array, cours
         continue;
       }
       const number = Number(numberText);
-      if (!Number.isInteger(number) || number < 1 || number > 9999) throw new Error(`La pestaña «${code}», fila ${rowNumber}: el número de lista debe ser un entero de 1 a 9999.`);
-      if (!name || name.length > 180) throw new Error(`La pestaña «${code}», fila ${rowNumber}: escribe un nombre de 1 a 180 caracteres.`);
+      if (!Number.isInteger(number) || number < 1 || number > 9999)
+        throw new Error(
+          `La pestaña «${code}», fila ${rowNumber}: el número de lista debe ser un entero de 1 a 9999.`,
+        );
+      if (!name || name.length > 180)
+        throw new Error(
+          `La pestaña «${code}», fila ${rowNumber}: escribe un nombre de 1 a 180 caracteres.`,
+        );
       const externalId = stableStudentId(code, name);
-      if (ids.has(externalId)) throw new Error(`La pestaña «${code}» repite el nombre «${name}». Asigna identificadores oficiales distintos antes de importar personas con nombres iguales.`);
-      if (numbers.has(number)) throw new Error(`La pestaña «${code}» repite el número de lista ${number}.`);
-      ids.add(externalId); numbers.add(number);
+      if (ids.has(externalId))
+        throw new Error(
+          `La pestaña «${code}» repite el nombre «${name}». Asigna identificadores oficiales distintos antes de importar personas con nombres iguales.`,
+        );
+      if (numbers.has(number))
+        throw new Error(`La pestaña «${code}» repite el número de lista ${number}.`);
+      ids.add(externalId);
+      numbers.add(number);
       roster.push({ externalId, number, name });
-      if (roster.length > 250) throw new Error(`La pestaña «${code}» supera el límite de 250 estudiantes.`);
+      if (roster.length > 250)
+        throw new Error(`La pestaña «${code}» supera el límite de 250 estudiantes.`);
     }
     if (!roster.length) throw new Error(`La pestaña «${code}» no contiene estudiantes.`);
-    imported.push({ courseCode: code, sheetName: sheet.getAttribute('name') ?? code, rows: roster });
+    imported.push({
+      courseCode: code,
+      sheetName: sheet.getAttribute('name') ?? code,
+      rows: roster,
+    });
   }
   return { courses: imported };
 }

@@ -4,4 +4,6 @@ import { defaultEvaluationProfile, type EvaluationProfileConfig } from '@/lib/ev
 
 const fallback = defaultEvaluationProfile().config;
 export const EvaluationProfileContext = createContext<EvaluationProfileConfig>(fallback);
-export function useEvaluationProfile(): EvaluationProfileConfig { return useContext(EvaluationProfileContext); }
+export function useEvaluationProfile(): EvaluationProfileConfig {
+  return useContext(EvaluationProfileContext);
+}

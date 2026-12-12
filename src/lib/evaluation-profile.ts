@@ -14,16 +14,30 @@ export type EvaluationProfilePreset = 'simple' | 'mixed' | 'custom';
 export const evaluationProfileConfigSchema = z.object({
   version: z.literal(1),
   preset: z.enum(['simple', 'mixed', 'custom']),
-  grading: z.object({
-    methods: z.array(z.enum(['points', 'rubric'])).min(1).max(2),
-    defaultMethod: z.enum(['points', 'rubric']),
-  }).refine(value => value.methods.includes(value.defaultMethod), { message: 'El método marcado por defecto debe estar entre los métodos permitidos.' })
-    .refine(value => new Set(value.methods).size === value.methods.length, { message: 'Un método no puede repetirse.' }),
+  grading: z
+    .object({
+      methods: z
+        .array(z.enum(['points', 'rubric']))
+        .min(1)
+        .max(2),
+      defaultMethod: z.enum(['points', 'rubric']),
+    })
+    .refine((value) => value.methods.includes(value.defaultMethod), {
+      message: 'El método marcado por defecto debe estar entre los métodos permitidos.',
+    })
+    .refine((value) => new Set(value.methods).size === value.methods.length, {
+      message: 'Un método no puede repetirse.',
+    }),
   quickCapture: z.object({
     matrix: z.boolean(),
     categoryNotes: z.boolean(),
   }),
-  periodGrade: z.enum(['points_sum', 'weighted_categories', 'by_competency', 'specific_competencies']),
+  periodGrade: z.enum([
+    'points_sum',
+    'weighted_categories',
+    'by_competency',
+    'specific_competencies',
+  ]),
   competencyEvidence: z.enum(['average', 'latest', 'highest', 'decaying_average']),
   scale: z.object({
     type: z.enum(['number_100', 'letters_abc', 'levels', 'minerd_lpi']),
@@ -41,7 +55,10 @@ export interface EvaluationProfile {
   updatedAt: string | null;
 }
 
-export const EVALUATION_PROFILE_PRESETS: Record<Exclude<EvaluationProfilePreset, 'custom'>, EvaluationProfileConfig> = {
+export const EVALUATION_PROFILE_PRESETS: Record<
+  Exclude<EvaluationProfilePreset, 'custom'>,
+  EvaluationProfileConfig
+> = {
   simple: {
     version: 1,
     preset: 'simple',
@@ -75,7 +92,12 @@ export const METHOD_LABELS: Record<ScoringMethod, string> = {
 
 /** Mixed matches how the register worked before profiles existed. */
 export function defaultEvaluationProfile(): EvaluationProfile {
-  return { schoolYear: SCHOOL_YEAR, version: 0, config: structuredClone(EVALUATION_PROFILE_PRESETS.mixed), updatedAt: null };
+  return {
+    schoolYear: SCHOOL_YEAR,
+    version: 0,
+    config: structuredClone(EVALUATION_PROFILE_PRESETS.mixed),
+    updatedAt: null,
+  };
 }
 
 export function isMethodAllowed(config: EvaluationProfileConfig, method: ScoringMethod): boolean {
@@ -83,7 +105,10 @@ export function isMethodAllowed(config: EvaluationProfileConfig, method: Scoring
 }
 
 /** The method to use when the wanted one is not allowed by the profile. */
-export function allowedMethod(config: EvaluationProfileConfig, wanted: ScoringMethod): ScoringMethod {
+export function allowedMethod(
+  config: EvaluationProfileConfig,
+  wanted: ScoringMethod,
+): ScoringMethod {
   return isMethodAllowed(config, wanted) ? wanted : config.grading.defaultMethod;
 }
 
@@ -95,37 +120,55 @@ export function quickCaptureEnabled(config: EvaluationProfileConfig): boolean {
 export function normalizePreset(config: EvaluationProfileConfig): EvaluationProfileConfig {
   if (config.preset === 'custom') return config;
   const preset = EVALUATION_PROFILE_PRESETS[config.preset];
-  const sameMethods = preset.grading.methods.length === config.grading.methods.length && preset.grading.methods.every(method => config.grading.methods.includes(method));
-  const same = sameMethods
-    && preset.grading.defaultMethod === config.grading.defaultMethod
-    && preset.quickCapture.matrix === config.quickCapture.matrix
-    && preset.quickCapture.categoryNotes === config.quickCapture.categoryNotes
-    && preset.periodGrade === config.periodGrade
-    && preset.competencyEvidence === config.competencyEvidence
-    && preset.scale.type === config.scale.type
-    && preset.scale.passingScore === config.scale.passingScore;
+  const sameMethods =
+    preset.grading.methods.length === config.grading.methods.length &&
+    preset.grading.methods.every((method) => config.grading.methods.includes(method));
+  const same =
+    sameMethods &&
+    preset.grading.defaultMethod === config.grading.defaultMethod &&
+    preset.quickCapture.matrix === config.quickCapture.matrix &&
+    preset.quickCapture.categoryNotes === config.quickCapture.categoryNotes &&
+    preset.periodGrade === config.periodGrade &&
+    preset.competencyEvidence === config.competencyEvidence &&
+    preset.scale.type === config.scale.type &&
+    preset.scale.passingScore === config.scale.passingScore;
   return same ? config : { ...config, preset: 'custom' };
 }
 
 /** Names the preset a config matches, or custom. */
 export function classifyPreset(config: EvaluationProfileConfig): EvaluationProfileConfig {
   for (const key of ['simple', 'mixed'] as const) {
-    if (normalizePreset({ ...config, preset: key }).preset === key) return { ...config, preset: key };
+    if (normalizePreset({ ...config, preset: key }).preset === key)
+      return { ...config, preset: key };
   }
   return { ...config, preset: 'custom' };
 }
 
 /** One sentence that tells the teacher what the profile does. */
 export function describeEvaluationProfile(config: EvaluationProfileConfig): string {
-  const methods = config.grading.methods.length === 2
-    ? `Calificas con puntos directos y por competencias (marcado: ${METHOD_LABELS[config.grading.defaultMethod].toLowerCase()})`
-    : `Calificas solo ${config.grading.methods[0] === 'points' ? 'con puntos directos' : 'por competencias'}`;
-  const quick = config.quickCapture.matrix && config.quickCapture.categoryNotes
-    ? 'puedes usar la captura directa y la nota directa por categoría'
-    : config.quickCapture.matrix ? 'puedes usar la captura directa, sin nota directa por categoría'
-      : config.quickCapture.categoryNotes ? 'puedes usar la nota directa por categoría, sin matriz de captura directa'
-        : 'sin captura directa';
-  const grade = config.periodGrade === 'points_sum' ? 'la nota del período es la suma de puntos' : config.periodGrade === 'by_competency' ? 'la nota del período sale de tus competencias' : config.periodGrade === 'specific_competencies' ? 'la nota del período sale de las competencias específicas (CE) de cada curso' : 'la nota del período sale de las categorías del plan';
-  const scale = config.scale.type === 'levels' ? `se expresa en niveles (aprueba desde ${config.scale.passingScore})` : `se expresa sobre 100 (aprueba desde ${config.scale.passingScore})`;
+  const methods =
+    config.grading.methods.length === 2
+      ? `Calificas con puntos directos y por competencias (marcado: ${METHOD_LABELS[config.grading.defaultMethod].toLowerCase()})`
+      : `Calificas solo ${config.grading.methods[0] === 'points' ? 'con puntos directos' : 'por competencias'}`;
+  const quick =
+    config.quickCapture.matrix && config.quickCapture.categoryNotes
+      ? 'puedes usar la captura directa y la nota directa por categoría'
+      : config.quickCapture.matrix
+        ? 'puedes usar la captura directa, sin nota directa por categoría'
+        : config.quickCapture.categoryNotes
+          ? 'puedes usar la nota directa por categoría, sin matriz de captura directa'
+          : 'sin captura directa';
+  const grade =
+    config.periodGrade === 'points_sum'
+      ? 'la nota del período es la suma de puntos'
+      : config.periodGrade === 'by_competency'
+        ? 'la nota del período sale de tus competencias'
+        : config.periodGrade === 'specific_competencies'
+          ? 'la nota del período sale de las competencias específicas (CE) de cada curso'
+          : 'la nota del período sale de las categorías del plan';
+  const scale =
+    config.scale.type === 'levels'
+      ? `se expresa en niveles (aprueba desde ${config.scale.passingScore})`
+      : `se expresa sobre 100 (aprueba desde ${config.scale.passingScore})`;
   return `${methods}; ${quick}. ${grade[0]!.toUpperCase()}${grade.slice(1)} y ${scale}.`;
 }

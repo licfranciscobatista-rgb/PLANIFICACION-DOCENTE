@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.next*/
+.local/
+.build/
+test-results/
+playwright-report/
+package-lock.json
+src/lib/data/*.json

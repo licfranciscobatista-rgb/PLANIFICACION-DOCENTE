@@ -11,6 +11,12 @@ test('cada cuenta recibe su propio identificador de espacio de trabajo sin exigi
 });
 
 test('una sesión ausente no puede abrir un espacio de trabajo', () => {
-  assert.throws(() => ownerIdFromSession(null), (error: unknown) => error instanceof AccessError && error.status === 401);
-  assert.throws(() => ownerIdFromSession({ user: {} }), (error: unknown) => error instanceof AccessError && error.status === 401);
+  assert.throws(
+    () => ownerIdFromSession(null),
+    (error: unknown) => error instanceof AccessError && error.status === 401,
+  );
+  assert.throws(
+    () => ownerIdFromSession({ user: {} }),
+    (error: unknown) => error instanceof AccessError && error.status === 401,
+  );
 });

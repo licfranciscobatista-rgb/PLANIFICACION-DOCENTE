@@ -7,7 +7,12 @@ import type { Activity } from './model';
  * Rubric activities are ready only after both their criteria and indicator
  * allocation have been saved.
  */
-export function isActivityEvaluationReady(activity: Pick<Activity, 'scoringMode' | 'instrument' | 'rubric' | 'indicatorPoints' | 'evaluationConfigured'>): boolean {
+export function isActivityEvaluationReady(
+  activity: Pick<
+    Activity,
+    'scoringMode' | 'instrument' | 'rubric' | 'indicatorPoints' | 'evaluationConfigured'
+  >,
+): boolean {
   if (activity.scoringMode === 'rubric') {
     return activity.rubric.length > 0 && activity.indicatorPoints.length > 0;
   }

@@ -40,9 +40,9 @@ export function expectedStudent(student: number, days = 30) {
     counts,
     notebookRaw: notebook,
     behaviorRaw: behavior,
-    notebookPoints: notebook / (days * 2) * 20,
+    notebookPoints: (notebook / (days * 2)) * 20,
     behaviorPossible,
-    behaviorPoints: behavior / behaviorPossible * 20,
+    behaviorPoints: (behavior / behaviorPossible) * 20,
     sessions: days,
   };
 }

@@ -1,122 +1,773 @@
-export const PERIOD_START = "2026-10-01";
-export const PERIOD_END = "2027-01-20";
-export const COURSE_SIZES = { "5A": 21, "5B": 19, "5C": 21 } as const;
-export const CATEGORY_KEYS = ["exam", "participation", "notebook", "sequence", "homework"] as const;
-export type CategoryKey = typeof CATEGORY_KEYS[number];
-export type ActivityCategoryKey = CategoryKey | "extra";
+export const PERIOD_START = '2026-10-01';
+export const PERIOD_END = '2027-01-20';
+export const COURSE_SIZES = { '5A': 21, '5B': 19, '5C': 21 } as const;
+export const CATEGORY_KEYS = ['exam', 'participation', 'notebook', 'sequence', 'homework'] as const;
+export type CategoryKey = (typeof CATEGORY_KEYS)[number];
+export type ActivityCategoryKey = CategoryKey | 'extra';
 export const COMPETENCY_GROUPS = [
- { key: "comunicativa", label: "Competencia comunicativa" },
- { key: "logico_matematica", label: "Competencia lógico-matemática" },
- { key: "resolucion", label: "Resolución de problemas" },
- { key: "etica_ciudadana", label: "Ética y ciudadanía" },
- { key: "cientifica_tecnologica", label: "Científica y tecnológica" },
- { key: "ambiental_salud", label: "Ambiental y de la salud" },
- { key: "desarrollo_personal", label: "Desarrollo personal y espiritual" },
+  { key: 'comunicativa', label: 'Competencia comunicativa' },
+  { key: 'logico_matematica', label: 'Competencia lógico-matemática' },
+  { key: 'resolucion', label: 'Resolución de problemas' },
+  { key: 'etica_ciudadana', label: 'Ética y ciudadanía' },
+  { key: 'cientifica_tecnologica', label: 'Científica y tecnológica' },
+  { key: 'ambiental_salud', label: 'Ambiental y de la salud' },
+  { key: 'desarrollo_personal', label: 'Desarrollo personal y espiritual' },
 ] as const;
-export type CompetencyKey = typeof COMPETENCY_GROUPS[number]["key"];
-export type AttendanceMark = "P" | "A" | "T" | "E" | "R" | null;
-export type LessonType = "teoria" | "practica" | "ejercicios" | "repaso" | "correcciones" | "actividad_escolar";
-export type ClassLessonType = LessonType | "importada";
-export type EvaluationPurpose = "diagnostica" | "formativa" | "sumativa" | "formativa_sumativa";
-export type SessionStatus = "programada" | "no_impartida" | "impartida" | "no_programada";
-export interface Student { id: string; courseId: string; externalId: string; number: number; name: string; active: boolean }
-export type PeriodSheetCaptureKey = 'participation'|'discipline'|'exam'|'notebook';
-export interface PeriodSheetColumn { id:string; label:string; maxPoints:number; date:string|null; category?:ActivityCategoryKey|null; group?:string|null; competency?:CompetencyKey|null; captureKey?:PeriodSheetCaptureKey }
-export interface PeriodSheetPlan { period:string; revision:number; enabled:boolean; columns:PeriodSheetColumn[] }
-export interface PeriodSheetCategoryResult { category:ActivityCategoryKey; earned:number; possible:number; weight:number|null; points:number|null; pending:number; complete:boolean }
-export interface PeriodSheetResult { columns:PeriodSheetColumn[]; scores:Record<string,number|null>; plannedPoints:number; pending:number; accumulated:number|null; total:number|null; categories?:PeriodSheetCategoryResult[] }
-export interface PeriodSheetView { plan:PeriodSheetPlan; courseId:string; categories:{key:ActivityCategoryKey;label:string;weight:number;dailyMax:number|null;competency:CompetencyKey|null;group?:string;dailyWeights?:DailyWeights|null}[]; rows:{student:Student; result:PeriodSheetResult}[] }
-export interface Course { id: string; code: string; name: string; students: Student[] }
-/** A specific competency of the subject a course studies (CE1, CE2…), as the official report card lists them. */
-export interface SpecificCompetency { id: string; courseId: string; position: number; code: string; label: string }
-export interface TeacherTimetableEntry { id:string; weekday:number; startTime:string; endTime:string; courseId:string; block:number }
-export interface TeacherTimetableBlockTime { block:number; startTime:string; endTime:string }
-export interface TeacherTimetable { revision:number; blockTimes:TeacherTimetableBlockTime[]; entries:TeacherTimetableEntry[] }
-export interface TeacherTimetableInput { revision:number; blockTimes?:TeacherTimetableBlockTime[]; entries:TeacherTimetableEntry[] }
-export interface TeacherProfileFields { fullName:string; schoolName:string; subject:string; educationLevel:string }
-export interface TeacherProfile extends TeacherProfileFields { revision:number; schoolYear:string; updatedAt:string|null }
-export interface DailyWeights { participation: number; behavior: number; discipline: number }
-export interface Category { key: CategoryKey; label: string; group?: string; weight: number; expectedRaw: number | null; dailyMax: number | null; targetSessions: number | null; competency: CompetencyKey | null; dailyWeights?: DailyWeights | null }
-export interface SequenceIndicator { id: string; code: string; label: string; competency: CompetencyKey | null }
-export interface SourceAssessmentInstrument { annexNumber: number; title: string; kind: "checklist" | "rubric" | "scale" | "exam_guide"; criteria: string[]; levels: RubricLevel[]; maxPoints: number | null; scoringNote: string; scored: boolean; relatedIndicatorText?: string; relatedCompetencyText?: string }
-export interface SequenceFinalAssessment { title: string; period: string; internalMaxPoints: number | null; periodPoints: number | null; instrument: SourceAssessmentInstrument }
-export interface SequenceActivity { id: string; code: string; theme: string; title: string; lessonType: LessonType | null; description: string; evidence: string; indicatorIds: string[]; period?: string; evaluationPurpose?: EvaluationPurpose | null; plannedPoints?: number | null; plannedPercent?: number | null; instrument?: string; evaluationCriteria?: string[]; feedback?: string; assessmentInstrument?: SourceAssessmentInstrument }
-export interface SequencePeriodAssignment { activityId: string; period: "P1" | "P2" | "P3" | "P4" }
-export interface SequencePlan { source: "manual" | "uploaded"; sourceName: string; sourceText: string; reviewed: boolean; planningMode?: "sequence" | "manual"; activePlanningPeriod?: "P1" | "P2" | "P3" | "P4" | null; periodAssignments?: SequencePeriodAssignment[]; activities: SequenceActivity[]; indicators: SequenceIndicator[]; finalAssessment?: SequenceFinalAssessment }
-export type EvaluationPeriodKey = "P1" | "P2" | "P3" | "P4";
-export type CourseAssessmentCategory = "exam"|"sequence"|"homework"|"extra";
-export interface CourseSequencePlan { id:string; courseId:string; sequenceActivityId:string; startDate:string; endDate:string; assessmentPeriod:EvaluationPeriodKey|null; assessmentCategory:CourseAssessmentCategory|null; assessmentMethod:"pending"|"points"|"rubric"; assessmentFormat:string; activityId:string|null; revision:number; active:boolean; createdAt:string|null }
-export interface CourseSequencePlanView extends CourseSequencePlan { sequenceCode:string; sequenceTitle:string; activityTitle:string|null; activityReady:boolean; scheduledSessions:number; taughtSessions:number; missedSessions:number; schoolActivitySessions:number; nextSessionDate:string|null }
-export interface CourseSequencePlanInput { requestId:string; id?:string; revision?:number; courseId:string; sequenceActivityId:string; startDate:string; endDate:string; assessmentPeriod:EvaluationPeriodKey|null; assessmentCategory:CourseAssessmentCategory|null; assessmentMethod:"pending"|"points"|"rubric"; assessmentFormat:string }
-export interface EvaluationPlan { period: string; startDate: string; endDate: string; status: "provisional" | "confirmed"; categories: Category[]; note: string; sequence?: SequencePlan }
-export interface AttendanceRow { studentId: string; number: number; name: string; status: AttendanceMark; behavior: number | null; discipline: number | null; participation: number | null; participationMax: number | null; dailyAssessmentRequired: boolean; comment: string }
-export interface ClassSession { id: string | null; courseId: string; date: string; block: number; lessonType: ClassLessonType; topic: string; notes: string; revision: number; assessmentRevision: number; scheduled: boolean; calendarThrough: string; status: SessionStatus }
-export interface AttendanceView { session: ClassSession; rows: AttendanceRow[] }
-export interface CourseRegisterSummary {
- course: Pick<Course,"id"|"code"|"name">;
- calendarThrough: string;
- totals: { sessions: number; taught: number; notTaught: number; scheduled: number; notScheduled: number };
- sessions: { date: string; block: number; lessonType: ClassLessonType; topic: string; status: SessionStatus; scheduled: boolean; present: number; absent: number; late: number; excused: number; marked: number; behaviorRecorded: number }[];
- months: { key: string; label: string; startDate: string; endDate: string; taught: number; notTaught: number; slots: { date: string; block: number|null }[]; rows: { student: Student; marks: AttendanceMark[]; present: number; absent: number; late: number; excused: number; withdrawn: number; pending: number; attended: number; totalAttendance: number; absenceEquivalent: number; attendancePercent: number | null }[] }[];
- weeks: { startDate: string; endDate: string; taught: number; notTaught: number; slots: { date: string; block: number }[]; rows: { student: Student; marks: AttendanceMark[]; present: number; absent: number; late: number; excused: number; withdrawn: number; pending: number; attended: number; totalAttendance: number; attendancePercent: number | null }[] }[];
- rows: { student: Student; present: number; absent: number; late: number; excused: number; withdrawn: number; pending: number; sessions: number; attendancePercent: number | null; behaviorAverage: number | null; behaviorPercent: number | null; behaviorCount: number; behaviorComments: number }[];
+export type CompetencyKey = (typeof COMPETENCY_GROUPS)[number]['key'];
+export type AttendanceMark = 'P' | 'A' | 'T' | 'E' | 'R' | null;
+export type LessonType =
+  'teoria' | 'practica' | 'ejercicios' | 'repaso' | 'correcciones' | 'actividad_escolar';
+export type ClassLessonType = LessonType | 'importada';
+export type EvaluationPurpose = 'diagnostica' | 'formativa' | 'sumativa' | 'formativa_sumativa';
+export type SessionStatus = 'programada' | 'no_impartida' | 'impartida' | 'no_programada';
+export interface Student {
+  id: string;
+  courseId: string;
+  externalId: string;
+  number: number;
+  name: string;
+  active: boolean;
 }
-export interface AttendanceInput { requestId: string; courseId: string; date: string; block: number; revision: number; lessonType: ClassLessonType; topic?: string; notes?: string; rows: { studentId: string; status: AttendanceMark; behavior?: number | null; discipline?: number | null; participation?: number | null; dailyAssessmentRequired?: boolean; comment?: string }[] }
-export interface AttendanceImportRecord { courseId: string; date: string; block: number; studentId: string; status: Exclude<AttendanceMark,null>; sourceSheet: string; sourceRow: number; sourceStudentName: string; sourceStudentNumber: number | null }
-export interface AttendanceImportEntry extends AttendanceImportRecord { courseCode: string; studentName: string; studentNumber: number; existingStatus: AttendanceMark; outcome: 'new' | 'same' | 'conflict'; revision: number; key: string }
-export interface AttendanceImportPreview { previewId: string; fileName: string; summary: { sourceRows: number; mappedRows: number; newRows: number; sameRows: number; conflictingRows: number; sessions: number }; entries: AttendanceImportEntry[] }
-export interface AttendanceImportReceipt extends SaveReceipt { batchId: string; imported: number; replaced: number; unchanged: number; conflictsKept: number; withdrawalsSkipped: number; sessions: number }
-export interface DailyAssessmentInput { requestId: string; courseId: string; date: string; block: number; revision: number; assessmentRevision: number; rows: { studentId: string; participation: number | null; behavior: number | null; discipline: number | null; comment?: string }[] }
-export interface RubricLevel { label: string; points: number; description?: string }
-export interface RubricCriterion { id: string; label: string; levels: RubricLevel[]; competency?: CompetencyKey | null; indicator?: string; indicatorId?: string; weight?: number }
-export interface ActivityIndicatorPoint { indicatorId: string; code: string; label: string; competency: CompetencyKey; points: number }
-export interface IndicatorUsageRecord { indicatorId: string; code: string; label: string; competency: CompetencyKey; assignmentId: string; activityId: string; courseId: string; courseCode: string; period: string; title: string; maxPoints: number; points: number; studentsWithData: number; gradedStudents: number; studentsInCourse: number }
-export interface EvaluationCriterion { id: string; label: string; levels: RubricLevel[]; active: boolean }
-export interface Activity { id: string; courseId: string; sharedId: string | null; period: string; category: ActivityCategoryKey; title: string; date: string; createdAt: string | null; block: number; maxPoints: number; scoringMode: "points" | "rubric"; rubric: RubricCriterion[]; indicatorPoints: ActivityIndicatorPoint[]; description: string; sequenceCode: string; sequenceActivityId?: string | null; sequencePlannedPeriod?: string | null; evidence: string; instrument: string; purpose: string; competency: CompetencyKey | null; indicator: string; activeForGrading?: boolean; quickCapture?:boolean; evaluationConfigured?: boolean; specificCompetencyId?: string | null; revision: number }
-export interface ActivityInput { courseId: string; period?:EvaluationPeriodKey; coursePlanId?:string; category: ActivityCategoryKey; title: string; date: string; block?: number; maxPoints: number; scoringMode?: "points" | "rubric"; rubric?: RubricCriterion[]; description?: string; sequenceCode?: string; sequenceActivityId?: string; evidence?: string; instrument?: string; purpose?: string; competency?: CompetencyKey | null; indicator?: string; activeForGrading?:boolean; requestId?: string }
-export interface SharedActivityInput { courseIds: string[]; activity: Omit<ActivityInput,"courseId"> }
-export interface GradeRow { studentId: string; number: number; name: string; score: number | null; criterionLevels: Record<string, number> | null; comment: string }
-export interface GradesView { activity: Activity; rows: GradeRow[] }
-export interface GradesInput { requestId: string; activityId: string; revision: number; rows: { studentId: string; score: number | null; criterionLevels?: Record<string, number> | null; comment?: string }[] }
-export interface SaveReceipt { requestId: string; operationId: string; savedRows: number; revision: number; entityId: string; replayed: boolean; savedAt: string; status?: SessionStatus }
-export interface RosterRow { externalId: string; number: number; name: string }
-export interface AuditEntry { id: string; operation: string; entityId: string; createdAt: string; before: unknown; after: unknown }
-export interface Bootstrap { courses: Course[]; activities: Activity[]; plan: EvaluationPlan; plans: EvaluationPlan[]; curriculumSequence: SequencePlan | null; criteriaCatalog: EvaluationCriterion[]; evaluationProfile: import('./evaluation-profile').EvaluationProfile; teacherProfile:TeacherProfile; specificCompetencies: SpecificCompetency[]; today: string; demo: boolean; demoNote?: string; ownerId: string }
-export interface DailyComponentReport { percentage: number; rawEarned: number; rawPossible: number; points: number }
-export interface CategoryReport { key: CategoryKey; label: string; group?: string; weight: number; rawEarned: number; rawPossible: number; expectedRaw: number | null; graded: number; pending: number; denominator: number | null; points: number | null; observedDenominator: number; observedPercent: number | null; planIncomplete: boolean; provisional: boolean; dailyBreakdown?: { participation: DailyComponentReport; behavior: DailyComponentReport; discipline: DailyComponentReport } }
-export interface CompetencyScore { key: CompetencyKey; label: string; points: number; possible: number; percentage: number | null; graded: number; pending: number }
-export interface CourseCompetencySummary { course: { id: string; code: string; name: string }; period: string; groups: { key: CompetencyKey; label: string }[]; rows: { student: Student; competencies: CompetencyScore[]; points: number; possible: number }[]; note: string }
+export type PeriodSheetCaptureKey = 'participation' | 'discipline' | 'exam' | 'notebook';
+export interface PeriodSheetColumn {
+  id: string;
+  label: string;
+  maxPoints: number;
+  date: string | null;
+  category?: ActivityCategoryKey | null;
+  group?: string | null;
+  competency?: CompetencyKey | null;
+  captureKey?: PeriodSheetCaptureKey;
+}
+export interface PeriodSheetPlan {
+  period: string;
+  revision: number;
+  enabled: boolean;
+  columns: PeriodSheetColumn[];
+}
+export interface PeriodSheetCategoryResult {
+  category: ActivityCategoryKey;
+  earned: number;
+  possible: number;
+  weight: number | null;
+  points: number | null;
+  pending: number;
+  complete: boolean;
+}
+export interface PeriodSheetResult {
+  columns: PeriodSheetColumn[];
+  scores: Record<string, number | null>;
+  plannedPoints: number;
+  pending: number;
+  accumulated: number | null;
+  total: number | null;
+  categories?: PeriodSheetCategoryResult[];
+}
+export interface PeriodSheetView {
+  plan: PeriodSheetPlan;
+  courseId: string;
+  categories: {
+    key: ActivityCategoryKey;
+    label: string;
+    weight: number;
+    dailyMax: number | null;
+    competency: CompetencyKey | null;
+    group?: string;
+    dailyWeights?: DailyWeights | null;
+  }[];
+  rows: { student: Student; result: PeriodSheetResult }[];
+}
+export interface Course {
+  id: string;
+  code: string;
+  name: string;
+  students: Student[];
+}
+/** A specific competency of the subject a course studies (CE1, CE2…), as the official report card lists them. */
+export interface SpecificCompetency {
+  id: string;
+  courseId: string;
+  position: number;
+  code: string;
+  label: string;
+}
+export interface TeacherTimetableEntry {
+  id: string;
+  weekday: number;
+  startTime: string;
+  endTime: string;
+  courseId: string;
+  block: number;
+}
+export interface TeacherTimetableBlockTime {
+  block: number;
+  startTime: string;
+  endTime: string;
+}
+export interface TeacherTimetable {
+  revision: number;
+  blockTimes: TeacherTimetableBlockTime[];
+  entries: TeacherTimetableEntry[];
+}
+export interface TeacherTimetableInput {
+  revision: number;
+  blockTimes?: TeacherTimetableBlockTime[];
+  entries: TeacherTimetableEntry[];
+}
+export interface TeacherProfileFields {
+  fullName: string;
+  schoolName: string;
+  subject: string;
+  educationLevel: string;
+}
+export interface TeacherProfile extends TeacherProfileFields {
+  revision: number;
+  schoolYear: string;
+  updatedAt: string | null;
+}
+export interface DailyWeights {
+  participation: number;
+  behavior: number;
+  discipline: number;
+}
+export interface Category {
+  key: CategoryKey;
+  label: string;
+  group?: string;
+  weight: number;
+  expectedRaw: number | null;
+  dailyMax: number | null;
+  targetSessions: number | null;
+  competency: CompetencyKey | null;
+  dailyWeights?: DailyWeights | null;
+}
+export interface SequenceIndicator {
+  id: string;
+  code: string;
+  label: string;
+  competency: CompetencyKey | null;
+}
+export interface SourceAssessmentInstrument {
+  annexNumber: number;
+  title: string;
+  kind: 'checklist' | 'rubric' | 'scale' | 'exam_guide';
+  criteria: string[];
+  levels: RubricLevel[];
+  maxPoints: number | null;
+  scoringNote: string;
+  scored: boolean;
+  relatedIndicatorText?: string;
+  relatedCompetencyText?: string;
+}
+export interface SequenceFinalAssessment {
+  title: string;
+  period: string;
+  internalMaxPoints: number | null;
+  periodPoints: number | null;
+  instrument: SourceAssessmentInstrument;
+}
+export interface SequenceActivity {
+  id: string;
+  code: string;
+  theme: string;
+  title: string;
+  lessonType: LessonType | null;
+  description: string;
+  evidence: string;
+  indicatorIds: string[];
+  period?: string;
+  evaluationPurpose?: EvaluationPurpose | null;
+  plannedPoints?: number | null;
+  plannedPercent?: number | null;
+  instrument?: string;
+  evaluationCriteria?: string[];
+  feedback?: string;
+  assessmentInstrument?: SourceAssessmentInstrument;
+}
+export interface SequencePeriodAssignment {
+  activityId: string;
+  period: 'P1' | 'P2' | 'P3' | 'P4';
+}
+export interface SequencePlan {
+  source: 'manual' | 'uploaded';
+  sourceName: string;
+  sourceText: string;
+  reviewed: boolean;
+  planningMode?: 'sequence' | 'manual';
+  activePlanningPeriod?: 'P1' | 'P2' | 'P3' | 'P4' | null;
+  periodAssignments?: SequencePeriodAssignment[];
+  activities: SequenceActivity[];
+  indicators: SequenceIndicator[];
+  finalAssessment?: SequenceFinalAssessment;
+}
+export type EvaluationPeriodKey = 'P1' | 'P2' | 'P3' | 'P4';
+export type CourseAssessmentCategory = 'exam' | 'sequence' | 'homework' | 'extra';
+export interface CourseSequencePlan {
+  id: string;
+  courseId: string;
+  sequenceActivityId: string;
+  startDate: string;
+  endDate: string;
+  assessmentPeriod: EvaluationPeriodKey | null;
+  assessmentCategory: CourseAssessmentCategory | null;
+  assessmentMethod: 'pending' | 'points' | 'rubric';
+  assessmentFormat: string;
+  activityId: string | null;
+  revision: number;
+  active: boolean;
+  createdAt: string | null;
+}
+export interface CourseSequencePlanView extends CourseSequencePlan {
+  sequenceCode: string;
+  sequenceTitle: string;
+  activityTitle: string | null;
+  activityReady: boolean;
+  scheduledSessions: number;
+  taughtSessions: number;
+  missedSessions: number;
+  schoolActivitySessions: number;
+  nextSessionDate: string | null;
+}
+export interface CourseSequencePlanInput {
+  requestId: string;
+  id?: string;
+  revision?: number;
+  courseId: string;
+  sequenceActivityId: string;
+  startDate: string;
+  endDate: string;
+  assessmentPeriod: EvaluationPeriodKey | null;
+  assessmentCategory: CourseAssessmentCategory | null;
+  assessmentMethod: 'pending' | 'points' | 'rubric';
+  assessmentFormat: string;
+}
+export interface EvaluationPlan {
+  period: string;
+  startDate: string;
+  endDate: string;
+  status: 'provisional' | 'confirmed';
+  categories: Category[];
+  note: string;
+  sequence?: SequencePlan;
+}
+export interface AttendanceRow {
+  studentId: string;
+  number: number;
+  name: string;
+  status: AttendanceMark;
+  behavior: number | null;
+  discipline: number | null;
+  participation: number | null;
+  participationMax: number | null;
+  dailyAssessmentRequired: boolean;
+  comment: string;
+}
+export interface ClassSession {
+  id: string | null;
+  courseId: string;
+  date: string;
+  block: number;
+  lessonType: ClassLessonType;
+  topic: string;
+  notes: string;
+  revision: number;
+  assessmentRevision: number;
+  scheduled: boolean;
+  calendarThrough: string;
+  status: SessionStatus;
+}
+export interface AttendanceView {
+  session: ClassSession;
+  rows: AttendanceRow[];
+}
+export interface CourseRegisterSummary {
+  course: Pick<Course, 'id' | 'code' | 'name'>;
+  calendarThrough: string;
+  totals: {
+    sessions: number;
+    taught: number;
+    notTaught: number;
+    scheduled: number;
+    notScheduled: number;
+  };
+  sessions: {
+    date: string;
+    block: number;
+    lessonType: ClassLessonType;
+    topic: string;
+    status: SessionStatus;
+    scheduled: boolean;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    marked: number;
+    behaviorRecorded: number;
+  }[];
+  months: {
+    key: string;
+    label: string;
+    startDate: string;
+    endDate: string;
+    taught: number;
+    notTaught: number;
+    slots: { date: string; block: number | null }[];
+    rows: {
+      student: Student;
+      marks: AttendanceMark[];
+      present: number;
+      absent: number;
+      late: number;
+      excused: number;
+      withdrawn: number;
+      pending: number;
+      attended: number;
+      totalAttendance: number;
+      absenceEquivalent: number;
+      attendancePercent: number | null;
+    }[];
+  }[];
+  weeks: {
+    startDate: string;
+    endDate: string;
+    taught: number;
+    notTaught: number;
+    slots: { date: string; block: number }[];
+    rows: {
+      student: Student;
+      marks: AttendanceMark[];
+      present: number;
+      absent: number;
+      late: number;
+      excused: number;
+      withdrawn: number;
+      pending: number;
+      attended: number;
+      totalAttendance: number;
+      attendancePercent: number | null;
+    }[];
+  }[];
+  rows: {
+    student: Student;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    withdrawn: number;
+    pending: number;
+    sessions: number;
+    attendancePercent: number | null;
+    behaviorAverage: number | null;
+    behaviorPercent: number | null;
+    behaviorCount: number;
+    behaviorComments: number;
+  }[];
+}
+export interface AttendanceInput {
+  requestId: string;
+  courseId: string;
+  date: string;
+  block: number;
+  revision: number;
+  lessonType: ClassLessonType;
+  topic?: string;
+  notes?: string;
+  rows: {
+    studentId: string;
+    status: AttendanceMark;
+    behavior?: number | null;
+    discipline?: number | null;
+    participation?: number | null;
+    dailyAssessmentRequired?: boolean;
+    comment?: string;
+  }[];
+}
+export interface AttendanceImportRecord {
+  courseId: string;
+  date: string;
+  block: number;
+  studentId: string;
+  status: Exclude<AttendanceMark, null>;
+  sourceSheet: string;
+  sourceRow: number;
+  sourceStudentName: string;
+  sourceStudentNumber: number | null;
+}
+export interface AttendanceImportEntry extends AttendanceImportRecord {
+  courseCode: string;
+  studentName: string;
+  studentNumber: number;
+  existingStatus: AttendanceMark;
+  outcome: 'new' | 'same' | 'conflict';
+  revision: number;
+  key: string;
+}
+export interface AttendanceImportPreview {
+  previewId: string;
+  fileName: string;
+  summary: {
+    sourceRows: number;
+    mappedRows: number;
+    newRows: number;
+    sameRows: number;
+    conflictingRows: number;
+    sessions: number;
+  };
+  entries: AttendanceImportEntry[];
+}
+export interface AttendanceImportReceipt extends SaveReceipt {
+  batchId: string;
+  imported: number;
+  replaced: number;
+  unchanged: number;
+  conflictsKept: number;
+  withdrawalsSkipped: number;
+  sessions: number;
+}
+export interface DailyAssessmentInput {
+  requestId: string;
+  courseId: string;
+  date: string;
+  block: number;
+  revision: number;
+  assessmentRevision: number;
+  rows: {
+    studentId: string;
+    participation: number | null;
+    behavior: number | null;
+    discipline: number | null;
+    comment?: string;
+  }[];
+}
+export interface RubricLevel {
+  label: string;
+  points: number;
+  description?: string;
+}
+export interface RubricCriterion {
+  id: string;
+  label: string;
+  levels: RubricLevel[];
+  competency?: CompetencyKey | null;
+  indicator?: string;
+  indicatorId?: string;
+  weight?: number;
+}
+export interface ActivityIndicatorPoint {
+  indicatorId: string;
+  code: string;
+  label: string;
+  competency: CompetencyKey;
+  points: number;
+}
+export interface IndicatorUsageRecord {
+  indicatorId: string;
+  code: string;
+  label: string;
+  competency: CompetencyKey;
+  assignmentId: string;
+  activityId: string;
+  courseId: string;
+  courseCode: string;
+  period: string;
+  title: string;
+  maxPoints: number;
+  points: number;
+  studentsWithData: number;
+  gradedStudents: number;
+  studentsInCourse: number;
+}
+export interface EvaluationCriterion {
+  id: string;
+  label: string;
+  levels: RubricLevel[];
+  active: boolean;
+}
+export interface Activity {
+  id: string;
+  courseId: string;
+  sharedId: string | null;
+  period: string;
+  category: ActivityCategoryKey;
+  title: string;
+  date: string;
+  createdAt: string | null;
+  block: number;
+  maxPoints: number;
+  scoringMode: 'points' | 'rubric';
+  rubric: RubricCriterion[];
+  indicatorPoints: ActivityIndicatorPoint[];
+  description: string;
+  sequenceCode: string;
+  sequenceActivityId?: string | null;
+  sequencePlannedPeriod?: string | null;
+  evidence: string;
+  instrument: string;
+  purpose: string;
+  competency: CompetencyKey | null;
+  indicator: string;
+  activeForGrading?: boolean;
+  quickCapture?: boolean;
+  evaluationConfigured?: boolean;
+  specificCompetencyId?: string | null;
+  revision: number;
+}
+export interface ActivityInput {
+  courseId: string;
+  period?: EvaluationPeriodKey;
+  coursePlanId?: string;
+  category: ActivityCategoryKey;
+  title: string;
+  date: string;
+  block?: number;
+  maxPoints: number;
+  scoringMode?: 'points' | 'rubric';
+  rubric?: RubricCriterion[];
+  description?: string;
+  sequenceCode?: string;
+  sequenceActivityId?: string;
+  evidence?: string;
+  instrument?: string;
+  purpose?: string;
+  competency?: CompetencyKey | null;
+  indicator?: string;
+  activeForGrading?: boolean;
+  requestId?: string;
+}
+export interface SharedActivityInput {
+  courseIds: string[];
+  activity: Omit<ActivityInput, 'courseId'>;
+}
+export interface GradeRow {
+  studentId: string;
+  number: number;
+  name: string;
+  score: number | null;
+  criterionLevels: Record<string, number> | null;
+  comment: string;
+}
+export interface GradesView {
+  activity: Activity;
+  rows: GradeRow[];
+}
+export interface GradesInput {
+  requestId: string;
+  activityId: string;
+  revision: number;
+  rows: {
+    studentId: string;
+    score: number | null;
+    criterionLevels?: Record<string, number> | null;
+    comment?: string;
+  }[];
+}
+export interface SaveReceipt {
+  requestId: string;
+  operationId: string;
+  savedRows: number;
+  revision: number;
+  entityId: string;
+  replayed: boolean;
+  savedAt: string;
+  status?: SessionStatus;
+}
+export interface RosterRow {
+  externalId: string;
+  number: number;
+  name: string;
+}
+export interface AuditEntry {
+  id: string;
+  operation: string;
+  entityId: string;
+  createdAt: string;
+  before: unknown;
+  after: unknown;
+}
+export interface Bootstrap {
+  courses: Course[];
+  activities: Activity[];
+  plan: EvaluationPlan;
+  plans: EvaluationPlan[];
+  curriculumSequence: SequencePlan | null;
+  criteriaCatalog: EvaluationCriterion[];
+  evaluationProfile: import('./evaluation-profile').EvaluationProfile;
+  teacherProfile: TeacherProfile;
+  specificCompetencies: SpecificCompetency[];
+  today: string;
+  demo: boolean;
+  demoNote?: string;
+  ownerId: string;
+}
+export interface DailyComponentReport {
+  percentage: number;
+  rawEarned: number;
+  rawPossible: number;
+  points: number;
+}
+export interface CategoryReport {
+  key: CategoryKey;
+  label: string;
+  group?: string;
+  weight: number;
+  rawEarned: number;
+  rawPossible: number;
+  expectedRaw: number | null;
+  graded: number;
+  pending: number;
+  denominator: number | null;
+  points: number | null;
+  observedDenominator: number;
+  observedPercent: number | null;
+  planIncomplete: boolean;
+  provisional: boolean;
+  dailyBreakdown?: {
+    participation: DailyComponentReport;
+    behavior: DailyComponentReport;
+    discipline: DailyComponentReport;
+  };
+}
+export interface CompetencyScore {
+  key: CompetencyKey;
+  label: string;
+  points: number;
+  possible: number;
+  percentage: number | null;
+  graded: number;
+  pending: number;
+}
+export interface CourseCompetencySummary {
+  course: { id: string; code: string; name: string };
+  period: string;
+  groups: { key: CompetencyKey; label: string }[];
+  rows: { student: Student; competencies: CompetencyScore[]; points: number; possible: number }[];
+  note: string;
+}
 export interface TeacherLedgerColumn {
- key: string;
- label: string;
- category: ActivityCategoryKey | "behavior" | "discipline";
- categoryLabel: string;
- competency: CompetencyKey | null;
- group?: string;
- kind: "activity" | "criterion" | "behavior" | "discipline" | "participation" | "period-score";
- date: string | null;
- maxPoints: number;
- courseIds: string[];
+  key: string;
+  label: string;
+  category: ActivityCategoryKey | 'behavior' | 'discipline';
+  categoryLabel: string;
+  competency: CompetencyKey | null;
+  group?: string;
+  kind: 'activity' | 'criterion' | 'behavior' | 'discipline' | 'participation' | 'period-score';
+  date: string | null;
+  maxPoints: number;
+  courseIds: string[];
 }
 export interface TeacherLedgerScore {
- key: string;
- points: number | null;
- possible: number;
- state: "graded" | "pending" | "excluded" | "not_applicable" | "not_counted";
- pending: number;
- comment?: string;
+  key: string;
+  points: number | null;
+  possible: number;
+  state: 'graded' | 'pending' | 'excluded' | 'not_applicable' | 'not_counted';
+  pending: number;
+  comment?: string;
 }
-export type PeriodPartSummary={number:number;label:string;maxPoints:25;points:number|null;rawPoints:number;gradedColumns:number;columnCount:number};
+export type PeriodPartSummary = {
+  number: number;
+  label: string;
+  maxPoints: 25;
+  points: number | null;
+  rawPoints: number;
+  gradedColumns: number;
+  columnCount: number;
+};
 export interface TeacherLedgerSummary {
- directPlan?:PeriodSheetPlan;
- period: string;
- availablePeriods: string[];
- categories: Pick<CategoryReport,"key"|"label"|"group"|"weight"|"expectedRaw">[];
- groups: { key: string; label: string; columns: TeacherLedgerColumn[] }[];
- rows: { course: Pick<Course,"id"|"code"|"name">; student: Student; categories: CategoryReport[]; scores: TeacherLedgerScore[]; parts?: PeriodPartSummary[]; rawTotal: number; rawPossible: number; bonusPoints: number; bonusPossible: number; weightedTotal: number | null; finalized: boolean; observations: string[]; profileGrade?: import('./profile-grade').ProfileGrade }[];
- note: string;
+  directPlan?: PeriodSheetPlan;
+  period: string;
+  availablePeriods: string[];
+  categories: Pick<CategoryReport, 'key' | 'label' | 'group' | 'weight' | 'expectedRaw'>[];
+  groups: { key: string; label: string; columns: TeacherLedgerColumn[] }[];
+  rows: {
+    course: Pick<Course, 'id' | 'code' | 'name'>;
+    student: Student;
+    categories: CategoryReport[];
+    scores: TeacherLedgerScore[];
+    parts?: PeriodPartSummary[];
+    rawTotal: number;
+    rawPossible: number;
+    bonusPoints: number;
+    bonusPossible: number;
+    weightedTotal: number | null;
+    finalized: boolean;
+    observations: string[];
+    profileGrade?: import('./profile-grade').ProfileGrade;
+  }[];
+  note: string;
 }
-export interface StudentReport { directEvaluation?: PeriodSheetResult; directEvaluationMode?:"exclusive"|"combined"; student: Student; course: { id: string; code: string; name: string }; plan: EvaluationPlan; attendance: { present: number; absent: number; late: number; excused: number; pending: number; sessions: number; percent: number | null }; categories: CategoryReport[]; competencies: CompetencyScore[]; bonusPoints: number; bonusPossible: number; total: number | null; provisionalTotal: number | null; grades: (GradeRow & { activityId: string; title: string; date: string; category: ActivityCategoryKey; maxPoints: number; included: boolean; countedInPeriod?:boolean; quickCapture?:boolean; rubric: RubricCriterion[]; indicatorPoints: ActivityIndicatorPoint[]; scoringMode: 'points'|'rubric'; competency: CompetencyKey | null; specificCompetencyId?: string | null; sequenceCode: string; sequenceActivityId?: string | null; sequencePlannedPeriod?: string | null; evidence: string; instrument: string; purpose: string })[]; timeline: { date: string; block: number; status: AttendanceMark; behavior: number | null; discipline: number | null; participation: number | null; dailyAssessmentRequired: boolean; comment: string; sessionStatus: SessionStatus }[]; notices: string[] }
-export interface ServiceOptions { demo?: boolean; seedDemoRoster?: boolean; today?: () => string; demoNote?: string; readOnly?: boolean }
-export interface StudentReport { parts?: PeriodPartSummary[]; profileGrade?: import('./profile-grade').ProfileGrade }
-export class AppError extends Error { constructor(public status: number, message: string, public code = "VALIDATION") { super(message); this.name = "AppError"; } }
+export interface StudentReport {
+  directEvaluation?: PeriodSheetResult;
+  directEvaluationMode?: 'exclusive' | 'combined';
+  student: Student;
+  course: { id: string; code: string; name: string };
+  plan: EvaluationPlan;
+  attendance: {
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    pending: number;
+    sessions: number;
+    percent: number | null;
+  };
+  categories: CategoryReport[];
+  competencies: CompetencyScore[];
+  bonusPoints: number;
+  bonusPossible: number;
+  total: number | null;
+  provisionalTotal: number | null;
+  grades: (GradeRow & {
+    activityId: string;
+    title: string;
+    date: string;
+    category: ActivityCategoryKey;
+    maxPoints: number;
+    included: boolean;
+    countedInPeriod?: boolean;
+    quickCapture?: boolean;
+    rubric: RubricCriterion[];
+    indicatorPoints: ActivityIndicatorPoint[];
+    scoringMode: 'points' | 'rubric';
+    competency: CompetencyKey | null;
+    specificCompetencyId?: string | null;
+    sequenceCode: string;
+    sequenceActivityId?: string | null;
+    sequencePlannedPeriod?: string | null;
+    evidence: string;
+    instrument: string;
+    purpose: string;
+  })[];
+  timeline: {
+    date: string;
+    block: number;
+    status: AttendanceMark;
+    behavior: number | null;
+    discipline: number | null;
+    participation: number | null;
+    dailyAssessmentRequired: boolean;
+    comment: string;
+    sessionStatus: SessionStatus;
+  }[];
+  notices: string[];
+}
+export interface ServiceOptions {
+  demo?: boolean;
+  seedDemoRoster?: boolean;
+  today?: () => string;
+  demoNote?: string;
+  readOnly?: boolean;
+}
+export interface StudentReport {
+  parts?: PeriodPartSummary[];
+  profileGrade?: import('./profile-grade').ProfileGrade;
+}
+export class AppError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public code = 'VALIDATION',
+  ) {
+    super(message);
+    this.name = 'AppError';
+  }
+}

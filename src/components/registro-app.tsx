@@ -1,9 +1,42 @@
 'use client';
 import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import { createAuthClient } from '@neon/auth/next';
-import { Activity as ActivityIcon, ArrowRight, BookOpenCheck, CalendarCheck2, CalendarClock, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, ClipboardList, Download, GraduationCap, History, House, LoaderCircle, LogOut, Plus, Settings2, ShieldCheck, Table2, UsersRound, UserRound, X, type LucideIcon } from 'lucide-react';
+import {
+  Activity as ActivityIcon,
+  ArrowRight,
+  BookOpenCheck,
+  CalendarCheck2,
+  CalendarClock,
+  ChartNoAxesCombined,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  GraduationCap,
+  History,
+  House,
+  LoaderCircle,
+  LogOut,
+  Plus,
+  Settings2,
+  ShieldCheck,
+  Table2,
+  UsersRound,
+  UserRound,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { COMPETENCY_GROUPS, PERIOD_START } from '@/lib/model';
-import type { AuditEntry, Bootstrap, Category, CategoryKey, CompetencyKey, Course, EvaluationPlan } from '@/lib/model';
+import type {
+  AuditEntry,
+  Bootstrap,
+  Category,
+  CategoryKey,
+  CompetencyKey,
+  Course,
+  EvaluationPlan,
+} from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
 import ReportPanel from './reports';
@@ -21,132 +54,1863 @@ import TeacherTimetablePanel from './teacher-timetable';
 import TeacherProfilePanel from './teacher-profile';
 import AccountSettings from './account-settings';
 
-type View='home'|'general'|'courses'|'course-config'|'timetable'|'teacher-profile'|'students-general'|'attendance'|'behavior'|'attendance-summary'|'attendance-weekly'|'grades'|'quick-grades'|'activities'|'students'|'reports'|'history'|'settings'|'account';
-const nav:{id:View;label:string;icon:LucideIcon}[]=[
-  {id:'home',label:'Inicio',icon:House},{id:'general',label:'Libro de calificaciones',icon:Table2},{id:'courses',label:'Cursos',icon:UsersRound},{id:'attendance',label:'Registro diario',icon:CalendarCheck2},{id:'attendance-summary',label:'Registro oficial mensual',icon:CalendarCheck2},{id:'attendance-weekly',label:'Resumen semanal',icon:CalendarCheck2},
-  {id:'grades',label:'Calificar',icon:ClipboardList},{id:'activities',label:'Actividades',icon:BookOpenCheck},
-  {id:'students',label:'Lista del curso',icon:UsersRound},{id:'students-general',label:'Lista general',icon:UsersRound},{id:'reports',label:'Informe por estudiante',icon:ChartNoAxesCombined},
-  {id:'history',label:'Historial y respaldo',icon:History},{id:'settings',label:'Plan de evaluación',icon:Settings2}
+type View =
+  | 'home'
+  | 'general'
+  | 'courses'
+  | 'course-config'
+  | 'timetable'
+  | 'teacher-profile'
+  | 'students-general'
+  | 'attendance'
+  | 'behavior'
+  | 'attendance-summary'
+  | 'attendance-weekly'
+  | 'grades'
+  | 'quick-grades'
+  | 'activities'
+  | 'students'
+  | 'reports'
+  | 'history'
+  | 'settings'
+  | 'account';
+const nav: { id: View; label: string; icon: LucideIcon }[] = [
+  { id: 'home', label: 'Inicio', icon: House },
+  { id: 'general', label: 'Libro de calificaciones', icon: Table2 },
+  { id: 'courses', label: 'Cursos', icon: UsersRound },
+  { id: 'attendance', label: 'Registro diario', icon: CalendarCheck2 },
+  { id: 'attendance-summary', label: 'Registro oficial mensual', icon: CalendarCheck2 },
+  { id: 'attendance-weekly', label: 'Resumen semanal', icon: CalendarCheck2 },
+  { id: 'grades', label: 'Calificar', icon: ClipboardList },
+  { id: 'activities', label: 'Actividades', icon: BookOpenCheck },
+  { id: 'students', label: 'Lista del curso', icon: UsersRound },
+  { id: 'students-general', label: 'Lista general', icon: UsersRound },
+  { id: 'reports', label: 'Informe por estudiante', icon: ChartNoAxesCombined },
+  { id: 'history', label: 'Historial y respaldo', icon: History },
+  { id: 'settings', label: 'Plan de evaluación', icon: Settings2 },
 ];
-export default function RegistroApp({demo,teacherName='Docente de prueba',teacherEmail='',initialView='home'}:{demo:boolean;teacherName?:string;teacherEmail?:string;initialView?:View}){
-  const boot=useRemote<Bootstrap>('bootstrap');
-  const [courseMessage,setCourseMessage]=useState('');
-  const [view,setView]=useState<View>(initialView==='behavior'?'attendance':initialView);const [courseId,setCourseId]=useState('');const [gradeActivityId,setGradeActivityId]=useState('');const [configureActivityId,setConfigureActivityId]=useState<string|null>(null);const [courseConfigActivityId,setCourseConfigActivityId]=useState<string|null>(null);const [activityCourseScopeId,setActivityCourseScopeId]=useState<string|null>(null);const [periodBusy,setPeriodBusy]=useState(false);const [periodError,setPeriodError]=useState('');const [coursesOpen,setCoursesOpen]=useState(['courses','course-config'].includes(initialView));const [attendanceOpen,setAttendanceOpen]=useState(['attendance','attendance-summary','attendance-weekly'].includes(initialView));const [studentsOpen,setStudentsOpen]=useState(['students-general','students'].includes(initialView));const [activitiesOpen,setActivitiesOpen]=useState(initialView==='activities');const [gradesOpen,setGradesOpen]=useState(['grades','quick-grades','general'].includes(initialView));const [navPopoverTop,setNavPopoverTop]=useState(120);const [activityPeriod,setActivityPeriod]=useState('P2');const [activitySection,setActivitySection]=useState<'all'|'criteria'|'indicators'|'sequence'>('all');const [activityEntryInitialized,setActivityEntryInitialized]=useState(initialView!=='activities');const [planTargetPeriod,setPlanTargetPeriod]=useState('');const [registerDate,setRegisterDate]=useState('');const [registerBlock,setRegisterBlock]=useState(1);
-  const data=boot.data;const course=data?.courses.find(c=>c.id===courseId)||data?.courses[0];const globalView=view==='home'||view==='activities'||view==='general'||view==='courses'||view==='course-config'||view==='timetable'||view==='teacher-profile'||view==='students-general'||view==='account';const effectiveTeacherName=data?.teacherProfile.fullName||teacherName;
-  const viewLabel:Record<View,string>={home:'Inicio',general:'Libro de calificaciones',courses:'Cursos','course-config':'Configurar cursos',timetable:'Mi jornada','teacher-profile':'Perfil docente','students-general':'Lista general',attendance:'Registro diario',behavior:'Registro diario','attendance-summary':'Registro oficial mensual','attendance-weekly':'Resumen semanal',grades:'Calificar · actividad preparada','quick-grades':'Calificar · captura directa',activities:'Actividades',students:'Lista del curso',reports:'Informe por estudiante',history:'Historial y respaldo',settings:'Plan de evaluación',account:'Cuenta'};
-  useEffect(()=>{if(data&&data.courses.length===0&&view!=='account'&&view!=='teacher-profile'){if(view!=='courses')setView('courses');setCoursesOpen(!window.matchMedia('(max-width: 800px)').matches);setStudentsOpen(false);setAttendanceOpen(false);setActivitiesOpen(false);setGradesOpen(false);}},[data?.courses.length,view]);
-  useEffect(()=>{if(view!=='activities'||!data||activityEntryInitialized)return;const sequence=data.curriculumSequence;setActivitySection(sequence?.reviewed||sequence?.planningMode==='manual'?'all':'sequence');setActivityEntryInitialized(true);},[view,data,activityEntryInitialized]);
-  useEffect(()=>{const query=window.matchMedia('(max-width: 800px)');const collapse=()=>{if(query.matches){setCoursesOpen(false);setStudentsOpen(false);setAttendanceOpen(false);setActivitiesOpen(false);setGradesOpen(false);}};collapse();query.addEventListener('change',collapse);return()=>query.removeEventListener('change',collapse);},[]);
-  function go(v:View,id?:string){if(id)setCourseId(id);setView(v);const compact=window.matchMedia('(max-width: 800px)').matches;setCoursesOpen(!compact&&['courses','course-config'].includes(v));setStudentsOpen(!compact&&['students-general','students'].includes(v));setAttendanceOpen(!compact&&['attendance','attendance-summary','attendance-weekly'].includes(v));setActivitiesOpen(!compact&&v==='activities');setGradesOpen(!compact&&['grades','quick-grades','general'].includes(v));window.scrollTo({top:0,behavior:'smooth'});}
-  function toggleNavGroup(group:'courses'|'students'|'attendance'|'activities'|'grades',trigger:HTMLButtonElement){
-    if(window.matchMedia('(max-width: 800px)').matches){const buttonTop=trigger.getBoundingClientRect().top;setNavPopoverTop(Math.max(8,Math.min(buttonTop,window.innerHeight-110)));}
-    const nextOpen=group==='courses'?!coursesOpen:group==='students'?!studentsOpen:group==='attendance'?!attendanceOpen:group==='activities'?!activitiesOpen:!gradesOpen;
-    setCoursesOpen(group==='courses'&&nextOpen);setStudentsOpen(group==='students'&&nextOpen);setAttendanceOpen(group==='attendance'&&nextOpen);setActivitiesOpen(group==='activities'&&nextOpen);setGradesOpen(group==='grades'&&nextOpen);
+export default function RegistroApp({
+  demo,
+  teacherName = 'Docente de prueba',
+  teacherEmail = '',
+  initialView = 'home',
+}: {
+  demo: boolean;
+  teacherName?: string;
+  teacherEmail?: string;
+  initialView?: View;
+}) {
+  const boot = useRemote<Bootstrap>('bootstrap');
+  const [courseMessage, setCourseMessage] = useState('');
+  const [view, setView] = useState<View>(initialView === 'behavior' ? 'attendance' : initialView);
+  const [courseId, setCourseId] = useState('');
+  const [gradeActivityId, setGradeActivityId] = useState('');
+  const [configureActivityId, setConfigureActivityId] = useState<string | null>(null);
+  const [courseConfigActivityId, setCourseConfigActivityId] = useState<string | null>(null);
+  const [activityCourseScopeId, setActivityCourseScopeId] = useState<string | null>(null);
+  const [periodBusy, setPeriodBusy] = useState(false);
+  const [periodError, setPeriodError] = useState('');
+  const [coursesOpen, setCoursesOpen] = useState(
+    ['courses', 'course-config'].includes(initialView),
+  );
+  const [teacherOpen, setTeacherOpen] = useState(
+    ['teacher-profile', 'timetable'].includes(initialView),
+  );
+  const [attendanceOpen, setAttendanceOpen] = useState(
+    ['attendance', 'attendance-summary', 'attendance-weekly'].includes(initialView),
+  );
+  const [studentsOpen, setStudentsOpen] = useState(
+    ['students-general', 'students'].includes(initialView),
+  );
+  const [activitiesOpen, setActivitiesOpen] = useState(initialView === 'activities');
+  const [gradesOpen, setGradesOpen] = useState(
+    ['grades', 'quick-grades', 'general'].includes(initialView),
+  );
+  const [navPopoverTop, setNavPopoverTop] = useState(120);
+  const [activityPeriod, setActivityPeriod] = useState('P2');
+  const [activitySection, setActivitySection] = useState<
+    'all' | 'criteria' | 'indicators' | 'sequence'
+  >('all');
+  const [activityEntryInitialized, setActivityEntryInitialized] = useState(
+    initialView !== 'activities',
+  );
+  const [planTargetPeriod, setPlanTargetPeriod] = useState('');
+  const [registerDate, setRegisterDate] = useState('');
+  const [registerBlock, setRegisterBlock] = useState(1);
+  const data = boot.data;
+  const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
+  const globalView =
+    view === 'home' ||
+    view === 'activities' ||
+    view === 'general' ||
+    view === 'courses' ||
+    view === 'course-config' ||
+    view === 'timetable' ||
+    view === 'teacher-profile' ||
+    view === 'students-general' ||
+    view === 'account';
+  const effectiveTeacherName = data?.teacherProfile.fullName || teacherName;
+  const viewLabel: Record<View, string> = {
+    home: 'Inicio',
+    general: 'Libro de calificaciones',
+    courses: 'Cursos',
+    'course-config': 'Configurar cursos',
+    timetable: 'Mi jornada',
+    'teacher-profile': 'Perfil docente',
+    'students-general': 'Lista general',
+    attendance: 'Registro diario',
+    behavior: 'Registro diario',
+    'attendance-summary': 'Registro oficial mensual',
+    'attendance-weekly': 'Resumen semanal',
+    grades: 'Calificar · actividad preparada',
+    'quick-grades': 'Calificar · captura directa',
+    activities: 'Actividades',
+    students: 'Lista del curso',
+    reports: 'Informe por estudiante',
+    history: 'Historial y respaldo',
+    settings: 'Plan de evaluación',
+    account: 'Cuenta',
+  };
+  useEffect(() => {
+    if (data && data.courses.length === 0 && view !== 'account' && view !== 'teacher-profile') {
+      if (view !== 'courses') setView('courses');
+      setCoursesOpen(!window.matchMedia('(max-width: 800px)').matches);
+      setTeacherOpen(false);
+      setStudentsOpen(false);
+      setAttendanceOpen(false);
+      setActivitiesOpen(false);
+      setGradesOpen(false);
+    }
+  }, [data?.courses.length, view]);
+  useEffect(() => {
+    if (view !== 'activities' || !data || activityEntryInitialized) return;
+    const sequence = data.curriculumSequence;
+    setActivitySection(
+      sequence?.reviewed || sequence?.planningMode === 'manual' ? 'all' : 'sequence',
+    );
+    setActivityEntryInitialized(true);
+  }, [view, data, activityEntryInitialized]);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 800px)');
+    const collapse = () => {
+      if (query.matches) {
+        setCoursesOpen(false);
+        setTeacherOpen(false);
+        setStudentsOpen(false);
+        setAttendanceOpen(false);
+        setActivitiesOpen(false);
+        setGradesOpen(false);
+      }
+    };
+    collapse();
+    query.addEventListener('change', collapse);
+    return () => query.removeEventListener('change', collapse);
+  }, []);
+  function go(v: View, id?: string) {
+    if (id) setCourseId(id);
+    setView(v);
+    const compact = window.matchMedia('(max-width: 800px)').matches;
+    setCoursesOpen(!compact && ['courses', 'course-config'].includes(v));
+    setTeacherOpen(!compact && ['teacher-profile', 'timetable'].includes(v));
+    setStudentsOpen(!compact && ['students-general', 'students'].includes(v));
+    setAttendanceOpen(
+      !compact && ['attendance', 'attendance-summary', 'attendance-weekly'].includes(v),
+    );
+    setActivitiesOpen(!compact && v === 'activities');
+    setGradesOpen(!compact && ['grades', 'quick-grades', 'general'].includes(v));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  function openActivityGrades(activityId:string,id:string){setGradeActivityId(activityId);go('grades',id);}
-  function openActivityEvaluation(activityId:string,id:string){const target=data?.activities.find(item=>item.id===activityId);if(!target)return;setCourseConfigActivityId(activityId);go('course-config',id);}
-  async function activatePeriod(period:string){setPeriodBusy(true);setPeriodError('');try{await apiPost<EvaluationPlan>('activate-plan',{period});boot.reload();}catch(e){setPeriodError(errorText(e));}finally{setPeriodBusy(false);}}
-  function selectActivityPeriod(period:string){setActivityPeriod(period);setActivitySection('all');}
-  function configureActivityPeriod(period:string){setPlanTargetPeriod(period);go('settings');}
-  function openCourseConfiguration(id?:string,activityId?:string){if(id)setCourseId(id);setCourseConfigActivityId(activityId??null);go('course-config',id);}
-  function openCourseActivityPreparation(id:string){setActivityCourseScopeId(id);setActivityPeriod(data?.plan.period??'P2');setActivitySection('all');setActivityEntryInitialized(true);setActivitiesOpen(true);go('activities',id);}
-  function openCourseConfigAfterPreparation(id:string){setActivityCourseScopeId(null);setCourseConfigActivityId(null);go('course-config',id);}
-  function openActivities(courseScope?:string){const sequence=data?.curriculumSequence;setActivityCourseScopeId(courseScope??null);setActivityPeriod(data?.plan.period??'P2');setActivitySection(sequence?.reviewed||sequence?.planningMode==='manual'?'all':'sequence');setActivityEntryInitialized(true);setActivitiesOpen(true);go('activities',courseScope);}
-  function openActivitySection(section:'all'|'criteria'|'indicators'|'sequence'){setActivityCourseScopeId(null);setActivitySection(section);setActivityEntryInitialized(true);setActivitiesOpen(true);go('activities');}
-  const profileConfig=data?.evaluationProfile?.config??defaultEvaluationProfile().config;
-  return <EvaluationProfileContext.Provider value={profileConfig}><div className="app-shell"><aside className="sidebar"><button type="button" className="brand brand-button" aria-label="Ir a Inicio" onClick={()=>go('home')}><span className="brand-icon"><GraduationCap size={25}/></span><span>Registro<span className="brand-light">docente</span></span></button><div className="sidebar-section-label">MENÚ PRINCIPAL</div><nav aria-label="Secciones del registro">
-   <button type="button" aria-label="Inicio" title="Inicio" className={'nav-item'+(view==='home'?' active':'')} onClick={()=>go('home')}><House size={19}/><span>Inicio</span>{view==='home'&&<span className="active-dot"/>}</button>
-   <div className="nav-divider-label nav-workflow-label">CURSOS Y ESTUDIANTES</div>
-   <div className="nav-group"><button type="button" aria-label="Cursos" title="Cursos" className={'nav-item nav-group-button'+(['courses','course-config'].includes(view)?' active':'')} aria-expanded={coursesOpen} aria-controls="courses-nav-submenu" onClick={event=>toggleNavGroup('courses',event.currentTarget)}><UsersRound size={19}/><span>Cursos</span><small className="nav-phase">01</small><ChevronDown size={15} className={coursesOpen?'nav-chevron open':'nav-chevron'}/></button>{coursesOpen&&<div id="courses-nav-submenu" className="nav-submenu" style={{'--nav-popover-top':`${navPopoverTop}px`} as CSSProperties}><button type="button" aria-current={view==='courses'?'page':undefined} className={'nav-subitem'+(view==='courses'?' active':'')} onClick={()=>go('courses')}>Administrar cursos</button><button type="button" aria-current={view==='course-config'?'page':undefined} className={'nav-subitem'+(view==='course-config'?' active':'')} onClick={()=>go('course-config')}>Configurar cursos</button></div>}</div>
-  <div className="nav-group"><button type="button" aria-label="Estudiantes" title="Estudiantes" className={'nav-item nav-group-button'+(['students-general','students'].includes(view)?' active':'')} aria-expanded={studentsOpen} aria-controls="students-nav-submenu" onClick={event=>toggleNavGroup('students',event.currentTarget)}><UsersRound size={19}/><span>Estudiantes</span><ChevronDown size={15} className={studentsOpen?'nav-chevron open':'nav-chevron'}/></button>{studentsOpen&&<div id="students-nav-submenu" className="nav-submenu" style={{'--nav-popover-top':`${navPopoverTop}px`} as CSSProperties}><button type="button" aria-current={view==='students-general'?'page':undefined} className={'nav-subitem'+(view==='students-general'?' active':'')} onClick={()=>go('students-general')}>Lista general</button></div>}</div>
-    <div className="nav-divider-label">DOCENTE</div><button type="button" aria-label="Perfil docente" title="Perfil docente" aria-current={view==='teacher-profile'?'page':undefined} className={'nav-item'+(view==='teacher-profile'?' active':'')} onClick={()=>go('teacher-profile')}><UserRound size={19}/><span>Perfil docente</span>{view==='teacher-profile'&&<span className="active-dot"/>}</button><button type="button" aria-label="Mi jornada" title="Mi jornada" aria-current={view==='timetable'?'page':undefined} className={'nav-item'+(view==='timetable'?' active':'')} onClick={()=>go('timetable')}><CalendarClock size={19}/><span>Mi jornada</span>{view==='timetable'&&<span className="active-dot"/>}</button>
-   <div className="nav-divider-label">PLANIFICACIÓN</div>
-  <div className="nav-group"><button type="button" aria-label="Actividades" title="Actividades" className={'nav-item nav-group-button'+(view==='activities'?' active':'')} aria-expanded={activitiesOpen} aria-controls="activities-nav-submenu" onClick={event=>toggleNavGroup('activities',event.currentTarget)}><BookOpenCheck size={19}/><span>Actividades</span><small className="nav-phase">02</small><ChevronDown size={15} className={activitiesOpen?'nav-chevron open':'nav-chevron'}/></button>{activitiesOpen&&<div id="activities-nav-submenu" className="nav-submenu" style={{'--nav-popover-top':`${navPopoverTop}px`} as CSSProperties}><button type="button" aria-current={view==='activities'&&activitySection==='sequence'?'page':undefined} className={'nav-subitem'+(view==='activities'&&activitySection==='sequence'?' active':'')} onClick={()=>openActivitySection('sequence')}>Secuencia y revisión</button><button type="button" aria-current={view==='activities'&&activitySection==='indicators'?'page':undefined} className={'nav-subitem'+(view==='activities'&&activitySection==='indicators'?' active':'')} onClick={()=>openActivitySection('indicators')}>Indicadores de logro</button><button type="button" aria-current={view==='activities'&&activitySection==='all'?'page':undefined} className={'nav-subitem'+(view==='activities'&&activitySection==='all'?' active':'')} onClick={()=>openActivitySection('all')}>Períodos<small>P1–P4</small></button><button type="button" aria-current={view==='activities'&&activitySection==='criteria'?'page':undefined} className={'nav-subitem'+(view==='activities'&&activitySection==='criteria'?' active':'')} onClick={()=>openActivitySection('criteria')}>Plantillas opcionales</button></div>}</div>
-   <div className="nav-divider-label">REGISTRO</div>
-  <div className="nav-group"><button type="button" aria-label="Asistencia" title="Asistencia" className={'nav-item nav-group-button'+(['attendance','attendance-summary','attendance-weekly'].includes(view)?' active':'')} aria-expanded={attendanceOpen} aria-controls="attendance-nav-submenu" onClick={event=>toggleNavGroup('attendance',event.currentTarget)}><CalendarCheck2 size={19}/><span>Asistencia</span><ChevronDown size={15} className={attendanceOpen?'nav-chevron open':'nav-chevron'}/></button>{attendanceOpen&&<div id="attendance-nav-submenu" className="nav-submenu" style={{'--nav-popover-top':`${navPopoverTop}px`} as CSSProperties}>{([['attendance','Registro diario'],['attendance-summary','Registro oficial mensual'],['attendance-weekly','Resumen semanal']] as [View,string][]).map(([id,label])=><button type="button" key={id} className={'nav-subitem'+(view===id?' active':'')} onClick={()=>go(id)}>{label}</button>)}</div>}</div>
-  <div className="nav-group"><button type="button" aria-label="Calificaciones" title="Calificaciones" className={'nav-item nav-group-button'+(['grades','quick-grades','general'].includes(view)?' active':'')} aria-expanded={gradesOpen} aria-controls="grades-nav-submenu" onClick={event=>toggleNavGroup('grades',event.currentTarget)}><ClipboardList size={19}/><span>Calificaciones</span><ChevronDown size={15} className={gradesOpen?'nav-chevron open':'nav-chevron'}/></button>{gradesOpen&&<div id="grades-nav-submenu" className="nav-submenu" style={{'--nav-popover-top':`${navPopoverTop}px`} as CSSProperties}>{([['grades','Calificar'],['general','Libro de calificaciones']] as [View,string][]).map(([id,label])=><button type="button" key={id} className={'nav-subitem'+(view===id||(id==='grades'&&view==='quick-grades')?' active':'')} onClick={()=>go(id)}>{label}</button>)}</div>}</div>
-  <div className="nav-divider-label">INFORMES</div><button type="button" aria-label="Informe por estudiante" title="Informe por estudiante" className={'nav-item'+(view==='reports'?' active':'')} onClick={()=>go('reports')}><ChartNoAxesCombined size={19}/><span>Informe por estudiante</span>{view==='reports'&&<span className="active-dot"/>}</button>
-   <div className="nav-divider-label">HERRAMIENTAS</div>
-   {nav.filter(item=>['history','settings'].includes(item.id)).map(item=><button key={item.id} aria-label={item.label} title={item.label} className={'nav-item'+(view===item.id?' active':'')} onClick={()=>go(item.id)}><item.icon size={19}/><span>{item.label}</span>{view===item.id&&<span className="active-dot"/>}</button>)}
-   </nav><div className="sidebar-bottom"><div className="subject-icon"><ActivityIcon size={19}/></div><div><strong>Registro docente</strong><small>Espacio privado</small></div></div><div className="teacher"><button type="button" className={'teacher-account'+(view==='account'?' active':'')} onClick={()=>!demo&&go('account')} disabled={demo} aria-label="Abrir cuenta del docente" aria-current={view==='account'?'page':undefined} title={demo?'La cuenta no está disponible en la vista de prueba':'Cuenta y contraseña'}><span className="avatar">{effectiveTeacherName.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join('').toUpperCase()||'D'}</span><span className="teacher-account-text"><strong>{effectiveTeacherName}</strong><small>Docente · Cuenta</small></span></button>{!demo&&<button aria-label="Cerrar sesión" title="Cerrar sesión" className="icon-button" onClick={async()=>{await createAuthClient().signOut();window.location.assign('/auth/sign-in');}}><LogOut size={17}/></button>}</div></aside>
-   <div className="app-main"><header className="topbar"><div className="breadcrumb">Mi registro <ChevronRight size={14}/><strong>{viewLabel[view]}</strong></div><div className="topbar-right"><span className="year-pill">{(data?.teacherProfile.schoolYear??data?.evaluationProfile.schoolYear??'2026-2027').replace('-','–')}</span><span className="connection"><span/> {demo?'Base local de prueba':'Espacio privado'}</span></div></header>
-  <main className="workspace">{demo&&<div className="demo-banner"><ShieldCheck size={17}/><span><strong>Vista de prueba.</strong> {data?.demoNote??'Los nombres, las calificaciones y las fechas son ficticios. Tus archivos originales están separados.'}</span></div>}
-   {data&&course&&view!=='account'&&view!=='course-config'&&view!=='timetable'&&<div className="context-bar">{!globalView&&<div className="course-tabs" aria-label="Seleccionar curso">{data.courses.map(c=><button aria-pressed={course.id===c.id} className={course.id===c.id?'selected':''} onClick={()=>setCourseId(c.id)} key={c.id}>{c.code}<span>{c.students.length}</span></button>)}</div>}{view!=='activities'&&<label className="period-label"><span className="period-dot"/><span className="sr-only">Período activo</span>{data.plans.length>1?<select aria-label="Período activo" value={data.plan.period} disabled={periodBusy} onChange={e=>void activatePeriod(e.target.value)}>{data.plans.map(plan=><option key={plan.period} value={plan.period}>{plan.period}</option>)}</select>:<strong>{data.plan.period}</strong>}<span className="muted">· desde {formatDate(data.plan.startDate)}</span></label>}{periodError&&<span className="notice warning" role="alert">{periodError}</span>}</div>}
-   {view==='courses'&&courseMessage&&<div className="notice success" role="status">{courseMessage}</div>}
-    {view==='account'&&!demo?<div className="view-transition"><AccountSettings email={teacherEmail}/></div>:boot.loading?<div className="skeleton-page"><div/><div/><div/></div>:boot.error?<div className="empty-state"><h1>No se pudo cargar el registro</h1><p>{boot.error}</p><button className="button primary" onClick={boot.reload}>Reintentar</button></div>:data&&(course||['courses','course-config','timetable','teacher-profile','students-general'].includes(view))?<div key={view+(globalView?'':course?.id??'none')} className="view-transition">
-   {view==='courses'&&<CoursesPanel courses={data.courses} plan={data.plan} activities={data.activities} today={data.today} demo={demo} teacherProfile={data.teacherProfile} onCreated={created=>{setCourseId(created.id);setCourseMessage(`${created.code} quedó creado. La lista aún está pendiente; ábrelo para añadir estudiantes.`);boot.reload();}} onChange={boot.reload} onConfigurePlan={configureActivityPeriod} onConfigureActivities={openCourseConfiguration} onPrepareActivity={openCourseActivityPreparation}/>}
-   {view==='course-config'&&<CourseConfigurationPanel courses={data.courses} activities={data.activities} plan={data.plan} sequence={data.curriculumSequence} criteriaCatalog={data.criteriaCatalog} initialCourseId={courseId} activityToConfigure={courseConfigActivityId} onConsumeActivityRequest={()=>setCourseConfigActivityId(null)} onChange={boot.reload} onConfigurePlan={configureActivityPeriod} onGrade={openActivityGrades} onOpenActivities={openActivities}/>}
-   {view==='timetable'&&<TeacherTimetablePanel courses={data.courses}/>}
-   {view==='teacher-profile'&&<TeacherProfilePanel profile={data.teacherProfile} fallbackName={teacherName} onChange={boot.reload}/>}
-   {view==='students-general'&&<><StudentDirectory courses={data.courses} onOpenCourse={id=>go('students',id)}/><RosterWorkbookImportPanel courses={data.courses} onChange={boot.reload}/></>}
-   {view==='home'&&course&&<Home data={data} course={course} go={go}/>}
-    {view==='general'&&<TeacherLedgerPanel/>}
-     {view==='attendance'&&course&&<AttendancePanel course={course} today={data.today} date={registerDate||data.today} onDateChange={setRegisterDate} block={registerBlock} onBlockChange={setRegisterBlock}/>}
-     {view==='attendance-summary'&&course&&<AttendanceSummaryPanel course={course} courses={data.courses} section="month" demo={demo} teacherProfile={data.teacherProfile}/>}
-     {view==='attendance-weekly'&&course&&<AttendanceSummaryPanel course={course} courses={data.courses} section="week" demo={demo} teacherProfile={data.teacherProfile}/>}
-     {(view==='grades'||view==='quick-grades')&&course&&<div className="period-tabs grade-mode-tabs" role="tablist" aria-label="Cómo quieres calificar">{([['grades','Actividad preparada',`${data.activities.filter(a=>a.courseId===course.id&&a.period===data.plan.period&&(a.activeForGrading??true)&&isActivityEvaluationReady(a)).length} listas en ${course.code}`],['quick-grades','Captura directa','Sin preparar la actividad']] as [View,string,string][]).filter(([id])=>id!=='quick-grades'||quickCaptureEnabled(profileConfig)||view==='quick-grades').map(([id,label,hint])=><button type="button" role="tab" key={id} aria-selected={view===id} className={view===id?'selected':''} onClick={()=>go(id)}><strong>{label}</strong><small>{hint}</small></button>)}</div>}
-     {view==='grades'&&course&&<GradesPanel mode="activities" course={course} activities={data.activities.filter(a=>a.period===data.plan.period)} period={data.plan.period} selectedActivityId={gradeActivityId} onOpenActivities={openActivities} onConfigureActivity={openActivityEvaluation} onOpenPlan={()=>go('settings')}/>}
-     {view==='quick-grades'&&course&&<GradesPanel mode="quick" course={course} activities={[]} period={data.plan.period} onOpenActivities={openActivities} onConfigureActivity={openActivityEvaluation} onOpenPlan={()=>go('settings')}/>}
-    {view==='activities'&&<ActivityWorkspace courses={data.courses} activities={data.activities} plan={data.plan} plans={data.plans} curriculumSequence={data.curriculumSequence} criteriaCatalog={data.criteriaCatalog} period={activityPeriod} section={activitySection} today={data.today} configureActivityId={configureActivityId} courseScopeId={activityCourseScopeId} onConsumeConfigureActivity={()=>setConfigureActivityId(null)} onPeriod={selectActivityPeriod} onSection={setActivitySection} onConfigure={configureActivityPeriod} onChange={boot.reload} onGrade={openActivityGrades} onOpenCourseConfiguration={openCourseConfigAfterPreparation}/>}
-     {view==='students'&&course&&<StudentPanel course={course} onChange={boot.reload} onOpenAttendance={()=>go('attendance',course.id)}/>}
-     {view==='reports'&&course&&<ReportPanel course={course} plan={data.plan}/>}
-    {view==='history'&&<HistoryPanel/>}
-     {view==='settings'&&<EvaluationProfilePanel key={data.evaluationProfile.version} profile={data.evaluationProfile} onSaved={boot.reload}/>}
-     {view==='settings'&&profileConfig.periodGrade==='specific_competencies'&&<SpecificCompetenciesPanel courses={data.courses} activities={data.activities} plans={data.plans} currentPeriod={data.plan.period} competencies={data.specificCompetencies??[]} onSaved={boot.refresh}/>}
-     {view==='settings'&&<PlanPanel key={data.plan.period+data.plan.startDate+data.plan.status+planTargetPeriod} plan={data.plan} targetPeriod={planTargetPeriod||undefined} onChange={()=>{const target=planTargetPeriod;setPlanTargetPeriod('');boot.reload();if(target){setActivityPeriod(target);go('activities');}}}/>}
-  </div>:null}</main><footer className="app-footer"><span>Registro docente</span><span>Los guardados se confirman con un comprobante.</span></footer></div></div></EvaluationProfileContext.Provider>;
-}
-function Home({data,course,go}:{data:Bootstrap;course:Course;go:(v:View,id?:string)=>void}){
-  const total=data.courses.reduce((n,c)=>n+c.students.length,0);
-  const preparedActivities=new Set(data.activities.map(activity=>activity.sharedId??activity.id)).size;
-  return <><section className="home-hero"><div><p className="eyebrow">UN NUEVO DÍA, TODO EN SU LUGAR</p><h1>Tu clase comienza aquí.</h1><p>Registra la asistencia del día y captura las calificaciones de cada actividad desde la lista correcta.</p><div className="hero-actions"><button className="button primary" onClick={()=>go('attendance')}><CalendarCheck2 size={18}/> Registrar {course.code}<ArrowRight size={17}/></button><button className="button hero-secondary" onClick={()=>go('grades')}>Calificar</button></div></div><div className="hero-date"><span>{new Intl.DateTimeFormat('es-DO',{weekday:'long'}).format(new Date(data.today+'T12:00:00'))}</span><strong>{Number(data.today.slice(8,10))}</strong><span>{new Intl.DateTimeFormat('es-DO',{month:'long',year:'numeric'}).format(new Date(data.today+'T12:00:00'))}</span></div></section>
-  <div className="metrics home-metrics"><div className="metric"><span><UsersRound size={17}/> Estudiantes en lista</span><strong>{total}</strong><small>Identidad estable por matrícula</small></div><div className="metric"><span><GraduationCap size={17}/> Cursos</span><strong>{data.courses.length}</strong><small>Una captura independiente por curso</small></div><div className="metric"><span><BookOpenCheck size={17}/> Actividades preparadas</span><strong>{preparedActivities}</strong><small>Plan común para los tres cursos</small></div><div className="metric"><span><ShieldCheck size={17}/> Período</span><strong>{data.plan.period}</strong><small>Plan de evaluación provisional</small></div></div>
-  <div className="subheading"><h2>Captura por curso</h2><span className="muted">La lista seleccionada queda vinculada a cada guardado</span></div><div className="course-grid">{data.courses.map((c,i)=><article key={c.id} className={'course-card course-tone-'+i}><div className="course-card-top"><span className="course-emblem">{c.code}</span><span className="course-student-count">{c.students.length} estudiantes</span></div><h3>{c.name}</h3><p>Asistencia diaria y notas por actividad.</p><div className="course-card-capture-actions"><button type="button" className="button secondary" onClick={()=>go('attendance',c.id)}><CalendarCheck2 size={15}/> Asistencia</button><button type="button" className="button secondary" onClick={()=>go('grades',c.id)}><ClipboardList size={15}/> Calificaciones</button></div></article>)}</div>
-  <section className="panel plan-overview"><div><p className="eyebrow">EVALUACIÓN DEL PERÍODO</p><h2>Cada evidencia tiene su lugar</h2><p className="muted">Los puntajes se conservan por actividad y categoría. Los campos pendientes siguen visibles en el informe.</p><div className="plan-bar">{data.plan.categories.map((c,i)=><div key={c.key} className={'segment segment-'+i} style={{width:c.weight+'%'}} title={c.label+': '+c.weight}/>)}</div><div className="plan-legend">{data.plan.categories.map((c,i)=><span key={c.key}><i className={'legend-dot segment-'+i}/>{c.label}<strong>{c.weight}</strong></span>)}</div></div><button className="button secondary" onClick={()=>go('settings')}>Revisar el plan <ArrowRight size={16}/></button></section></>;
-}
-function StudentDirectory({courses,onOpenCourse}:{courses:Course[];onOpenCourse:(courseId:string)=>void}){
- const [query,setQuery]=useState('');const [courseFilter,setCourseFilter]=useState('all');
- const rows=courses.flatMap(course=>course.students.map(student=>({course,student})))
-   .filter(({course,student})=>courseFilter==='all'||course.id===courseFilter)
-   .filter(({course,student})=>`${student.name} ${student.number} ${student.externalId} ${course.code}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-   .sort((a,b)=>a.course.code.localeCompare(b.course.code)||a.student.number-b.student.number||a.student.name.localeCompare(b.student.name));
- const total=courses.reduce((sum,course)=>sum+course.students.filter(student=>student.active).length,0);
- const listed=courses.reduce((sum,course)=>sum+course.students.length,0);
- const emptyCourses=courses.filter(course=>course.students.length===0).length;
- return <><div className="section-heading"><div><p className="eyebrow">ESTUDIANTES · LISTA GENERAL</p><h1>Estudiantes</h1><p className="muted">Una identidad por curso. Desde aquí puedes revisar la matrícula y abrir la lista que alimenta asistencia, conducta y calificaciones.</p></div><span className="pill">{total} activos</span></div>
-  <div className="metrics compact student-directory-summary"><div className="metric"><span>Cursos configurados</span><strong>{courses.length}</strong></div><div className="metric"><span>Estudiantes cargados</span><strong>{listed}</strong><small>{total} activos</small></div><div className="metric"><span>Listas pendientes</span><strong>{emptyCourses}</strong><small>{emptyCourses ? 'Cursos sin estudiantes' : 'Todos los cursos tienen lista'}</small></div></div>
-  <section className="panel"><div className="table-toolbar"><div><h2>Buscar en todas las listas</h2><p className="muted">Cada fila indica a qué curso pertenece el estudiante.</p></div><div className="toolbar"><label className="search-field"><span className="sr-only">Buscar estudiante</span><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Nombre, número o ID"/></label><label className="course-filter-label">Curso<select aria-label="Filtrar lista general por curso" value={courseFilter} onChange={event=>setCourseFilter(event.target.value)}><option value="all">Todos</option>{courses.map(course=><option value={course.id} key={course.id}>{course.code}</option>)}</select></label></div></div>
-   <div className="table-wrap"><table className="data-table"><thead><tr><th>Curso</th><th>No.</th><th>Estudiante</th><th>ID de origen</th><th>Estado</th><th>Lista</th></tr></thead><tbody>{rows.map(({course,student})=><tr key={`${course.id}:${student.id}`}><td><strong>{course.code}</strong></td><td>{student.number}</td><td>{student.name}</td><td className="mono">{student.externalId}</td><td><span className={'pill '+(student.active?'':'provisional')}>{student.active?'Activo':'Inactivo'}</span></td><td><button type="button" className="text-button" onClick={()=>onOpenCourse(course.id)}>Abrir {course.code}</button></td></tr>)}</tbody></table>{!rows.length&&<div className="empty-state compact">{query?'No hay coincidencias para esa búsqueda.':'Aún no hay estudiantes. Entra en Cursos, crea un curso y agrega su lista.'}</div>}</div>
-  </section></>;
-}
-function HistoryPanel(){
-  const remote=useRemote<AuditEntry[]>('audit');
-  return <><div className="section-heading"><div><p className="eyebrow">TRAZABILIDAD</p><h1>Historial y respaldo</h1><p className="muted">Consulta las operaciones confirmadas y conserva una copia de los datos.</p></div><a className="button primary" href="/api/registro?action=export" download><Download size={18}/> Descargar respaldo</a></div><section className="panel"><div className="table-wrap"><table className="data-table"><thead><tr><th>Operación</th><th>Fecha y hora</th><th>Comprobante</th><th>Detalle</th></tr></thead><tbody>{remote.data?.map(a=><tr key={a.id}><td><span className="pill">{({attendance:'Asistencia y conducta',grades:'Calificaciones',activity:'Actividad',roster:'Lista de estudiantes'} as Record<string,string>)[a.operation]||a.operation}</span></td><td>{new Date(a.createdAt).toLocaleString('es-DO')}</td><td className="mono">{a.id.slice(0,8)}</td><td><details><summary>Ver cambio</summary><pre className="audit-detail">{JSON.stringify({antes:a.before,despues:a.after},null,2)}</pre></details></td></tr>)}</tbody></table></div>{remote.loading?<div className="loading-state"><LoaderCircle className="spin"/> Cargando historial…</div>:remote.error?<div className="notice warning">{remote.error}</div>:!remote.data?.length&&<div className="empty-state">Las operaciones aparecerán aquí después del primer guardado.</div>}</section></>;
-}
-function PlanPanel({plan,targetPeriod,onChange}:{plan:EvaluationPlan;targetPeriod?:string;onChange:()=>void}){
-  const [draft,setDraft]=useState<EvaluationPlan>(()=>targetPeriod?{...structuredClone(plan),period:targetPeriod,status:'provisional',sequence:undefined,note:`Copia provisional de ${plan.period}. Define las fechas y revisa los pesos antes de guardar.`}:structuredClone(plan));
-  const [editing,setEditing]=useState(Boolean(targetPeriod));const [saving,setSaving]=useState(false);const [error,setError]=useState('');const [saved,setSaved]=useState('');
-  const total=draft.categories.reduce((n,c)=>n+c.weight,0);
-  const dailyCategory=draft.categories.find(category=>category.key==='participation');const dailyWeights=dailyCategory?.dailyWeights??null;const dailyShareTotal=dailyWeights?dailyWeights.participation+dailyWeights.behavior+dailyWeights.discipline:0;const dailyWeightsValid=Boolean(dailyWeights&&Math.round(dailyShareTotal*100)/100===100&&dailyWeights.behavior>dailyWeights.discipline);
-  function update(key:CategoryKey,patch:Partial<Category>){setDraft(d=>({...d,categories:d.categories.map(c=>c.key===key?{...c,...patch}:c)}));setSaved('');}
-  async function save(e:React.FormEvent){
-    e.preventDefault();setSaving(true);setError('');setSaved('');
-    try{const stored=await apiPost<EvaluationPlan>('plan',draft);setDraft(stored);setEditing(false);setSaved('Plan guardado. Los informes se calcularán con estas reglas.');onChange();}
-    catch(e){setError(errorText(e));}finally{setSaving(false);}
+  function toggleNavGroup(
+    group: 'courses' | 'teacher' | 'students' | 'attendance' | 'activities' | 'grades',
+    trigger: HTMLButtonElement,
+  ) {
+    if (window.matchMedia('(max-width: 800px)').matches) {
+      const buttonTop = trigger.getBoundingClientRect().top;
+      setNavPopoverTop(Math.max(8, Math.min(buttonTop, window.innerHeight - 110)));
+    }
+    const nextOpen =
+      group === 'courses'
+        ? !coursesOpen
+        : group === 'teacher'
+          ? !teacherOpen
+          : group === 'students'
+            ? !studentsOpen
+            : group === 'attendance'
+              ? !attendanceOpen
+              : group === 'activities'
+                ? !activitiesOpen
+                : !gradesOpen;
+    setCoursesOpen(group === 'courses' && nextOpen);
+    setTeacherOpen(group === 'teacher' && nextOpen);
+    setStudentsOpen(group === 'students' && nextOpen);
+    setAttendanceOpen(group === 'attendance' && nextOpen);
+    setActivitiesOpen(group === 'activities' && nextOpen);
+    setGradesOpen(group === 'grades' && nextOpen);
   }
-  function startEditing(){setSaved('');setError('');setEditing(true);}
-  return <><div className="section-heading"><div><p className="eyebrow">REGLAS DE CÁLCULO</p><h1>Plan de evaluación · {draft.period}</h1><p className="muted">Período, categorías, escalas y criterios del resumen.</p></div><span className={'pill '+(draft.status==='confirmed'?'':'provisional')}>{draft.status==='confirmed'?'Plan confirmado':'Plan provisional'}</span></div>
-  {draft.note&&<div className="notice warning">{draft.note}</div>}
-  {draft.period==='P1'&&<div className="notice warning">El archivo fuente no coincide en P1: Config_evaluacion distribuye 35/15/20/20/10, mientras la fórmula de Notas suma 90 puntos de actividades y agrega el examen escalado sobre 10. Confirma cuál regla corresponde antes de cerrar ese período.</div>}
-  {saved&&<div className="notice success"><Check size={16}/>{saved}</div>}
-  {editing?<form onSubmit={save} className="panel plan-editor"><div className="plan-editor-top"><div><p className="eyebrow">CONFIGURACIÓN EDITABLE</p><h2>Reglas del período</h2><p className="muted">Guardar con otro nombre copia estas reglas y fechas; revísalas antes de cargar notas. El período anterior queda guardado.</p></div><button type="button" className="icon-button" aria-label="Cancelar edición" onClick={()=>{setDraft(structuredClone(plan));setEditing(false);setError('');}}><X size={18}/></button></div>
-  <div className="form-grid period-fields"><label>Nombre del período<input maxLength={80} required value={draft.period} onChange={e=>setDraft(d=>({...d,period:e.target.value}))}/></label><label>Inicio<input type="date" required min={PERIOD_START} value={draft.startDate} onChange={e=>setDraft(d=>({...d,startDate:e.target.value}))}/></label><label>Cierre<input type="date" required min={draft.startDate} value={draft.endDate} onChange={e=>setDraft(d=>({...d,endDate:e.target.value}))}/></label><label>Estado de las reglas<select value={draft.status} onChange={e=>setDraft(d=>({...d,status:e.target.value as EvaluationPlan['status']}))}><option value="provisional">Provisional</option><option value="confirmed">Confirmado</option></select></label></div>
-  <div className="table-wrap plan-edit-scroll"><table className="data-table plan-edit-table"><thead><tr><th>Categoría</th><th>Peso / 100</th><th>Máximo bruto previsto</th><th>Máximo por clase</th><th>Base del cálculo</th><th>Competencia del resumen</th></tr></thead><tbody>{draft.categories.map(c=><Fragment key={c.key}><tr><td><strong>{c.label}</strong>{c.group&&<small className="muted">Se resume en: {c.group}</small>}</td><td><input aria-label={'Peso '+c.label} className="score-input" type="number" min={0} max={100} step={0.5} value={c.weight} onChange={e=>update(c.key,{weight:Number(e.target.value)})}/></td><td>{c.dailyMax!==null?<span className="muted">Se calcula por clases</span>:<input aria-label={'Máximo bruto '+c.label} className="score-input" type="number" min={0.5} step={0.5} value={c.expectedRaw??''} onChange={e=>update(c.key,{expectedRaw:e.target.value===''?null:Number(e.target.value)})}/>}</td><td>{c.dailyMax===null?<span className="muted">Actividad</span>:<input aria-label={'Escala diaria '+c.label} className="score-input" type="number" min={0.5} max={100} step={0.5} value={c.dailyMax} onChange={e=>update(c.key,{dailyMax:Number(e.target.value)})}/>}</td><td>{c.dailyMax===null?<span className="muted">Máximo declarado</span>:<span className="muted">Sesiones impartidas</span>}</td><td><select aria-label={'Competencia de '+c.label} value={c.competency??''} onChange={e=>update(c.key,{competency:e.target.value as CompetencyKey})}>{COMPETENCY_GROUPS.map(g=><option key={g.key} value={g.key}>{g.label}</option>)}</select></td></tr>{c.key==='participation'&&<tr className="daily-allocation-row"><td colSpan={6}><div className="daily-allocation-card"><div><strong>Reparte los {c.weight} puntos de todo el período</strong><p>Define porcentajes internos. La suma debe ser 100%; comportamiento debe tener más peso que disciplina. La plataforma suma el aporte de las clases impartidas.</p></div><div className="daily-allocation-fields">{([['participation','Participación'],['behavior','Comportamiento'],['discipline','Disciplina']] as const).map(([key,label])=>{const values=c.dailyWeights??{participation:0,behavior:0,discipline:0};const pct=values[key];return <label key={key}>{label}<span className="daily-allocation-input"><input aria-label={label+' porcentaje interno'} type="number" min={0} max={100} step={1} value={c.dailyWeights?pct:''} placeholder="%" onChange={event=>update(c.key,{dailyWeights:{...values,[key]:event.target.value===''?0:Number(event.target.value)}})}/><b>%</b></span><small>{(c.weight*pct/100).toFixed(2)} puntos del período</small></label>})}</div><div className={'daily-allocation-total '+(dailyWeightsValid?'balanced':'unbalanced')}>Total: {dailyWeights?dailyShareTotal:0}% / 100%{dailyWeights&&dailyWeights.behavior<=dailyWeights.discipline&&<small>Comportamiento debe superar a disciplina.</small>}</div></div></td></tr>}</Fragment>)}</tbody><tfoot><tr><td>Total</td><td className={Math.round(total*100)/100===100?'balanced':'unbalanced'}>{Math.round(total*100)/100} / 100</td><td colSpan={4}>Las categorías diarias se calculan sobre las sesiones impartidas.</td></tr></tfoot></table></div><p className="muted">Las ausencias suman cero en participación; comportamiento y disciplina no se evalúan. Las clases no impartidas no entran al cálculo.</p>
-  <label className="plan-note-label">Nota para recordar el criterio<textarea maxLength={4000} rows={3} value={draft.note} onChange={e=>setDraft(d=>({...d,note:e.target.value}))}/></label>
-  {draft.status==='confirmed'&&(Math.round(total*100)/100!==100||draft.categories.some(c=>c.dailyMax===null&&c.expectedRaw===null)||!dailyWeightsValid)&&<div className="notice warning">Para confirmar, las categorías deben sumar 100 puntos, las actividades deben tener su máximo bruto y la distribución diaria debe sumar 100% con comportamiento por encima de disciplina.</div>}
-  {error&&<div className="notice warning" role="alert">{error}</div>}
-  <div className="plan-edit-actions"><button type="button" className="button secondary" disabled={saving} onClick={()=>{setDraft(structuredClone(plan));setEditing(false);}}>Cancelar</button><button type="submit" className="button primary" disabled={saving||Math.round(total*100)/100!==100||draft.status==='confirmed'&&(draft.categories.some(c=>c.dailyMax===null&&c.expectedRaw===null)||!dailyWeightsValid)}>{saving?<LoaderCircle className="spin" size={17}/>:<Check size={17}/>} {saving?'Guardando…':'Guardar plan'}</button></div></form>
-  :<><div className="plan-actions"><div><p>Puedes ajustar los pesos y las escalas del período. El plan conserva versiones anteriores en el historial.</p><p className="muted">Los máximos y sesiones pendientes no se rellenan automáticamente; el total permanece provisional hasta confirmar las reglas.</p></div><button className="button secondary" onClick={startEditing}><Settings2 size={16}/> Editar plan</button></div>
-  <section className="panel"><div className="table-wrap"><table className="data-table"><thead><tr><th>Categoría</th><th>Valor del período</th><th>Cómo se captura</th><th>Base para calcular</th></tr></thead><tbody>{draft.categories.map(c=><tr key={c.key}><td><strong>{c.label}</strong>{c.group&&<small className="muted">Se resume en: {c.group}</small>}</td><td>{c.weight} puntos{c.key==='participation'&&c.dailyWeights&&<small>{c.dailyWeights.participation}% participación · {c.dailyWeights.behavior}% comportamiento · {c.dailyWeights.discipline}% disciplina</small>}</td><td>{c.dailyMax!==null?'De 0 a '+c.dailyMax+' por clase':'Puntos o rúbrica por actividad'}</td><td>{c.dailyMax!==null?'Sesiones realmente impartidas':c.expectedRaw!==null?c.expectedRaw+' puntos brutos previstos':'Máximo por confirmar'}</td></tr>)}</tbody><tfoot><tr><td>Total del plan</td><td><strong className={Math.round(total*100)/100===100?'balanced':'unbalanced'}>{Math.round(total*100)/100} puntos</strong></td><td colSpan={2}>Los pendientes siguen separados del cero.</td></tr></tfoot></table></div></section></>}
-  <div className="panel calculation-note"><ShieldCheck size={25}/><div><h2>Un resultado que se puede explicar</h2><p>El informe conserva el puntaje original, su máximo y la regla usada. La nota final permanece provisional mientras falten actividades, calificaciones o sesiones previstas.</p><p className="muted">El comportamiento se registra con lo que observas. Una ausencia no genera una valoración de conducta.</p></div></div></>;
+  function openActivityGrades(activityId: string, id: string) {
+    setGradeActivityId(activityId);
+    go('grades', id);
+  }
+  function openActivityEvaluation(activityId: string, id: string) {
+    const target = data?.activities.find((item) => item.id === activityId);
+    if (!target) return;
+    setCourseConfigActivityId(activityId);
+    go('course-config', id);
+  }
+  async function activatePeriod(period: string) {
+    setPeriodBusy(true);
+    setPeriodError('');
+    try {
+      await apiPost<EvaluationPlan>('activate-plan', { period });
+      boot.reload();
+    } catch (e) {
+      setPeriodError(errorText(e));
+    } finally {
+      setPeriodBusy(false);
+    }
+  }
+  function selectActivityPeriod(period: string) {
+    setActivityPeriod(period);
+    setActivitySection('all');
+  }
+  function configureActivityPeriod(period: string) {
+    setPlanTargetPeriod(period);
+    go('settings');
+  }
+  function openCourseConfiguration(id?: string, activityId?: string) {
+    if (id) setCourseId(id);
+    setCourseConfigActivityId(activityId ?? null);
+    go('course-config', id);
+  }
+  function openCourseActivityPreparation(id: string) {
+    setActivityCourseScopeId(id);
+    setActivityPeriod(data?.plan.period ?? 'P2');
+    setActivitySection('all');
+    setActivityEntryInitialized(true);
+    setActivitiesOpen(true);
+    go('activities', id);
+  }
+  function openCourseConfigAfterPreparation(id: string) {
+    setActivityCourseScopeId(null);
+    setCourseConfigActivityId(null);
+    go('course-config', id);
+  }
+  function openActivities(courseScope?: string) {
+    const sequence = data?.curriculumSequence;
+    setActivityCourseScopeId(courseScope ?? null);
+    setActivityPeriod(data?.plan.period ?? 'P2');
+    setActivitySection(
+      sequence?.reviewed || sequence?.planningMode === 'manual' ? 'all' : 'sequence',
+    );
+    setActivityEntryInitialized(true);
+    setActivitiesOpen(true);
+    go('activities', courseScope);
+  }
+  function openActivitySection(section: 'all' | 'criteria' | 'indicators' | 'sequence') {
+    setActivityCourseScopeId(null);
+    setActivitySection(section);
+    setActivityEntryInitialized(true);
+    setActivitiesOpen(true);
+    go('activities');
+  }
+  const profileConfig = data?.evaluationProfile?.config ?? defaultEvaluationProfile().config;
+  return (
+    <EvaluationProfileContext.Provider value={profileConfig}>
+      <div className="app-shell">
+        <aside className="sidebar">
+          <button
+            type="button"
+            className="brand brand-button"
+            aria-label="Ir a Inicio"
+            onClick={() => go('home')}
+          >
+            <span className="brand-icon">
+              <GraduationCap size={25} />
+            </span>
+            <span>
+              Registro<span className="brand-light">docente</span>
+            </span>
+          </button>
+          <div className="sidebar-section-label">MENÚ PRINCIPAL</div>
+          <nav aria-label="Secciones del registro">
+            <button
+              type="button"
+              aria-label="Inicio"
+              title="Inicio"
+              className={'nav-item' + (view === 'home' ? ' active' : '')}
+              onClick={() => go('home')}
+            >
+              <House size={19} />
+              <span>Inicio</span>
+              {view === 'home' && <span className="active-dot" />}
+            </button>
+            <div className="nav-divider-label nav-workflow-label">CURSOS Y ESTUDIANTES</div>
+            <div className="nav-group">
+              <button
+                type="button"
+                aria-label="Cursos"
+                title="Cursos"
+                className={
+                  'nav-item nav-group-button' +
+                  (['courses', 'course-config'].includes(view) ? ' active' : '')
+                }
+                aria-expanded={coursesOpen}
+                aria-controls="courses-nav-submenu"
+                onClick={(event) => toggleNavGroup('courses', event.currentTarget)}
+              >
+                <UsersRound size={19} />
+                <span>Cursos</span>
+                <small className="nav-phase">01</small>
+                <ChevronDown
+                  size={15}
+                  className={coursesOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {coursesOpen && (
+                <div
+                  id="courses-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  <button
+                    type="button"
+                    aria-current={view === 'courses' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'courses' ? ' active' : '')}
+                    onClick={() => go('courses')}
+                  >
+                    Administrar cursos
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={view === 'course-config' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'course-config' ? ' active' : '')}
+                    onClick={() => go('course-config')}
+                  >
+                    Configurar cursos
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="nav-group">
+              <button
+                type="button"
+                aria-label="Estudiantes"
+                title="Estudiantes"
+                className={
+                  'nav-item nav-group-button' +
+                  (['students-general', 'students'].includes(view) ? ' active' : '')
+                }
+                aria-expanded={studentsOpen}
+                aria-controls="students-nav-submenu"
+                onClick={(event) => toggleNavGroup('students', event.currentTarget)}
+              >
+                <UsersRound size={19} />
+                <span>Estudiantes</span>
+                <ChevronDown
+                  size={15}
+                  className={studentsOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {studentsOpen && (
+                <div
+                  id="students-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  <button
+                    type="button"
+                    aria-current={view === 'students-general' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'students-general' ? ' active' : '')}
+                    onClick={() => go('students-general')}
+                  >
+                    Lista general
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="nav-group">
+              <button
+                type="button"
+                aria-label="Docente"
+                title="Docente"
+                className={
+                  'nav-item nav-group-button' +
+                  (['teacher-profile', 'timetable'].includes(view) ? ' active' : '')
+                }
+                aria-expanded={teacherOpen}
+                aria-controls="teacher-nav-submenu"
+                onClick={(event) => toggleNavGroup('teacher', event.currentTarget)}
+              >
+                <UserRound size={19} />
+                <span>Docente</span>
+                <ChevronDown
+                  size={15}
+                  className={teacherOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {teacherOpen && (
+                <div
+                  id="teacher-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  <button
+                    type="button"
+                    aria-current={view === 'teacher-profile' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'teacher-profile' ? ' active' : '')}
+                    onClick={() => go('teacher-profile')}
+                  >
+                    <span>Perfil docente</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={view === 'timetable' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'timetable' ? ' active' : '')}
+                    onClick={() => go('timetable')}
+                  >
+                    <span>Mi jornada</span>
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="nav-divider-label">PLANIFICACIÓN</div>
+            <div className="nav-group">
+              <button
+                type="button"
+                aria-label="Actividades"
+                title="Actividades"
+                className={'nav-item nav-group-button' + (view === 'activities' ? ' active' : '')}
+                aria-expanded={activitiesOpen}
+                aria-controls="activities-nav-submenu"
+                onClick={(event) => toggleNavGroup('activities', event.currentTarget)}
+              >
+                <BookOpenCheck size={19} />
+                <span>Actividades</span>
+                <small className="nav-phase">02</small>
+                <ChevronDown
+                  size={15}
+                  className={activitiesOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {activitiesOpen && (
+                <div
+                  id="activities-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  <button
+                    type="button"
+                    aria-current={
+                      view === 'activities' && activitySection === 'sequence' ? 'page' : undefined
+                    }
+                    className={
+                      'nav-subitem' +
+                      (view === 'activities' && activitySection === 'sequence' ? ' active' : '')
+                    }
+                    onClick={() => openActivitySection('sequence')}
+                  >
+                    Secuencia y revisión
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={
+                      view === 'activities' && activitySection === 'indicators' ? 'page' : undefined
+                    }
+                    className={
+                      'nav-subitem' +
+                      (view === 'activities' && activitySection === 'indicators' ? ' active' : '')
+                    }
+                    onClick={() => openActivitySection('indicators')}
+                  >
+                    Indicadores de logro
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={
+                      view === 'activities' && activitySection === 'all' ? 'page' : undefined
+                    }
+                    className={
+                      'nav-subitem' +
+                      (view === 'activities' && activitySection === 'all' ? ' active' : '')
+                    }
+                    onClick={() => openActivitySection('all')}
+                  >
+                    Períodos<small>P1–P4</small>
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={
+                      view === 'activities' && activitySection === 'criteria' ? 'page' : undefined
+                    }
+                    className={
+                      'nav-subitem' +
+                      (view === 'activities' && activitySection === 'criteria' ? ' active' : '')
+                    }
+                    onClick={() => openActivitySection('criteria')}
+                  >
+                    Plantillas opcionales
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="nav-divider-label">REGISTRO</div>
+            <div className="nav-group">
+              <button
+                type="button"
+                aria-label="Asistencia"
+                title="Asistencia"
+                className={
+                  'nav-item nav-group-button' +
+                  (['attendance', 'attendance-summary', 'attendance-weekly'].includes(view)
+                    ? ' active'
+                    : '')
+                }
+                aria-expanded={attendanceOpen}
+                aria-controls="attendance-nav-submenu"
+                onClick={(event) => toggleNavGroup('attendance', event.currentTarget)}
+              >
+                <CalendarCheck2 size={19} />
+                <span>Asistencia</span>
+                <ChevronDown
+                  size={15}
+                  className={attendanceOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {attendanceOpen && (
+                <div
+                  id="attendance-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  {(
+                    [
+                      ['attendance', 'Registro diario'],
+                      ['attendance-summary', 'Registro oficial mensual'],
+                      ['attendance-weekly', 'Resumen semanal'],
+                    ] as [View, string][]
+                  ).map(([id, label]) => (
+                    <button
+                      type="button"
+                      key={id}
+                      className={'nav-subitem' + (view === id ? ' active' : '')}
+                      onClick={() => go(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="nav-group">
+              <button
+                type="button"
+                aria-label="Calificaciones"
+                title="Calificaciones"
+                className={
+                  'nav-item nav-group-button' +
+                  (['grades', 'quick-grades', 'general'].includes(view) ? ' active' : '')
+                }
+                aria-expanded={gradesOpen}
+                aria-controls="grades-nav-submenu"
+                onClick={(event) => toggleNavGroup('grades', event.currentTarget)}
+              >
+                <ClipboardList size={19} />
+                <span>Calificaciones</span>
+                <ChevronDown
+                  size={15}
+                  className={gradesOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {gradesOpen && (
+                <div
+                  id="grades-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  {(
+                    [
+                      ['grades', 'Calificar'],
+                      ['general', 'Libro de calificaciones'],
+                    ] as [View, string][]
+                  ).map(([id, label]) => (
+                    <button
+                      type="button"
+                      key={id}
+                      className={
+                        'nav-subitem' +
+                        (view === id || (id === 'grades' && view === 'quick-grades')
+                          ? ' active'
+                          : '')
+                      }
+                      onClick={() => go(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="nav-divider-label">INFORMES</div>
+            <button
+              type="button"
+              aria-label="Informe por estudiante"
+              title="Informe por estudiante"
+              className={'nav-item' + (view === 'reports' ? ' active' : '')}
+              onClick={() => go('reports')}
+            >
+              <ChartNoAxesCombined size={19} />
+              <span>Informe por estudiante</span>
+              {view === 'reports' && <span className="active-dot" />}
+            </button>
+            <div className="nav-divider-label">HERRAMIENTAS</div>
+            {nav
+              .filter((item) => ['history', 'settings'].includes(item.id))
+              .map((item) => (
+                <button
+                  key={item.id}
+                  aria-label={item.label}
+                  title={item.label}
+                  className={'nav-item' + (view === item.id ? ' active' : '')}
+                  onClick={() => go(item.id)}
+                >
+                  <item.icon size={19} />
+                  <span>{item.label}</span>
+                  {view === item.id && <span className="active-dot" />}
+                </button>
+              ))}
+          </nav>
+          <div className="sidebar-bottom">
+            <div className="subject-icon">
+              <ActivityIcon size={19} />
+            </div>
+            <div>
+              <strong>Registro docente</strong>
+              <small>Espacio privado</small>
+            </div>
+          </div>
+          <div className="teacher">
+            <button
+              type="button"
+              className={'teacher-account' + (view === 'account' ? ' active' : '')}
+              onClick={() => !demo && go('account')}
+              disabled={demo}
+              aria-label="Abrir cuenta del docente"
+              aria-current={view === 'account' ? 'page' : undefined}
+              title={
+                demo ? 'La cuenta no está disponible en la vista de prueba' : 'Cuenta y contraseña'
+              }
+            >
+              <span className="avatar">
+                {effectiveTeacherName
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((part) => part[0])
+                  .join('')
+                  .toUpperCase() || 'D'}
+              </span>
+              <span className="teacher-account-text">
+                <strong>{effectiveTeacherName}</strong>
+                <small>Docente · Cuenta</small>
+              </span>
+            </button>
+            {!demo && (
+              <button
+                aria-label="Cerrar sesión"
+                title="Cerrar sesión"
+                className="icon-button"
+                onClick={async () => {
+                  await createAuthClient().signOut();
+                  window.location.assign('/auth/sign-in');
+                }}
+              >
+                <LogOut size={17} />
+              </button>
+            )}
+          </div>
+        </aside>
+        <div className="app-main">
+          <header className="topbar">
+            <div className="breadcrumb">
+              Mi registro <ChevronRight size={14} />
+              <strong>{viewLabel[view]}</strong>
+            </div>
+            <div className="topbar-right">
+              <span className="year-pill">
+                {(
+                  data?.teacherProfile.schoolYear ??
+                  data?.evaluationProfile.schoolYear ??
+                  '2026-2027'
+                ).replace('-', '–')}
+              </span>
+              <span className="connection">
+                <span /> {demo ? 'Base local de prueba' : 'Espacio privado'}
+              </span>
+            </div>
+          </header>
+          <main className="workspace">
+            {demo && (
+              <div className="demo-banner">
+                <ShieldCheck size={17} />
+                <span>
+                  <strong>Vista de prueba.</strong>{' '}
+                  {data?.demoNote ??
+                    'Los nombres, las calificaciones y las fechas son ficticios. Tus archivos originales están separados.'}
+                </span>
+              </div>
+            )}
+            {data &&
+              course &&
+              view !== 'account' &&
+              view !== 'course-config' &&
+              view !== 'timetable' && (
+                <div className="context-bar">
+                  {!globalView && (
+                    <div className="course-tabs" aria-label="Seleccionar curso">
+                      {data.courses.map((c) => (
+                        <button
+                          aria-pressed={course.id === c.id}
+                          className={course.id === c.id ? 'selected' : ''}
+                          onClick={() => setCourseId(c.id)}
+                          key={c.id}
+                        >
+                          {c.code}
+                          <span>{c.students.length}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {view !== 'activities' && (
+                    <label className="period-label">
+                      <span className="period-dot" />
+                      <span className="sr-only">Período activo</span>
+                      {data.plans.length > 1 ? (
+                        <select
+                          aria-label="Período activo"
+                          value={data.plan.period}
+                          disabled={periodBusy}
+                          onChange={(e) => void activatePeriod(e.target.value)}
+                        >
+                          {data.plans.map((plan) => (
+                            <option key={plan.period} value={plan.period}>
+                              {plan.period}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <strong>{data.plan.period}</strong>
+                      )}
+                      <span className="muted">· desde {formatDate(data.plan.startDate)}</span>
+                    </label>
+                  )}
+                  {periodError && (
+                    <span className="notice warning" role="alert">
+                      {periodError}
+                    </span>
+                  )}
+                </div>
+              )}
+            {view === 'courses' && courseMessage && (
+              <div className="notice success" role="status">
+                {courseMessage}
+              </div>
+            )}
+            {view === 'account' && !demo ? (
+              <div className="view-transition">
+                <AccountSettings email={teacherEmail} />
+              </div>
+            ) : boot.loading ? (
+              <div className="skeleton-page">
+                <div />
+                <div />
+                <div />
+              </div>
+            ) : boot.error ? (
+              <div className="empty-state">
+                <h1>No se pudo cargar el registro</h1>
+                <p>{boot.error}</p>
+                <button className="button primary" onClick={boot.reload}>
+                  Reintentar
+                </button>
+              </div>
+            ) : data &&
+              (course ||
+                [
+                  'courses',
+                  'course-config',
+                  'timetable',
+                  'teacher-profile',
+                  'students-general',
+                ].includes(view)) ? (
+              <div
+                key={view + (globalView ? '' : (course?.id ?? 'none'))}
+                className="view-transition"
+              >
+                {view === 'courses' && (
+                  <CoursesPanel
+                    courses={data.courses}
+                    plan={data.plan}
+                    activities={data.activities}
+                    today={data.today}
+                    demo={demo}
+                    teacherProfile={data.teacherProfile}
+                    onCreated={(created) => {
+                      setCourseId(created.id);
+                      setCourseMessage(
+                        `${created.code} quedó creado. La lista aún está pendiente; ábrelo para añadir estudiantes.`,
+                      );
+                      boot.reload();
+                    }}
+                    onChange={boot.reload}
+                    onConfigurePlan={configureActivityPeriod}
+                    onConfigureActivities={openCourseConfiguration}
+                    onPrepareActivity={openCourseActivityPreparation}
+                  />
+                )}
+                {view === 'course-config' && (
+                  <CourseConfigurationPanel
+                    courses={data.courses}
+                    activities={data.activities}
+                    plan={data.plan}
+                    sequence={data.curriculumSequence}
+                    criteriaCatalog={data.criteriaCatalog}
+                    initialCourseId={courseId}
+                    activityToConfigure={courseConfigActivityId}
+                    onConsumeActivityRequest={() => setCourseConfigActivityId(null)}
+                    onChange={boot.reload}
+                    onConfigurePlan={configureActivityPeriod}
+                    onGrade={openActivityGrades}
+                    onOpenActivities={openActivities}
+                  />
+                )}
+                {view === 'timetable' && <TeacherTimetablePanel courses={data.courses} />}
+                {view === 'teacher-profile' && (
+                  <TeacherProfilePanel
+                    profile={data.teacherProfile}
+                    fallbackName={teacherName}
+                    onChange={boot.reload}
+                  />
+                )}
+                {view === 'students-general' && (
+                  <>
+                    <StudentDirectory
+                      courses={data.courses}
+                      onOpenCourse={(id) => go('students', id)}
+                    />
+                    <RosterWorkbookImportPanel courses={data.courses} onChange={boot.reload} />
+                  </>
+                )}
+                {view === 'home' && course && <Home data={data} course={course} go={go} />}
+                {view === 'general' && <TeacherLedgerPanel />}
+                {view === 'attendance' && course && (
+                  <AttendancePanel
+                    course={course}
+                    today={data.today}
+                    date={registerDate || data.today}
+                    onDateChange={setRegisterDate}
+                    block={registerBlock}
+                    onBlockChange={setRegisterBlock}
+                  />
+                )}
+                {view === 'attendance-summary' && course && (
+                  <AttendanceSummaryPanel
+                    course={course}
+                    courses={data.courses}
+                    section="month"
+                    demo={demo}
+                    teacherProfile={data.teacherProfile}
+                  />
+                )}
+                {view === 'attendance-weekly' && course && (
+                  <AttendanceSummaryPanel
+                    course={course}
+                    courses={data.courses}
+                    section="week"
+                    demo={demo}
+                    teacherProfile={data.teacherProfile}
+                  />
+                )}
+                {(view === 'grades' || view === 'quick-grades') && course && (
+                  <div
+                    className="period-tabs grade-mode-tabs"
+                    role="tablist"
+                    aria-label="Cómo quieres calificar"
+                  >
+                    {(
+                      [
+                        [
+                          'grades',
+                          'Actividad preparada',
+                          `${data.activities.filter((a) => a.courseId === course.id && a.period === data.plan.period && (a.activeForGrading ?? true) && isActivityEvaluationReady(a)).length} listas en ${course.code}`,
+                        ],
+                        ['quick-grades', 'Captura directa', 'Sin preparar la actividad'],
+                      ] as [View, string, string][]
+                    )
+                      .filter(
+                        ([id]) =>
+                          id !== 'quick-grades' ||
+                          quickCaptureEnabled(profileConfig) ||
+                          view === 'quick-grades',
+                      )
+                      .map(([id, label, hint]) => (
+                        <button
+                          type="button"
+                          role="tab"
+                          key={id}
+                          aria-selected={view === id}
+                          className={view === id ? 'selected' : ''}
+                          onClick={() => go(id)}
+                        >
+                          <strong>{label}</strong>
+                          <small>{hint}</small>
+                        </button>
+                      ))}
+                  </div>
+                )}
+                {view === 'grades' && course && (
+                  <GradesPanel
+                    mode="activities"
+                    course={course}
+                    activities={data.activities.filter((a) => a.period === data.plan.period)}
+                    period={data.plan.period}
+                    selectedActivityId={gradeActivityId}
+                    onOpenActivities={openActivities}
+                    onConfigureActivity={openActivityEvaluation}
+                    onOpenPlan={() => go('settings')}
+                  />
+                )}
+                {view === 'quick-grades' && course && (
+                  <GradesPanel
+                    mode="quick"
+                    course={course}
+                    activities={[]}
+                    period={data.plan.period}
+                    onOpenActivities={openActivities}
+                    onConfigureActivity={openActivityEvaluation}
+                    onOpenPlan={() => go('settings')}
+                  />
+                )}
+                {view === 'activities' && (
+                  <ActivityWorkspace
+                    courses={data.courses}
+                    activities={data.activities}
+                    plan={data.plan}
+                    plans={data.plans}
+                    curriculumSequence={data.curriculumSequence}
+                    criteriaCatalog={data.criteriaCatalog}
+                    period={activityPeriod}
+                    section={activitySection}
+                    today={data.today}
+                    configureActivityId={configureActivityId}
+                    courseScopeId={activityCourseScopeId}
+                    onConsumeConfigureActivity={() => setConfigureActivityId(null)}
+                    onPeriod={selectActivityPeriod}
+                    onSection={setActivitySection}
+                    onConfigure={configureActivityPeriod}
+                    onChange={boot.reload}
+                    onGrade={openActivityGrades}
+                    onOpenCourseConfiguration={openCourseConfigAfterPreparation}
+                  />
+                )}
+                {view === 'students' && course && (
+                  <StudentPanel
+                    course={course}
+                    onChange={boot.reload}
+                    onOpenAttendance={() => go('attendance', course.id)}
+                  />
+                )}
+                {view === 'reports' && course && <ReportPanel course={course} plan={data.plan} />}
+                {view === 'history' && <HistoryPanel />}
+                {view === 'settings' && (
+                  <EvaluationProfilePanel
+                    key={data.evaluationProfile.version}
+                    profile={data.evaluationProfile}
+                    onSaved={boot.reload}
+                  />
+                )}
+                {view === 'settings' && profileConfig.periodGrade === 'specific_competencies' && (
+                  <SpecificCompetenciesPanel
+                    courses={data.courses}
+                    activities={data.activities}
+                    plans={data.plans}
+                    currentPeriod={data.plan.period}
+                    competencies={data.specificCompetencies ?? []}
+                    onSaved={boot.refresh}
+                  />
+                )}
+                {view === 'settings' && (
+                  <PlanPanel
+                    key={
+                      data.plan.period + data.plan.startDate + data.plan.status + planTargetPeriod
+                    }
+                    plan={data.plan}
+                    targetPeriod={planTargetPeriod || undefined}
+                    onChange={() => {
+                      const target = planTargetPeriod;
+                      setPlanTargetPeriod('');
+                      boot.reload();
+                      if (target) {
+                        setActivityPeriod(target);
+                        go('activities');
+                      }
+                    }}
+                  />
+                )}
+              </div>
+            ) : null}
+          </main>
+          <footer className="app-footer">
+            <span>Registro docente</span>
+            <span>Los guardados se confirman con un comprobante.</span>
+          </footer>
+        </div>
+      </div>
+    </EvaluationProfileContext.Provider>
+  );
+}
+function Home({
+  data,
+  course,
+  go,
+}: {
+  data: Bootstrap;
+  course: Course;
+  go: (v: View, id?: string) => void;
+}) {
+  const total = data.courses.reduce((n, c) => n + c.students.length, 0);
+  const preparedActivities = new Set(
+    data.activities.map((activity) => activity.sharedId ?? activity.id),
+  ).size;
+  return (
+    <>
+      <section className="home-hero">
+        <div>
+          <p className="eyebrow">UN NUEVO DÍA, TODO EN SU LUGAR</p>
+          <h1>Tu clase comienza aquí.</h1>
+          <p>
+            Registra la asistencia del día y captura las calificaciones de cada actividad desde la
+            lista correcta.
+          </p>
+          <div className="hero-actions">
+            <button className="button primary" onClick={() => go('attendance')}>
+              <CalendarCheck2 size={18} /> Registrar {course.code}
+              <ArrowRight size={17} />
+            </button>
+            <button className="button hero-secondary" onClick={() => go('grades')}>
+              Calificar
+            </button>
+          </div>
+        </div>
+        <div className="hero-date">
+          <span>
+            {new Intl.DateTimeFormat('es-DO', { weekday: 'long' }).format(
+              new Date(data.today + 'T12:00:00'),
+            )}
+          </span>
+          <strong>{Number(data.today.slice(8, 10))}</strong>
+          <span>
+            {new Intl.DateTimeFormat('es-DO', { month: 'long', year: 'numeric' }).format(
+              new Date(data.today + 'T12:00:00'),
+            )}
+          </span>
+        </div>
+      </section>
+      <div className="metrics home-metrics">
+        <div className="metric">
+          <span>
+            <UsersRound size={17} /> Estudiantes en lista
+          </span>
+          <strong>{total}</strong>
+          <small>Identidad estable por matrícula</small>
+        </div>
+        <div className="metric">
+          <span>
+            <GraduationCap size={17} /> Cursos
+          </span>
+          <strong>{data.courses.length}</strong>
+          <small>Una captura independiente por curso</small>
+        </div>
+        <div className="metric">
+          <span>
+            <BookOpenCheck size={17} /> Actividades preparadas
+          </span>
+          <strong>{preparedActivities}</strong>
+          <small>Plan común para los tres cursos</small>
+        </div>
+        <div className="metric">
+          <span>
+            <ShieldCheck size={17} /> Período
+          </span>
+          <strong>{data.plan.period}</strong>
+          <small>Plan de evaluación provisional</small>
+        </div>
+      </div>
+      <div className="subheading">
+        <h2>Captura por curso</h2>
+        <span className="muted">La lista seleccionada queda vinculada a cada guardado</span>
+      </div>
+      <div className="course-grid">
+        {data.courses.map((c, i) => (
+          <article key={c.id} className={'course-card course-tone-' + i}>
+            <div className="course-card-top">
+              <span className="course-emblem">{c.code}</span>
+              <span className="course-student-count">{c.students.length} estudiantes</span>
+            </div>
+            <h3>{c.name}</h3>
+            <p>Asistencia diaria y notas por actividad.</p>
+            <div className="course-card-capture-actions">
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => go('attendance', c.id)}
+              >
+                <CalendarCheck2 size={15} /> Asistencia
+              </button>
+              <button type="button" className="button secondary" onClick={() => go('grades', c.id)}>
+                <ClipboardList size={15} /> Calificaciones
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      <section className="panel plan-overview">
+        <div>
+          <p className="eyebrow">EVALUACIÓN DEL PERÍODO</p>
+          <h2>Cada evidencia tiene su lugar</h2>
+          <p className="muted">
+            Los puntajes se conservan por actividad y categoría. Los campos pendientes siguen
+            visibles en el informe.
+          </p>
+          <div className="plan-bar">
+            {data.plan.categories.map((c, i) => (
+              <div
+                key={c.key}
+                className={'segment segment-' + i}
+                style={{ width: c.weight + '%' }}
+                title={c.label + ': ' + c.weight}
+              />
+            ))}
+          </div>
+          <div className="plan-legend">
+            {data.plan.categories.map((c, i) => (
+              <span key={c.key}>
+                <i className={'legend-dot segment-' + i} />
+                {c.label}
+                <strong>{c.weight}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+        <button className="button secondary" onClick={() => go('settings')}>
+          Revisar el plan <ArrowRight size={16} />
+        </button>
+      </section>
+    </>
+  );
+}
+function StudentDirectory({
+  courses,
+  onOpenCourse,
+}: {
+  courses: Course[];
+  onOpenCourse: (courseId: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [courseFilter, setCourseFilter] = useState('all');
+  const rows = courses
+    .flatMap((course) => course.students.map((student) => ({ course, student })))
+    .filter(({ course, student }) => courseFilter === 'all' || course.id === courseFilter)
+    .filter(({ course, student }) =>
+      `${student.name} ${student.number} ${student.externalId} ${course.code}`
+        .toLocaleLowerCase()
+        .includes(query.trim().toLocaleLowerCase()),
+    )
+    .sort(
+      (a, b) =>
+        a.course.code.localeCompare(b.course.code) ||
+        a.student.number - b.student.number ||
+        a.student.name.localeCompare(b.student.name),
+    );
+  const total = courses.reduce(
+    (sum, course) => sum + course.students.filter((student) => student.active).length,
+    0,
+  );
+  const listed = courses.reduce((sum, course) => sum + course.students.length, 0);
+  const emptyCourses = courses.filter((course) => course.students.length === 0).length;
+  return (
+    <>
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">ESTUDIANTES · LISTA GENERAL</p>
+          <h1>Estudiantes</h1>
+          <p className="muted">
+            Una identidad por curso. Desde aquí puedes revisar la matrícula y abrir la lista que
+            alimenta asistencia, conducta y calificaciones.
+          </p>
+        </div>
+        <span className="pill">{total} activos</span>
+      </div>
+      <div className="metrics compact student-directory-summary">
+        <div className="metric">
+          <span>Cursos configurados</span>
+          <strong>{courses.length}</strong>
+        </div>
+        <div className="metric">
+          <span>Estudiantes cargados</span>
+          <strong>{listed}</strong>
+          <small>{total} activos</small>
+        </div>
+        <div className="metric">
+          <span>Listas pendientes</span>
+          <strong>{emptyCourses}</strong>
+          <small>{emptyCourses ? 'Cursos sin estudiantes' : 'Todos los cursos tienen lista'}</small>
+        </div>
+      </div>
+      <section className="panel">
+        <div className="table-toolbar">
+          <div>
+            <h2>Buscar en todas las listas</h2>
+            <p className="muted">Cada fila indica a qué curso pertenece el estudiante.</p>
+          </div>
+          <div className="toolbar">
+            <label className="search-field">
+              <span className="sr-only">Buscar estudiante</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Nombre, número o ID"
+              />
+            </label>
+            <label className="course-filter-label">
+              Curso
+              <select
+                aria-label="Filtrar lista general por curso"
+                value={courseFilter}
+                onChange={(event) => setCourseFilter(event.target.value)}
+              >
+                <option value="all">Todos</option>
+                {courses.map((course) => (
+                  <option value={course.id} key={course.id}>
+                    {course.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Curso</th>
+                <th>No.</th>
+                <th>Estudiante</th>
+                <th>ID de origen</th>
+                <th>Estado</th>
+                <th>Lista</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ course, student }) => (
+                <tr key={`${course.id}:${student.id}`}>
+                  <td>
+                    <strong>{course.code}</strong>
+                  </td>
+                  <td>{student.number}</td>
+                  <td>{student.name}</td>
+                  <td className="mono">{student.externalId}</td>
+                  <td>
+                    <span className={'pill ' + (student.active ? '' : 'provisional')}>
+                      {student.active ? 'Activo' : 'Inactivo'}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => onOpenCourse(course.id)}
+                    >
+                      Abrir {course.code}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!rows.length && (
+            <div className="empty-state compact">
+              {query
+                ? 'No hay coincidencias para esa búsqueda.'
+                : 'Aún no hay estudiantes. Entra en Cursos, crea un curso y agrega su lista.'}
+            </div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+function HistoryPanel() {
+  const remote = useRemote<AuditEntry[]>('audit');
+  return (
+    <>
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">TRAZABILIDAD</p>
+          <h1>Historial y respaldo</h1>
+          <p className="muted">
+            Consulta las operaciones confirmadas y conserva una copia de los datos.
+          </p>
+        </div>
+        <a className="button primary" href="/api/registro?action=export" download>
+          <Download size={18} /> Descargar respaldo
+        </a>
+      </div>
+      <section className="panel">
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Operación</th>
+                <th>Fecha y hora</th>
+                <th>Comprobante</th>
+                <th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody>
+              {remote.data?.map((a) => (
+                <tr key={a.id}>
+                  <td>
+                    <span className="pill">
+                      {(
+                        {
+                          attendance: 'Asistencia y conducta',
+                          grades: 'Calificaciones',
+                          activity: 'Actividad',
+                          roster: 'Lista de estudiantes',
+                        } as Record<string, string>
+                      )[a.operation] || a.operation}
+                    </span>
+                  </td>
+                  <td>{new Date(a.createdAt).toLocaleString('es-DO')}</td>
+                  <td className="mono">{a.id.slice(0, 8)}</td>
+                  <td>
+                    <details>
+                      <summary>Ver cambio</summary>
+                      <pre className="audit-detail">
+                        {JSON.stringify({ antes: a.before, despues: a.after }, null, 2)}
+                      </pre>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {remote.loading ? (
+          <div className="loading-state">
+            <LoaderCircle className="spin" /> Cargando historial…
+          </div>
+        ) : remote.error ? (
+          <div className="notice warning">{remote.error}</div>
+        ) : (
+          !remote.data?.length && (
+            <div className="empty-state">
+              Las operaciones aparecerán aquí después del primer guardado.
+            </div>
+          )
+        )}
+      </section>
+    </>
+  );
+}
+function PlanPanel({
+  plan,
+  targetPeriod,
+  onChange,
+}: {
+  plan: EvaluationPlan;
+  targetPeriod?: string;
+  onChange: () => void;
+}) {
+  const [draft, setDraft] = useState<EvaluationPlan>(() =>
+    targetPeriod
+      ? {
+          ...structuredClone(plan),
+          period: targetPeriod,
+          status: 'provisional',
+          sequence: undefined,
+          note: `Copia provisional de ${plan.period}. Define las fechas y revisa los pesos antes de guardar.`,
+        }
+      : structuredClone(plan),
+  );
+  const [editing, setEditing] = useState(Boolean(targetPeriod));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const total = draft.categories.reduce((n, c) => n + c.weight, 0);
+  const dailyCategory = draft.categories.find((category) => category.key === 'participation');
+  const dailyWeights = dailyCategory?.dailyWeights ?? null;
+  const dailyShareTotal = dailyWeights
+    ? dailyWeights.participation + dailyWeights.behavior + dailyWeights.discipline
+    : 0;
+  const dailyWeightsValid = Boolean(
+    dailyWeights &&
+    Math.round(dailyShareTotal * 100) / 100 === 100 &&
+    dailyWeights.behavior > dailyWeights.discipline,
+  );
+  function update(key: CategoryKey, patch: Partial<Category>) {
+    setDraft((d) => ({
+      ...d,
+      categories: d.categories.map((c) => (c.key === key ? { ...c, ...patch } : c)),
+    }));
+    setSaved('');
+  }
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setSaved('');
+    try {
+      const stored = await apiPost<EvaluationPlan>('plan', draft);
+      setDraft(stored);
+      setEditing(false);
+      setSaved('Plan guardado. Los informes se calcularán con estas reglas.');
+      onChange();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  function startEditing() {
+    setSaved('');
+    setError('');
+    setEditing(true);
+  }
+  return (
+    <>
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">REGLAS DE CÁLCULO</p>
+          <h1>Plan de evaluación · {draft.period}</h1>
+          <p className="muted">Período, categorías, escalas y criterios del resumen.</p>
+        </div>
+        <span className={'pill ' + (draft.status === 'confirmed' ? '' : 'provisional')}>
+          {draft.status === 'confirmed' ? 'Plan confirmado' : 'Plan provisional'}
+        </span>
+      </div>
+      {draft.note && <div className="notice warning">{draft.note}</div>}
+      {draft.period === 'P1' && (
+        <div className="notice warning">
+          El archivo fuente no coincide en P1: Config_evaluacion distribuye 35/15/20/20/10, mientras
+          la fórmula de Notas suma 90 puntos de actividades y agrega el examen escalado sobre 10.
+          Confirma cuál regla corresponde antes de cerrar ese período.
+        </div>
+      )}
+      {saved && (
+        <div className="notice success">
+          <Check size={16} />
+          {saved}
+        </div>
+      )}
+      {editing ? (
+        <form onSubmit={save} className="panel plan-editor">
+          <div className="plan-editor-top">
+            <div>
+              <p className="eyebrow">CONFIGURACIÓN EDITABLE</p>
+              <h2>Reglas del período</h2>
+              <p className="muted">
+                Guardar con otro nombre copia estas reglas y fechas; revísalas antes de cargar
+                notas. El período anterior queda guardado.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Cancelar edición"
+              onClick={() => {
+                setDraft(structuredClone(plan));
+                setEditing(false);
+                setError('');
+              }}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <div className="form-grid period-fields">
+            <label>
+              Nombre del período
+              <input
+                maxLength={80}
+                required
+                value={draft.period}
+                onChange={(e) => setDraft((d) => ({ ...d, period: e.target.value }))}
+              />
+            </label>
+            <label>
+              Inicio
+              <input
+                type="date"
+                required
+                min={PERIOD_START}
+                value={draft.startDate}
+                onChange={(e) => setDraft((d) => ({ ...d, startDate: e.target.value }))}
+              />
+            </label>
+            <label>
+              Cierre
+              <input
+                type="date"
+                required
+                min={draft.startDate}
+                value={draft.endDate}
+                onChange={(e) => setDraft((d) => ({ ...d, endDate: e.target.value }))}
+              />
+            </label>
+            <label>
+              Estado de las reglas
+              <select
+                value={draft.status}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, status: e.target.value as EvaluationPlan['status'] }))
+                }
+              >
+                <option value="provisional">Provisional</option>
+                <option value="confirmed">Confirmado</option>
+              </select>
+            </label>
+          </div>
+          <div className="table-wrap plan-edit-scroll">
+            <table className="data-table plan-edit-table">
+              <thead>
+                <tr>
+                  <th>Categoría</th>
+                  <th>Peso / 100</th>
+                  <th>Máximo bruto previsto</th>
+                  <th>Máximo por clase</th>
+                  <th>Base del cálculo</th>
+                  <th>Competencia del resumen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {draft.categories.map((c) => (
+                  <Fragment key={c.key}>
+                    <tr>
+                      <td>
+                        <strong>{c.label}</strong>
+                        {c.group && <small className="muted">Se resume en: {c.group}</small>}
+                      </td>
+                      <td>
+                        <input
+                          aria-label={'Peso ' + c.label}
+                          className="score-input"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={0.5}
+                          value={c.weight}
+                          onChange={(e) => update(c.key, { weight: Number(e.target.value) })}
+                        />
+                      </td>
+                      <td>
+                        {c.dailyMax !== null ? (
+                          <span className="muted">Se calcula por clases</span>
+                        ) : (
+                          <input
+                            aria-label={'Máximo bruto ' + c.label}
+                            className="score-input"
+                            type="number"
+                            min={0.5}
+                            step={0.5}
+                            value={c.expectedRaw ?? ''}
+                            onChange={(e) =>
+                              update(c.key, {
+                                expectedRaw: e.target.value === '' ? null : Number(e.target.value),
+                              })
+                            }
+                          />
+                        )}
+                      </td>
+                      <td>
+                        {c.dailyMax === null ? (
+                          <span className="muted">Actividad</span>
+                        ) : (
+                          <input
+                            aria-label={'Escala diaria ' + c.label}
+                            className="score-input"
+                            type="number"
+                            min={0.5}
+                            max={100}
+                            step={0.5}
+                            value={c.dailyMax}
+                            onChange={(e) => update(c.key, { dailyMax: Number(e.target.value) })}
+                          />
+                        )}
+                      </td>
+                      <td>
+                        {c.dailyMax === null ? (
+                          <span className="muted">Máximo declarado</span>
+                        ) : (
+                          <span className="muted">Sesiones impartidas</span>
+                        )}
+                      </td>
+                      <td>
+                        <select
+                          aria-label={'Competencia de ' + c.label}
+                          value={c.competency ?? ''}
+                          onChange={(e) =>
+                            update(c.key, { competency: e.target.value as CompetencyKey })
+                          }
+                        >
+                          {COMPETENCY_GROUPS.map((g) => (
+                            <option key={g.key} value={g.key}>
+                              {g.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                    {c.key === 'participation' && (
+                      <tr className="daily-allocation-row">
+                        <td colSpan={6}>
+                          <div className="daily-allocation-card">
+                            <div>
+                              <strong>Reparte los {c.weight} puntos de todo el período</strong>
+                              <p>
+                                Define porcentajes internos. La suma debe ser 100%; comportamiento
+                                debe tener más peso que disciplina. La plataforma suma el aporte de
+                                las clases impartidas.
+                              </p>
+                            </div>
+                            <div className="daily-allocation-fields">
+                              {(
+                                [
+                                  ['participation', 'Participación'],
+                                  ['behavior', 'Comportamiento'],
+                                  ['discipline', 'Disciplina'],
+                                ] as const
+                              ).map(([key, label]) => {
+                                const values = c.dailyWeights ?? {
+                                  participation: 0,
+                                  behavior: 0,
+                                  discipline: 0,
+                                };
+                                const pct = values[key];
+                                return (
+                                  <label key={key}>
+                                    {label}
+                                    <span className="daily-allocation-input">
+                                      <input
+                                        aria-label={label + ' porcentaje interno'}
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        step={1}
+                                        value={c.dailyWeights ? pct : ''}
+                                        placeholder="%"
+                                        onChange={(event) =>
+                                          update(c.key, {
+                                            dailyWeights: {
+                                              ...values,
+                                              [key]:
+                                                event.target.value === ''
+                                                  ? 0
+                                                  : Number(event.target.value),
+                                            },
+                                          })
+                                        }
+                                      />
+                                      <b>%</b>
+                                    </span>
+                                    <small>
+                                      {((c.weight * pct) / 100).toFixed(2)} puntos del período
+                                    </small>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            <div
+                              className={
+                                'daily-allocation-total ' +
+                                (dailyWeightsValid ? 'balanced' : 'unbalanced')
+                              }
+                            >
+                              Total: {dailyWeights ? dailyShareTotal : 0}% / 100%
+                              {dailyWeights && dailyWeights.behavior <= dailyWeights.discipline && (
+                                <small>Comportamiento debe superar a disciplina.</small>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td className={Math.round(total * 100) / 100 === 100 ? 'balanced' : 'unbalanced'}>
+                    {Math.round(total * 100) / 100} / 100
+                  </td>
+                  <td colSpan={4}>
+                    Las categorías diarias se calculan sobre las sesiones impartidas.
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p className="muted">
+            Las ausencias suman cero en participación; comportamiento y disciplina no se evalúan.
+            Las clases no impartidas no entran al cálculo.
+          </p>
+          <label className="plan-note-label">
+            Nota para recordar el criterio
+            <textarea
+              maxLength={4000}
+              rows={3}
+              value={draft.note}
+              onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+            />
+          </label>
+          {draft.status === 'confirmed' &&
+            (Math.round(total * 100) / 100 !== 100 ||
+              draft.categories.some((c) => c.dailyMax === null && c.expectedRaw === null) ||
+              !dailyWeightsValid) && (
+              <div className="notice warning">
+                Para confirmar, las categorías deben sumar 100 puntos, las actividades deben tener
+                su máximo bruto y la distribución diaria debe sumar 100% con comportamiento por
+                encima de disciplina.
+              </div>
+            )}
+          {error && (
+            <div className="notice warning" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="plan-edit-actions">
+            <button
+              type="button"
+              className="button secondary"
+              disabled={saving}
+              onClick={() => {
+                setDraft(structuredClone(plan));
+                setEditing(false);
+              }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="button primary"
+              disabled={
+                saving ||
+                Math.round(total * 100) / 100 !== 100 ||
+                (draft.status === 'confirmed' &&
+                  (draft.categories.some((c) => c.dailyMax === null && c.expectedRaw === null) ||
+                    !dailyWeightsValid))
+              }
+            >
+              {saving ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}{' '}
+              {saving ? 'Guardando…' : 'Guardar plan'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <div className="plan-actions">
+            <div>
+              <p>
+                Puedes ajustar los pesos y las escalas del período. El plan conserva versiones
+                anteriores en el historial.
+              </p>
+              <p className="muted">
+                Los máximos y sesiones pendientes no se rellenan automáticamente; el total permanece
+                provisional hasta confirmar las reglas.
+              </p>
+            </div>
+            <button className="button secondary" onClick={startEditing}>
+              <Settings2 size={16} /> Editar plan
+            </button>
+          </div>
+          <section className="panel">
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Categoría</th>
+                    <th>Valor del período</th>
+                    <th>Cómo se captura</th>
+                    <th>Base para calcular</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.categories.map((c) => (
+                    <tr key={c.key}>
+                      <td>
+                        <strong>{c.label}</strong>
+                        {c.group && <small className="muted">Se resume en: {c.group}</small>}
+                      </td>
+                      <td>
+                        {c.weight} puntos
+                        {c.key === 'participation' && c.dailyWeights && (
+                          <small>
+                            {c.dailyWeights.participation}% participación ·{' '}
+                            {c.dailyWeights.behavior}% comportamiento · {c.dailyWeights.discipline}%
+                            disciplina
+                          </small>
+                        )}
+                      </td>
+                      <td>
+                        {c.dailyMax !== null
+                          ? 'De 0 a ' + c.dailyMax + ' por clase'
+                          : 'Puntos o rúbrica por actividad'}
+                      </td>
+                      <td>
+                        {c.dailyMax !== null
+                          ? 'Sesiones realmente impartidas'
+                          : c.expectedRaw !== null
+                            ? c.expectedRaw + ' puntos brutos previstos'
+                            : 'Máximo por confirmar'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total del plan</td>
+                    <td>
+                      <strong
+                        className={
+                          Math.round(total * 100) / 100 === 100 ? 'balanced' : 'unbalanced'
+                        }
+                      >
+                        {Math.round(total * 100) / 100} puntos
+                      </strong>
+                    </td>
+                    <td colSpan={2}>Los pendientes siguen separados del cero.</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+      <div className="panel calculation-note">
+        <ShieldCheck size={25} />
+        <div>
+          <h2>Un resultado que se puede explicar</h2>
+          <p>
+            El informe conserva el puntaje original, su máximo y la regla usada. La nota final
+            permanece provisional mientras falten actividades, calificaciones o sesiones previstas.
+          </p>
+          <p className="muted">
+            El comportamiento se registra con lo que observas. Una ausencia no genera una valoración
+            de conducta.
+          </p>
+        </div>
+      </div>
+    </>
+  );
 }
