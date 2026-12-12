@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ArrowRight, BookOpenCheck, LoaderCircle, Plus, Table2, UsersRound } from 'lucide-react';
 import { PERIOD_START } from '@/lib/model';
-import type { Activity, Course, EvaluationPlan } from '@/lib/model';
+import type { Activity, Course, EvaluationPlan, TeacherProfile } from '@/lib/model';
 import { apiPost, errorText } from '@/lib/client';
 import TeacherLedgerPanel from './ledger';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
@@ -14,7 +14,7 @@ const endDefault='2027-06-30';
 type InlinePanel='attendance'|'grades'|'roster';
 const blankPanels:Record<InlinePanel,boolean>={attendance:false,grades:false,roster:false};
 
-export default function CoursesPanel({courses,onCreated,onChange,plan,activities,today,demo,onConfigurePlan,onConfigureActivities,onPrepareActivity}:{courses:Course[];onCreated:(course:Course)=>void;onChange:()=>void;plan:EvaluationPlan;activities:Activity[];today:string;demo:boolean;onConfigurePlan:(period:string)=>void;onConfigureActivities:(courseId:string,activityId?:string)=>void;onPrepareActivity:(courseId:string)=>void}){
+export default function CoursesPanel({courses,onCreated,onChange,plan,activities,today,demo,teacherProfile,onConfigurePlan,onConfigureActivities,onPrepareActivity}:{courses:Course[];onCreated:(course:Course)=>void;onChange:()=>void;plan:EvaluationPlan;activities:Activity[];today:string;demo:boolean;teacherProfile:TeacherProfile;onConfigurePlan:(period:string)=>void;onConfigureActivities:(courseId:string,activityId?:string)=>void;onPrepareActivity:(courseId:string)=>void}){
   const [creating,setCreating]=useState(courses.length===0);
   const [courseId,setCourseId]=useState('');
   const [openPanels,setOpenPanels]=useState<Record<InlinePanel,boolean>>(blankPanels);
@@ -67,7 +67,7 @@ export default function CoursesPanel({courses,onCreated,onChange,plan,activities
 
         <section className="panel course-matrix-workspace"><div className="course-workspace-section-heading"><div><p className="eyebrow">LIBRO DE CALIFICACIONES · {selected.code}</p><h3><Table2 size={19}/> Matriz del curso</h3><p className="muted">Una fila por estudiante y columnas por actividad, criterio y categoría. Las calificaciones directas y por competencias llegan al mismo resumen.</p></div></div><TeacherLedgerPanel courseId={selected.id} courseCode={selected.code}/></section>
 
-        {details('attendance','CAPTURA DIARIA','Asistencia, participación y comportamiento','El horario docente detecta el bloque cuando hay una franja definida; cambia el bloque solo si hubo una excepción.',<><div className="course-subnav" role="tablist" aria-label={`Vistas de asistencia de ${selected.code}`}>{([['daily','Captura diaria'],['week','Resumen semanal'],['month','Registro mensual']] as const).map(([key,label])=><button type="button" key={key} role="tab" aria-selected={attendanceView===key} className={attendanceView===key?'selected':''} onClick={()=>setAttendanceView(key)}>{label}</button>)}</div>{attendanceView==='daily'?<AttendancePanel course={selected} today={today} date={registerDate||today} onDateChange={setRegisterDate} block={registerBlock} onBlockChange={setRegisterBlock}/>:<AttendanceSummaryPanel course={selected} courses={courses} demo={demo} section={attendanceView}/>}</>,'captura y reportes')}
+        {details('attendance','CAPTURA DIARIA','Asistencia, participación y comportamiento','El horario docente detecta el bloque cuando hay una franja definida; cambia el bloque solo si hubo una excepción.',<><div className="course-subnav" role="tablist" aria-label={`Vistas de asistencia de ${selected.code}`}>{([['daily','Captura diaria'],['week','Resumen semanal'],['month','Registro mensual']] as const).map(([key,label])=><button type="button" key={key} role="tab" aria-selected={attendanceView===key} className={attendanceView===key?'selected':''} onClick={()=>setAttendanceView(key)}>{label}</button>)}</div>{attendanceView==='daily'?<AttendancePanel course={selected} today={today} date={registerDate||today} onDateChange={setRegisterDate} block={registerBlock} onBlockChange={setRegisterBlock}/>:<AttendanceSummaryPanel course={selected} courses={courses} demo={demo} section={attendanceView} teacherProfile={teacherProfile}/>}</>,'captura y reportes')}
 
         {details('grades','CALIFICACIONES','Capturar notas','Elige una actividad ya preparada o anota una calificación directa; ambas se reflejan en la matriz del curso.',<><div className="course-subnav" role="tablist" aria-label={`Modos de calificación de ${selected.code}`}><button type="button" role="tab" aria-selected={gradeMode==='activities'} className={gradeMode==='activities'?'selected':''} onClick={()=>setGradeMode('activities')}>Actividades preparadas</button><button type="button" role="tab" aria-selected={gradeMode==='quick'} className={gradeMode==='quick'?'selected':''} onClick={()=>setGradeMode('quick')}>Captura directa</button></div><GradesPanel mode={gradeMode} course={selected} activities={courseActivities} selectedActivityId={gradeActivityId} period={plan.period} onOpenActivities={()=>onConfigureActivities(selected.id)} onConfigureActivity={activityId=>onConfigureActivities(selected.id,activityId)} onOpenPlan={()=>onConfigurePlan(plan.period)}/></>,'actividad o nota directa')}
 

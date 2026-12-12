@@ -2,9 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { replaceCourseTimetableEntries, suggestTeacherBlock, timetableEntriesForCourse } from '../src/lib/timetable';
 import type { TeacherTimetableEntry } from '../src/lib/model';
+import { DEFAULT_BLOCK_TIMES, normalizeTeacherBlockTimes } from '../src/lib/teacher-config';
 
 const courseId='course-a';
 const entry=(weekday:number,startTime:string,endTime:string,block:number,course=courseId):TeacherTimetableEntry=>({id:`${weekday}-${startTime}-${block}`,weekday,startTime,endTime,block,courseId:course});
+
+test('la plantilla escolar comparte las horas de cada bloque y deriva horarios anteriores sin perder sus horas',()=>{
+ assert.deepEqual(DEFAULT_BLOCK_TIMES.map(({block,startTime,endTime})=>[block,startTime,endTime]),[
+  [1,'08:00','08:40'],[2,'08:50','09:30'],[3,'09:30','10:10'],[4,'10:40','11:20'],[5,'11:20','12:00'],[6,'12:00','12:40'],[7,'13:40','14:20'],[8,'14:20','15:00'],
+ ]);
+ const legacy=[entry(1,'08:05','08:45',2),entry(3,'08:05','08:45',2)];
+ const normalized=normalizeTeacherBlockTimes([],legacy);
+ assert.deepEqual(normalized.find(period=>period.block===2),{block:2,startTime:'08:05',endTime:'08:45'});
+ assert.deepEqual(normalized.find(period=>period.block===1),DEFAULT_BLOCK_TIMES[0]);
+});
 
 test('horario docente detecta el bloque de hoy por hora local escolar y respeta límites de franja',()=>{
  const slots=[entry(2,'08:00','09:00',1),entry(2,'09:00','10:00',2)];

@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import type { CourseRegisterSummary } from "./model";
+import type { CourseRegisterSummary, TeacherProfile } from "./model";
+import { defaultTeacherProfile } from './teacher-config';
 
 const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
@@ -119,13 +120,16 @@ function drawPanel(
   }
 }
 
-function drawRosterPage(document: PDFDocument, summary: CourseRegisterSummary, regular: Helvetica, bold: Helvetica, rowOffset: number, demo: boolean) {
+function drawRosterPage(document: PDFDocument, summary: CourseRegisterSummary, regular: Helvetica, bold: Helvetica, rowOffset: number, demo: boolean, profile:TeacherProfile) {
   const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
   const roster = summary.rows.slice().sort((a, b) => a.student.number - b.student.number).slice(rowOffset, rowOffset + ROW_COUNT);
   drawCentered(page, "NÓMINA PARA EL REGISTRO DE ASISTENCIA", 0, PAGE_WIDTH, 755, bold, 12);
-  drawCentered(page, `MATEMÁTICA · 5.º DE SECUNDARIA · CURSO ${summary.course.code} · AÑO ESCOLAR 2026-2027`, 0, PAGE_WIDTH, 738, regular, 7);
-  if (demo) drawCentered(page, "MUESTRA FICTICIA · NO APTA PARA ENTREGA", 0, PAGE_WIDTH, 723, bold, 7, warning);
-  page.drawText("La numeración corresponde a las filas del registro mensual que sigue.", { x: MARGIN, y: 714, size: 7, font: regular, color: muted });
+  const subject=profile.subject||'Asignatura no indicada';
+  const level=profile.educationLevel||'Nivel no indicado';
+  drawCentered(page, `${subject} · ${level} · CURSO ${summary.course.code} · AÑO ESCOLAR ${profile.schoolYear}`, 0, PAGE_WIDTH, 738, regular, 7);
+  if(profile.schoolName)drawCentered(page,profile.schoolName,0,PAGE_WIDTH,726,regular,6,muted);
+  if (demo) drawCentered(page, "MUESTRA FICTICIA · NO APTA PARA ENTREGA", 0, PAGE_WIDTH, 715, bold, 7, warning);
+  page.drawText("La numeración corresponde a las filas del registro mensual que sigue.", { x: MARGIN, y: 704, size: 7, font: regular, color: muted });
   const top = 690;
   const rowHeight = 13;
   const numberWidth = 34;
@@ -147,7 +151,7 @@ function drawRosterPage(document: PDFDocument, summary: CourseRegisterSummary, r
   drawCentered(page, `Nómina ${Math.floor(rowOffset / ROW_COUNT) + 1} · ${summary.course.code}`, 0, PAGE_WIDTH, 92, regular, 6, muted);
 }
 
-export async function buildAttendanceRegisterPdf(summary: CourseRegisterSummary, demo: boolean) {
+export async function buildAttendanceRegisterPdf(summary: CourseRegisterSummary, demo: boolean, profile:TeacherProfile=defaultTeacherProfile()) {
   const months = summary.months.filter(month => month.taught > 0).sort((a, b) => a.key.localeCompare(b.key));
   if (!months.length) throw new Error("No hay sesiones impartidas para generar el registro.");
   const rosterCount = Math.max(summary.rows.length, ...months.map(month => month.rows.length));
@@ -163,19 +167,20 @@ export async function buildAttendanceRegisterPdf(summary: CourseRegisterSummary,
   }
 
   const document = await PDFDocument.create();
-  document.setTitle(`Registro de asistencia ${summary.course.code} · Matemática · 2026-2027`);
+  document.setTitle(`Registro de asistencia ${summary.course.code} · ${profile.subject||'Asignatura'} · ${profile.schoolYear}`);
   document.setSubject("Registro mensual de asistencia y puntualidad por curso");
   document.setCreator("Registro docente");
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
-  for (let rowOffset = 0; rowOffset < rosterCount; rowOffset += ROW_COUNT) drawRosterPage(document, summary, regular, bold, rowOffset, demo);
+  for (let rowOffset = 0; rowOffset < rosterCount; rowOffset += ROW_COUNT) drawRosterPage(document, summary, regular, bold, rowOffset, demo, profile);
 
   pagePairs.forEach(({ left, right, rowOffset }, pageIndex) => {
     const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     drawCentered(page, "REGISTRO DE ASISTENCIA Y PUNTUALIDAD", 0, PAGE_WIDTH, 765, bold, 11);
-    drawCentered(page, `MATEMÁTICA · 5.º DE SECUNDARIA · CURSO ${summary.course.code} · AÑO ESCOLAR 2026–2027`, 0, PAGE_WIDTH, 750, regular, 7);
-    page.drawText("DOCENTE: __________________________________________", { x: MARGIN, y: 732, size: 6.5, font: regular, color: ink });
-    if (demo) drawCentered(page, "MUESTRA FICTICIA · NO APTA PARA ENTREGA", 0, PAGE_WIDTH, 739, bold, 7, warning);
+    drawCentered(page, `${profile.subject||'Asignatura no indicada'} · ${profile.educationLevel||'Nivel no indicado'} · CURSO ${summary.course.code} · AÑO ESCOLAR ${profile.schoolYear}`, 0, PAGE_WIDTH, 750, regular, 7);
+    if(profile.schoolName)drawCentered(page,profile.schoolName,0,PAGE_WIDTH,739,regular,6,muted);
+    page.drawText(`DOCENTE: ${fitText(profile.fullName||'__________________________________________',regular,6.5,PAGE_WIDTH-MARGIN*2-55)}`, { x: MARGIN, y: 728, size: 6.5, font: regular, color: ink });
+    if (demo) drawCentered(page, "MUESTRA FICTICIA · NO APTA PARA ENTREGA", 0, PAGE_WIDTH, 716, bold, 7, warning);
     if (rosterSegments > 1) drawCentered(page, `ESTUDIANTES ${rowOffset + 1}-${Math.min(rowOffset + ROW_COUNT, rosterCount)}`, 0, PAGE_WIDTH, 716, bold, 6, muted);
     drawPanel(page, left, MARGIN, regular, bold, rowOffset);
     drawPanel(page, right, MARGIN + PANEL_WIDTH + GAP, regular, bold, rowOffset);

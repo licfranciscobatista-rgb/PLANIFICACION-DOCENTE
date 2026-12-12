@@ -11,6 +11,17 @@ CREATE TABLE IF NOT EXISTS teacher_timetables (
  owner_id text PRIMARY KEY REFERENCES workspaces(owner_id),
  revision integer NOT NULL DEFAULT 0 CHECK(revision>=0),
  entries jsonb NOT NULL DEFAULT '[]'::jsonb,
+ block_times jsonb NOT NULL DEFAULT '[]'::jsonb,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE teacher_timetables ADD COLUMN IF NOT EXISTS block_times jsonb NOT NULL DEFAULT '[]'::jsonb;
+CREATE TABLE IF NOT EXISTS teacher_profiles (
+ owner_id text PRIMARY KEY REFERENCES workspaces(owner_id),
+ revision integer NOT NULL DEFAULT 0 CHECK(revision>=0),
+ full_name text NOT NULL DEFAULT '',
+ school_name text NOT NULL DEFAULT '',
+ subject text NOT NULL DEFAULT '',
+ education_level text NOT NULL DEFAULT '',
  updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS evaluation_plans (

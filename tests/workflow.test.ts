@@ -7,7 +7,7 @@ import { PDFDocument } from 'pdf-lib';
 import { createTestDatabase } from '../src/lib/db';
 import { buildAttendanceRegisterPdf } from '../src/lib/attendance-pdf';
 import { RegistroService } from '../src/lib/service';
-import { AppError, type AttendanceInput, type DailyAssessmentInput, type Course, type RubricCriterion, type SequencePlan } from '../src/lib/model';
+import { AppError, type AttendanceInput, type DailyAssessmentInput, type Course, type RubricCriterion, type SequencePlan, type TeacherProfile } from '../src/lib/model';
 import { closeTo, expectedRecord, expectedStudent, teachingDates } from './oracle';
 
 const root = path.resolve('.local');
@@ -512,10 +512,11 @@ test('la hoja ministerial PDF conserva filas numeradas, dos meses por página y 
   assert.deepEqual(novemberStudent.marks,['E','R']);
   assert.equal(novemberStudent.attendancePercent,0,'E queda como no asistencia y el día con R no se incluye en el denominador');
 
-  const bytes = await buildAttendanceRegisterPdf(summary,true);
+  const profile:TeacherProfile={fullName:'Rosibel Marte',schoolName:'Centro Educativo Ramón Valerio',subject:'Ciencias Naturales',educationLevel:'5.º de Secundaria',schoolYear:'2026-2027',revision:1,updatedAt:null};
+  const bytes = await buildAttendanceRegisterPdf(summary,true,profile);
   assert.equal(Buffer.from(bytes).subarray(0,5).toString(),'%PDF-');
   const pdf = await PDFDocument.load(bytes);
-  assert.equal(pdf.getTitle(),`Registro de asistencia ${course.code} · Matemática · 2026-2027`);
+  assert.equal(pdf.getTitle(),`Registro de asistencia ${course.code} · Ciencias Naturales · 2026-2027`);
   assert.equal(pdf.getPageCount(),2,'nómina complementaria y una hoja con dos meses');
   for (const page of pdf.getPages()) assert.deepEqual(page.getSize(),{width:612,height:792});
 });

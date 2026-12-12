@@ -30,8 +30,11 @@ export interface Course { id: string; code: string; name: string; students: Stud
 /** A specific competency of the subject a course studies (CE1, CE2…), as the official report card lists them. */
 export interface SpecificCompetency { id: string; courseId: string; position: number; code: string; label: string }
 export interface TeacherTimetableEntry { id:string; weekday:number; startTime:string; endTime:string; courseId:string; block:number }
-export interface TeacherTimetable { revision:number; entries:TeacherTimetableEntry[] }
-export interface TeacherTimetableInput { revision:number; entries:TeacherTimetableEntry[] }
+export interface TeacherTimetableBlockTime { block:number; startTime:string; endTime:string }
+export interface TeacherTimetable { revision:number; blockTimes:TeacherTimetableBlockTime[]; entries:TeacherTimetableEntry[] }
+export interface TeacherTimetableInput { revision:number; blockTimes?:TeacherTimetableBlockTime[]; entries:TeacherTimetableEntry[] }
+export interface TeacherProfileFields { fullName:string; schoolName:string; subject:string; educationLevel:string }
+export interface TeacherProfile extends TeacherProfileFields { revision:number; schoolYear:string; updatedAt:string|null }
 export interface DailyWeights { participation: number; behavior: number; discipline: number }
 export interface Category { key: CategoryKey; label: string; group?: string; weight: number; expectedRaw: number | null; dailyMax: number | null; targetSessions: number | null; competency: CompetencyKey | null; dailyWeights?: DailyWeights | null }
 export interface SequenceIndicator { id: string; code: string; label: string; competency: CompetencyKey | null }
@@ -78,7 +81,7 @@ export interface GradesInput { requestId: string; activityId: string; revision: 
 export interface SaveReceipt { requestId: string; operationId: string; savedRows: number; revision: number; entityId: string; replayed: boolean; savedAt: string; status?: SessionStatus }
 export interface RosterRow { externalId: string; number: number; name: string }
 export interface AuditEntry { id: string; operation: string; entityId: string; createdAt: string; before: unknown; after: unknown }
-export interface Bootstrap { courses: Course[]; activities: Activity[]; plan: EvaluationPlan; plans: EvaluationPlan[]; curriculumSequence: SequencePlan | null; criteriaCatalog: EvaluationCriterion[]; evaluationProfile: import('./evaluation-profile').EvaluationProfile; specificCompetencies: SpecificCompetency[]; today: string; demo: boolean; demoNote?: string; ownerId: string }
+export interface Bootstrap { courses: Course[]; activities: Activity[]; plan: EvaluationPlan; plans: EvaluationPlan[]; curriculumSequence: SequencePlan | null; criteriaCatalog: EvaluationCriterion[]; evaluationProfile: import('./evaluation-profile').EvaluationProfile; teacherProfile:TeacherProfile; specificCompetencies: SpecificCompetency[]; today: string; demo: boolean; demoNote?: string; ownerId: string }
 export interface DailyComponentReport { percentage: number; rawEarned: number; rawPossible: number; points: number }
 export interface CategoryReport { key: CategoryKey; label: string; group?: string; weight: number; rawEarned: number; rawPossible: number; expectedRaw: number | null; graded: number; pending: number; denominator: number | null; points: number | null; observedDenominator: number; observedPercent: number | null; planIncomplete: boolean; provisional: boolean; dailyBreakdown?: { participation: DailyComponentReport; behavior: DailyComponentReport; discipline: DailyComponentReport } }
 export interface CompetencyScore { key: CompetencyKey; label: string; points: number; possible: number; percentage: number | null; graded: number; pending: number }

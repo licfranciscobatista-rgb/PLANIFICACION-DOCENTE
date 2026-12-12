@@ -5,6 +5,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createTestDatabase, initializeDatabase } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
+import { DEFAULT_BLOCK_TIMES } from '../src/lib/teacher-config';
 import type { Activity, Course, EvaluationCriterion, EvaluationPlan, RubricLevel, SequencePlan } from '../src/lib/model';
 
 const root=path.resolve('.local');
@@ -169,13 +170,13 @@ test('horario docente se guarda aislado por cuenta, valida franjas y propone blo
  const courseA=bootstrapA.courses.find(course=>course.code==='5A')!;
  const courseB=bootstrapB.courses.find(course=>course.code==='5A')!;
  assert.notEqual(courseA.id,courseB.id);
- assert.deepEqual(await service.teacherTimetable(ownerA),{revision:0,entries:[]});
+ assert.deepEqual(await service.teacherTimetable(ownerA),{revision:0,blockTimes:DEFAULT_BLOCK_TIMES,entries:[]});
  const first={id:randomUUID(),weekday:1,startTime:'08:00',endTime:'08:50',courseId:courseA.id,block:1};
  const second={id:randomUUID(),weekday:1,startTime:'09:00',endTime:'09:50',courseId:courseA.id,block:2};
  const saved=await service.saveTeacherTimetable(ownerA,{revision:0,entries:[first,second]});
  assert.equal(saved.revision,1);assert.deepEqual(saved.entries,[first,second]);
  assert.equal((await service.teacherTimetable(ownerA)).entries.length,2,'se conserva todo el horario en Neon/DB para esa cuenta');
- assert.deepEqual(await service.teacherTimetable(ownerB),{revision:0,entries:[]},'otro maestro no recibe las franjas del primero');
+ assert.deepEqual(await service.teacherTimetable(ownerB),{revision:0,blockTimes:DEFAULT_BLOCK_TIMES,entries:[]},'otro maestro no recibe las franjas del primero');
  await assert.rejects(service.saveTeacherTimetable(ownerA,{revision:1,entries:[first,{...second,startTime:'08:40',endTime:'09:30'}]}),/superponen/);
  await assert.rejects(service.saveTeacherTimetable(ownerA,{revision:1,entries:[{...first,endTime:'07:00'}]}),/hora final/);
  await assert.rejects(service.saveTeacherTimetable(ownerB,{revision:0,entries:[{...first,courseId:courseA.id}]}),/no pertenece/);
@@ -184,6 +185,18 @@ test('horario docente se guarda aislado por cuenta, valida franjas y propone blo
  assert.equal(cleared.revision,2);assert.deepEqual(cleared.entries,[],'el docente puede vaciar y volver a configurar su horario');
  const exported=await service.exportData(ownerA);
  assert.equal((exported.teacherTimetable as {length:number}[]).length,1,'el respaldo exporta el horario del docente');
+});
+
+test('la matriz docente usa la hora común del bloque para cada curso y rechaza horas escolares superpuestas',async()=>{
+ const owner='timetable-common-bells';const courses=(await service.bootstrap(owner)).courses;const course=courses.find(item=>item.code==='5A')!;
+ const result=await service.saveTeacherTimetable(owner,{revision:0,blockTimes:DEFAULT_BLOCK_TIMES,entries:[
+  {id:randomUUID(),weekday:1,startTime:'00:00',endTime:'00:01',courseId:course.id,block:1},
+  {id:randomUUID(),weekday:3,startTime:'00:00',endTime:'00:01',courseId:course.id,block:1},
+ ]});
+ assert.deepEqual(result.entries.map(entry=>[entry.weekday,entry.block,entry.startTime,entry.endTime]),[[1,1,'08:00','08:40'],[3,1,'08:00','08:40']]);
+ assert.deepEqual((await service.teacherTimetable(owner)).blockTimes,DEFAULT_BLOCK_TIMES);
+ const overlapping=DEFAULT_BLOCK_TIMES.map(period=>period.block===1?{...period,endTime:'09:00'}:period.block===2?{...period,startTime:'08:50'}:period);
+ await assert.rejects(service.saveTeacherTimetable(owner,{revision:1,blockTimes:overlapping,entries:[]}),/superponen/);
 });
 
 test('actividad manual sin secuencia conserva indicadores, competencias, rúbrica y notas en el libro',async()=>{

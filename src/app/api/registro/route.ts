@@ -32,14 +32,16 @@ export async function GET(req:NextRequest) {
       case 'attendance-imports': data=await service.attendanceImports(owner); break;
       case 'course-sequence-plans': data=await service.courseSequencePlans(owner,q.get('courseId')||'');break;
       case 'teacher-timetable': data=await service.teacherTimetable(owner);break;
+      case 'teacher-profile': data=await service.teacherProfile(owner);break;
       case 'attendance-register-pdf': {
         const courseId=q.get('courseId')||'';
         if(!courseId) throw new AppError(400,'Selecciona un curso para descargar su registro.');
-        const summary=await service.registerSummary(owner,courseId);
+        const [summary,teacherProfile]=await Promise.all([service.registerSummary(owner,courseId),service.teacherProfile(owner)]);
         let bytes:Uint8Array;
-        try { bytes=await buildAttendanceRegisterPdf(summary,demoMode); }
+        try { bytes=await buildAttendanceRegisterPdf(summary,demoMode,teacherProfile); }
         catch(e) { if(e instanceof Error && e.message==='No hay sesiones impartidas para generar el registro.') throw new AppError(404,e.message,'NOT_FOUND'); throw e; }
-        const filename=`registro-asistencia-${summary.course.code.toLowerCase()}-2026-2027.pdf`;
+        const cycle=teacherProfile.schoolYear.replace(/[^0-9-]/g,'');
+        const filename=`registro-asistencia-${summary.course.code.toLowerCase()}-${cycle}.pdf`;
         const body=new ArrayBuffer(bytes.byteLength);new Uint8Array(body).set(bytes);
         return new NextResponse(body,{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="${filename}"`,'Content-Length':String(bytes.byteLength)}});
       }
@@ -87,6 +89,7 @@ export async function POST(req:NextRequest) {
       case 'specific-competencies': data=await service.saveSpecificCompetencies(owner,body.input);break;
       case 'activity-specific-competency': data=await service.assignSpecificCompetency(owner,body.input);break;
       case 'teacher-timetable': data=await service.saveTeacherTimetable(owner,body.input);break;
+      case 'teacher-profile': data=await service.saveTeacherProfile(owner,body.input);break;
       case 'course-sequence-plan': data=await service.saveCourseSequencePlan(owner,body.input);break;
       case 'archive-course-sequence-plan': await service.archiveCourseSequencePlan(owner,body.input);data={archived:true};break;
       case 'manage-roster': data=await service.manageRoster(owner,body.input);break;

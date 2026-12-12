@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DBAdapter } from "./db";
-import { Activity, ActivityCategoryKey, ActivityIndicatorPoint, ActivityInput, AppError, AttendanceImportEntry, AttendanceImportRecord, AttendanceImportReceipt, AttendanceInput, AttendanceRow, AttendanceView, AuditEntry, Bootstrap, CategoryReport, CompetencyKey, CompetencyScore, COMPETENCY_GROUPS, COURSE_SIZES, Course, CourseRegisterSummary, CourseSequencePlanView, DailyAssessmentInput, EvaluationCriterion, EvaluationPlan, GradeRow, GradesInput, GradesView, IndicatorUsageRecord, PERIOD_START, RubricCriterion, RosterRow, SaveReceipt, ServiceOptions, SharedActivityInput, Student, StudentReport, TeacherLedgerSummary, SequenceActivity, SequencePlan, TeacherTimetable, TeacherTimetableInput, TeacherTimetableEntry } from "./model";
+import { Activity, ActivityCategoryKey, ActivityIndicatorPoint, ActivityInput, AppError, AttendanceImportEntry, AttendanceImportRecord, AttendanceImportReceipt, AttendanceInput, AttendanceRow, AttendanceView, AuditEntry, Bootstrap, CategoryReport, CompetencyKey, CompetencyScore, COMPETENCY_GROUPS, COURSE_SIZES, Course, CourseRegisterSummary, CourseSequencePlanView, DailyAssessmentInput, EvaluationCriterion, EvaluationPlan, GradeRow, GradesInput, GradesView, IndicatorUsageRecord, PERIOD_START, RubricCriterion, RosterRow, SaveReceipt, ServiceOptions, SharedActivityInput, Student, StudentReport, TeacherLedgerSummary, SequenceActivity, SequencePlan, TeacherTimetable, TeacherTimetableInput, TeacherTimetableEntry, TeacherTimetableBlockTime, TeacherProfile, TeacherProfileFields } from "./model";
 import { payloadHash, plan, requireDate, round, rubricMaximum, rubricScore, sessionStatus, todayInSchool } from "./engine";
 import classCalendar from "./data/class-schedule-2026-27.json";
 import { readPeriodSheet, periodSheetResult, studentPeriodSheet, savePeriodSheetPlan, savePeriodSheetGrades } from './period-sheet';
@@ -11,6 +11,7 @@ import { profileGrade } from './profile-grade';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import type { SpecificCompetency } from './model';
 import { SCHOOL_YEAR, defaultEvaluationProfile, evaluationProfileConfigSchema, isMethodAllowed, classifyPreset, type EvaluationProfile } from './evaluation-profile';
+import { defaultTeacherProfile, normalizeTeacherBlockTimes, profileFields } from './teacher-config';
 
 type Row = Record<string, unknown>;
 const uid = z.string().uuid();
@@ -41,7 +42,9 @@ const attendanceImportRowsSchema = z.array(attendanceImportRowSchema).min(1).max
 const activityEvaluationSchema = z.object({ requestId:z.string().min(1).max(200), activityId:uid, revision:z.number().int().min(0), scoringMode:z.enum(["points","rubric"]), instrument:z.string().max(250), manualIndicators:z.array(z.object({id:z.string().min(1).max(100),code:z.string().max(80),label:z.string().trim().min(1).max(500),competency:competencyKey})).max(100).optional().default([]), indicatorPoints:z.array(z.object({indicatorId:z.string().min(1).max(100),points:z.number().finite().positive()})).max(100), rubric:z.array(z.object({id:z.string().min(1).max(100),label:z.string().trim().min(1).max(200),competency:competencyKey.nullable().optional(),indicator:z.string().max(500).optional(),indicatorId:z.string().min(1).max(100).optional(),weight:z.number().finite().positive().max(10000).optional(),levels:rubricLevelsSchema})).max(100), applyToActivityIds:z.array(uid).max(20).optional().default([]) });
 const activityGradingStateSchema = z.object({requestId:z.string().min(1).max(200),activityId:uid,revision:z.number().int().min(0),active:z.boolean()});
 const courseSchema = z.object({ code:z.string().trim().min(1).max(12).regex(/^[A-Za-z0-9_-]+$/), name:z.string().trim().min(1).max(120), startDate:z.string(), endDate:z.string(), weekly:z.array(z.object({weekday:z.number().int().min(1).max(7),blocks:z.array(z.number().int().min(1).max(12)).min(1).max(12)})).min(1).max(7).optional(), noClassDates:z.array(z.string()).max(100).default([]) });
-const timetableSchema=z.object({revision:z.number().int().min(0),entries:z.array(z.object({id:z.string().min(1).max(100),weekday:z.number().int().min(1).max(7),startTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),endTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),courseId:uid,block:z.number().int().min(1).max(12)})).max(150)});
+const teacherProfileSchema=z.object({revision:z.number().int().min(0),profile:z.object({fullName:z.string().trim().min(1,'Escribe el nombre que aparecerá en los informes.').max(160),schoolName:z.string().trim().max(180),subject:z.string().trim().max(120),educationLevel:z.string().trim().max(120)})});
+const blockTimeSchema=z.object({block:z.number().int().min(1).max(12),startTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),endTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)});
+const timetableSchema=z.object({revision:z.number().int().min(0),blockTimes:z.array(blockTimeSchema).min(1).max(12).optional(),entries:z.array(z.object({id:z.string().min(1).max(100),weekday:z.number().int().min(1).max(7),startTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),endTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),courseId:uid,block:z.number().int().min(1).max(12)})).max(150)});
 const evaluationProfileSaveSchema = z.object({ version:z.number().int().min(0), config:evaluationProfileConfigSchema });
 function parse<T>(schema: z.ZodType<T>, value: unknown): T { const r = schema.safeParse(value); if (!r.success) throw new AppError(400, "Datos inválidos: " + r.error.issues[0].message); return r.data; }
 function findLinkedSequenceActivity(sequence: SequencePlan | null | undefined, id: string | null | undefined, code: string | undefined, evaluationPeriod: string | null | undefined): SequenceActivity | undefined {
@@ -201,7 +204,7 @@ export class RegistroService {
 
  async bootstrap(ownerId: string): Promise<Bootstrap> {
   await this.ensureOwner(ownerId);
-  const [courseResult,studentsResult,current,plansResult,curriculumSequence,criteriaCatalog,activityResult]=await Promise.all([
+  const [courseResult,studentsResult,current,plansResult,curriculumSequence,criteriaCatalog,activityResult,teacherProfile]=await Promise.all([
    this.db.query("SELECT id,code,name FROM courses WHERE owner_id=$1 ORDER BY code", [ownerId]),
    this.db.query("SELECT id,course_id,external_id,number,name,active FROM students WHERE owner_id=$1 ORDER BY course_id,number,id",[ownerId]),
    this.currentPlan(ownerId),
@@ -209,6 +212,7 @@ export class RegistroService {
    this.curriculumSequence(ownerId),
    this.evaluationCriteria(ownerId),
    this.db.query(`SELECT ${activityFields} FROM activities WHERE owner_id=$1 ORDER BY period,activity_date,title,id`,[ownerId]),
+   this.teacherProfile(ownerId),
   ]);
   const studentsByCourse=new Map<string,Student[]>();
   for(const row of studentsResult.rows){const item=student(row);const list=studentsByCourse.get(item.courseId)??[];list.push(item);studentsByCourse.set(item.courseId,list);}
@@ -217,7 +221,29 @@ export class RegistroService {
   const activities=await this.activitiesWithCriteria(ownerId,activityResult.rows);
   const evaluationProfile=await this.evaluationProfile(ownerId);
   const specificCompetencies=await this.specificCompetencies(ownerId);
-  return { courses, activities, plan: current, plans, curriculumSequence, criteriaCatalog, evaluationProfile, specificCompetencies, today: this.today(), demo: Boolean(this.options.demo), demoNote: this.options.demoNote, ownerId };
+  return { courses, activities, plan: current, plans, curriculumSequence, criteriaCatalog, evaluationProfile, teacherProfile, specificCompetencies, today: this.today(), demo: Boolean(this.options.demo), demoNote: this.options.demoNote, ownerId };
+ }
+
+ async teacherProfile(ownerId:string,tx:DBAdapter=this.db):Promise<TeacherProfile>{
+  await this.ensureOwner(ownerId);
+  const row=(await tx.query("SELECT revision,full_name,school_name,subject,education_level,updated_at::text AS updated_at FROM teacher_profiles WHERE owner_id=$1",[ownerId])).rows[0];
+  if(!row)return defaultTeacherProfile();
+  return {fullName:str(row.full_name),schoolName:str(row.school_name),subject:str(row.subject),educationLevel:str(row.education_level),schoolYear:SCHOOL_YEAR,revision:Number(row.revision),updatedAt:str(row.updated_at)||null};
+ }
+
+ async saveTeacherProfile(ownerId:string,input:unknown):Promise<TeacherProfile>{
+  const value=parse(teacherProfileSchema,input);await this.ensureOwner(ownerId);
+  const fields=profileFields(value.profile);
+  await this.db.transaction(async tx=>{
+   const existing=(await tx.query("SELECT revision,full_name,school_name,subject,education_level FROM teacher_profiles WHERE owner_id=$1 FOR UPDATE",[ownerId])).rows[0];
+   const currentRevision=existing?Number(existing.revision):0;
+   if(currentRevision!==value.revision)throw new AppError(409,"Los datos del docente cambiaron en otra sesión. Recarga antes de guardar.","STALE_REVISION");
+   const before=existing?{fullName:str(existing.full_name),schoolName:str(existing.school_name),subject:str(existing.subject),educationLevel:str(existing.education_level)}:null;
+   const revision=currentRevision+1;
+   await tx.query("INSERT INTO teacher_profiles(owner_id,revision,full_name,school_name,subject,education_level,updated_at) VALUES($1,$2,$3,$4,$5,$6,now()) ON CONFLICT(owner_id) DO UPDATE SET revision=EXCLUDED.revision,full_name=EXCLUDED.full_name,school_name=EXCLUDED.school_name,subject=EXCLUDED.subject,education_level=EXCLUDED.education_level,updated_at=now()",[ownerId,revision,fields.fullName,fields.schoolName,fields.subject,fields.educationLevel]);
+   await this.log(tx,ownerId,"teacher-profile.saved","profile",before,{...fields,schoolYear:SCHOOL_YEAR,revision});
+  });
+  return this.teacherProfile(ownerId);
  }
 
  async evaluationProfile(ownerId:string,tx:DBAdapter=this.db):Promise<EvaluationProfile>{
@@ -416,31 +442,48 @@ export class RegistroService {
 
  async teacherTimetable(ownerId:string):Promise<TeacherTimetable>{
   await this.ensureOwner(ownerId);
-  const row=(await this.db.query("SELECT revision,entries FROM teacher_timetables WHERE owner_id=$1",[ownerId])).rows[0];
-  return row?{revision:Number(row.revision),entries:json<TeacherTimetableEntry[]>(row.entries,[])}:{revision:0,entries:[]};
+  const row=(await this.db.query("SELECT revision,entries,block_times FROM teacher_timetables WHERE owner_id=$1",[ownerId])).rows[0];
+  const entries=row?json<TeacherTimetableEntry[]>(row.entries,[]):[];
+  const stored=row?json<TeacherTimetableBlockTime[]>(row.block_times,[]):[];
+  return {revision:row?Number(row.revision):0,blockTimes:normalizeTeacherBlockTimes(stored,entries),entries};
  }
 
  async saveTeacherTimetable(ownerId:string,input:unknown):Promise<TeacherTimetable>{
   const value=parse(timetableSchema,input) as TeacherTimetableInput;await this.ensureOwner(ownerId);
+  const blockTimes=normalizeTeacherBlockTimes(value.blockTimes??[],value.entries);
+  const blockMap=new Map<number,TeacherTimetableBlockTime>();
+  for(const period of blockTimes){
+   if(blockMap.has(period.block))throw new AppError(400,"Cada bloque debe tener un solo horario.");
+   blockMap.set(period.block,period);
+  }
+  const entries=value.blockTimes?value.entries.map(entry=>{const period=blockMap.get(entry.block);if(!period)throw new AppError(400,`Configura la hora del bloque ${entry.block} antes de asignar un curso.`);return {...entry,startTime:period.startTime,endTime:period.endTime};}):value.entries;
   const toMinutes=(time:string)=>{const [hours,minutes]=time.split(":").map(Number);return hours*60+minutes;};
-  const ids=new Set<string>();
-  for(const entry of value.entries){
+  const blockSorted=[...(value.blockTimes?blockTimes:blockTimes.filter(period=>value.entries.some(entry=>entry.block===period.block)))].sort((a,b)=>a.block-b.block);
+  for(let i=0;i<blockSorted.length;i++){
+   const period=blockSorted[i]!;
+   if(toMinutes(period.endTime)<=toMinutes(period.startTime))throw new AppError(400,`La hora final del bloque ${period.block} debe ser posterior a la hora inicial.`);
+   const next=blockSorted[i+1];if(next&&toMinutes(period.endTime)>toMinutes(next.startTime))throw new AppError(400,`Los bloques ${period.block} y ${next.block} se superponen. Revisa los horarios generales.`);
+  }
+  const ids=new Set<string>();const dayBlocks=new Set<string>();
+  for(const entry of entries){
    if(ids.has(entry.id))throw new AppError(400,"Cada franja del horario necesita un identificador único.");ids.add(entry.id);
+   const dayBlock=`${entry.weekday}:${entry.block}`;if(dayBlocks.has(dayBlock))throw new AppError(400,"Hay más de un curso asignado al mismo día y bloque.");dayBlocks.add(dayBlock);
+   if(!blockMap.has(entry.block))throw new AppError(400,`Configura el horario general del bloque ${entry.block} antes de asignarlo.`);
    if(toMinutes(entry.endTime)<=toMinutes(entry.startTime))throw new AppError(400,"La hora final debe ser posterior a la hora inicial.");
   }
-  const sorted=[...value.entries].sort((a,b)=>a.weekday-b.weekday||toMinutes(a.startTime)-toMinutes(b.startTime));
+  const sorted=[...entries].sort((a,b)=>a.weekday-b.weekday||toMinutes(a.startTime)-toMinutes(b.startTime));
   let overlapDay=0;let latestEnd=0;
   for(const current of sorted){const start=toMinutes(current.startTime),end=toMinutes(current.endTime);if(current.weekday!==overlapDay){overlapDay=current.weekday;latestEnd=end;continue;}if(start<latestEnd)throw new AppError(400,"Hay dos franjas que se superponen el mismo día.");latestEnd=Math.max(latestEnd,end);}
   return this.db.transaction(async tx=>{
-   const courseIds=[...new Set(value.entries.map(item=>item.courseId))];
+   const courseIds=[...new Set(entries.map(item=>item.courseId))];
    if(courseIds.length){const found=(await tx.query("SELECT id FROM courses WHERE owner_id=$1 AND id=ANY($2::uuid[])",[ownerId,courseIds])).rows.map(row=>str(row.id));if(found.length!==courseIds.length)throw new AppError(400,"El horario contiene un curso que no pertenece a esta cuenta.","CROSS_COURSE");}
    const existing=(await tx.query("SELECT revision,entries FROM teacher_timetables WHERE owner_id=$1 FOR UPDATE",[ownerId])).rows[0];
    const currentRevision=existing?Number(existing.revision):0;
    if(currentRevision!==value.revision)throw new AppError(409,"El horario cambió desde que lo abriste. Recárgalo antes de guardar.","STALE_REVISION");
    const revision=currentRevision+1;const before=existing?json<TeacherTimetableEntry[]>(existing.entries,[]):[];
-   await tx.query("INSERT INTO teacher_timetables(owner_id,revision,entries,updated_at) VALUES($1,$2,$3::jsonb,now()) ON CONFLICT(owner_id) DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,updated_at=now()",[ownerId,revision,JSON.stringify(value.entries)]);
-   await this.log(tx,ownerId,"teacher-timetable.saved","weekly",{revision:currentRevision,entries:before},{revision,entries:value.entries});
-   return {revision,entries:value.entries};
+   await tx.query("INSERT INTO teacher_timetables(owner_id,revision,entries,block_times,updated_at) VALUES($1,$2,$3::jsonb,$4::jsonb,now()) ON CONFLICT(owner_id) DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,block_times=EXCLUDED.block_times,updated_at=now()",[ownerId,revision,JSON.stringify(entries),JSON.stringify(blockTimes)]);
+   await this.log(tx,ownerId,"teacher-timetable.saved","weekly",{revision:currentRevision,entries:before},{revision,blockTimes,entries});
+   return {revision,blockTimes,entries};
   });
  }
 
@@ -1440,7 +1483,7 @@ export class RegistroService {
  }
 
  async audit(ownerId: string): Promise<AuditEntry[]> { await this.ensureOwner(ownerId); return (await this.db.query("SELECT id,operation,entity_id,created_at::text AS created_at,before_data,after_data FROM audit_entries WHERE owner_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200", [ownerId])).rows.map(r => ({ id: str(r.id), operation: str(r.operation), entityId: str(r.entity_id), createdAt: str(r.created_at), before: json(r.before_data, null), after: json(r.after_data, null) })); }
- async exportData(ownerId: string) { await this.ensureOwner(ownerId); return this.db.transaction(async tx => { const read = async (table: string, fields: string) => (await tx.query(`SELECT ${fields} FROM ${table} WHERE owner_id=$1`, [ownerId])).rows; return { format: "registro-docente/v1", exportedAt: new Date().toISOString(), ownerId, plans: await read("evaluation_plans", "period,config,active,revision"), courses: await read("courses", "id,code,name"), specificCompetencies: await read("specific_competencies", "id,course_id,position,code,label"), teacherTimetable: await read("teacher_timetables", "revision,entries,updated_at::text"), students: await read("students", "id,course_id,external_id,number,name,active"), scheduledSessions: await read("scheduled_sessions", "course_id,session_date::text AS date,block"), sessions: await read("class_sessions", "id,course_id,session_date::text AS date,block,lesson_type,topic,notes,revision"), attendance: await read("attendance", "course_id,session_id,student_id,status,behavior,behavior_max,comment"), activities: await read("activities", activityFields), courseSequencePlans: await read("course_sequence_plans", "id,course_id,sequence_activity_id,start_date::text AS start_date,end_date::text AS end_date,assessment_period,assessment_category,assessment_method,assessment_format,activity_id,revision,active,created_at::text"), criteria: await read("evaluation_criteria", "id,label,levels,active,updated_at::text"), criterionValues: await read("evaluation_criterion_values", "criterion_id,level_position,level_label,points,descriptor"), activityCriteria: await read("activity_criteria", "activity_id,criterion_key,catalog_criterion_id,criterion_label,indicator_id,competency,weight,position,levels_snapshot"), grades: await read("grades", "course_id,activity_id,student_id,score,criterion_levels,comment"), criterionRatings: await read("grade_criterion_ratings", "activity_id,student_id,criterion_key,level_position,level_label,points,descriptor"), periodScorePlans: await read("period_score_plans", "period,revision,enabled,columns"), periodScores: await read("period_scores", "period,course_id,student_id,column_id,score"), quickGradeBatches: await read("quick_grade_batches", "id,course_id,period,title,revision,created_at::text,updated_at::text"), quickGradeColumns: await read("quick_grade_columns", "id,batch_id,label,max_points,position,activity_id,title,category,part_number"), quickGradeScores: await read("quick_grade_scores", "batch_id,column_id,course_id,student_id,score"), coursePeriodParts: await read("course_period_parts", "course_id,period,part_number,column_id"), attendanceImportBatches: await read("attendance_import_batches", "id,file_name,summary,restoration,status,created_at::text,reverted_at::text"), audit: await read("audit_entries", "id,operation,entity_id,created_at::text,before_data,after_data") }; }); }
+ async exportData(ownerId: string) { await this.ensureOwner(ownerId); return this.db.transaction(async tx => { const read = async (table: string, fields: string) => (await tx.query(`SELECT ${fields} FROM ${table} WHERE owner_id=$1`, [ownerId])).rows; return { format: "registro-docente/v1", exportedAt: new Date().toISOString(), ownerId, plans: await read("evaluation_plans", "period,config,active,revision"), courses: await read("courses", "id,code,name"), specificCompetencies: await read("specific_competencies", "id,course_id,position,code,label"), teacherProfile: await read("teacher_profiles", "revision,full_name,school_name,subject,education_level,updated_at::text"), teacherTimetable: await read("teacher_timetables", "revision,block_times,entries,updated_at::text"), students: await read("students", "id,course_id,external_id,number,name,active"), scheduledSessions: await read("scheduled_sessions", "course_id,session_date::text AS date,block"), sessions: await read("class_sessions", "id,course_id,session_date::text AS date,block,lesson_type,topic,notes,revision"), attendance: await read("attendance", "course_id,session_id,student_id,status,behavior,behavior_max,comment"), activities: await read("activities", activityFields), courseSequencePlans: await read("course_sequence_plans", "id,course_id,sequence_activity_id,start_date::text AS start_date,end_date::text AS end_date,assessment_period,assessment_category,assessment_method,assessment_format,activity_id,revision,active,created_at::text"), criteria: await read("evaluation_criteria", "id,label,levels,active,updated_at::text"), criterionValues: await read("evaluation_criterion_values", "criterion_id,level_position,level_label,points,descriptor"), activityCriteria: await read("activity_criteria", "activity_id,criterion_key,catalog_criterion_id,criterion_label,indicator_id,competency,weight,position,levels_snapshot"), grades: await read("grades", "course_id,activity_id,student_id,score,criterion_levels,comment"), criterionRatings: await read("grade_criterion_ratings", "activity_id,student_id,criterion_key,level_position,level_label,points,descriptor"), periodScorePlans: await read("period_score_plans", "period,revision,enabled,columns"), periodScores: await read("period_scores", "period,course_id,student_id,column_id,score"), quickGradeBatches: await read("quick_grade_batches", "id,course_id,period,title,revision,created_at::text,updated_at::text"), quickGradeColumns: await read("quick_grade_columns", "id,batch_id,label,max_points,position,activity_id,title,category,part_number"), quickGradeScores: await read("quick_grade_scores", "batch_id,column_id,course_id,student_id,score"), coursePeriodParts: await read("course_period_parts", "course_id,period,part_number,column_id"), attendanceImportBatches: await read("attendance_import_batches", "id,file_name,summary,restoration,status,created_at::text,reverted_at::text"), audit: await read("audit_entries", "id,operation,entity_id,created_at::text,before_data,after_data") }; }); }
 
  async report(ownerId: string, courseId: string, studentId: string, requestedPeriod?: string): Promise<StudentReport> {
   await this.ensureOwner(ownerId); const c = await this.requireCourse(ownerId, courseId); const person = (await this.roster(ownerId, courseId)).find(s => s.id === studentId); if (!person) throw new AppError(404, "El estudiante no pertenece a este curso.", "NOT_FOUND"); const p = requestedPeriod ? await this.planForPeriod(ownerId, requestedPeriod) : await this.currentPlan(ownerId);

@@ -689,3 +689,61 @@ label{display:block;font-size:11px;font-weight:600;color:#637c86}input,select,te
 .specific-competency-assignments{display:grid;gap:10px}.specific-competency-assignments h3{margin:0}
 .specific-competency-totals{display:flex;flex-wrap:wrap;gap:7px}
 .ledger-ce-breakdown{display:block;margin-top:3px;color:var(--muted);font-size:9px;white-space:nowrap}
+
+/* Teacher identity and reusable weekly bell schedule */
+.teacher-profile-page{display:grid;gap:18px;max-width:980px;margin:0 auto}
+.teacher-profile-page>.section-heading{margin-bottom:0}
+.teacher-profile-page>.section-heading h1{display:flex;align-items:center;gap:9px;font-size:27px}
+.teacher-profile-page>.section-heading h1 svg{color:var(--teal)}
+.teacher-profile-form{display:grid;gap:20px;padding:22px}
+.teacher-profile-card-heading{display:flex;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.teacher-profile-card-heading h2{margin:0;color:var(--ink);font-size:16px}
+.teacher-profile-card-heading p{margin:4px 0 0;font-size:11px}
+.teacher-profile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.teacher-profile-fields>label{display:grid;gap:7px;color:var(--ink-soft);font-size:11px;font-weight:650}
+.teacher-profile-fields>label>span{display:flex;align-items:center;gap:6px}
+.teacher-profile-fields input{width:100%;min-height:42px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit;font-size:12px}
+.teacher-profile-fields input:focus,.teacher-block-time-grid input:focus,.teacher-timetable-matrix select:focus{outline:2px solid color-mix(in srgb,var(--teal) 35%,transparent);outline-offset:1px}
+.teacher-school-year{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 17px;border:1px solid var(--line);border-radius:11px;background:var(--bg)}
+.teacher-school-year .eyebrow{margin:0 0 5px;color:var(--teal);font-size:9px;font-weight:750;letter-spacing:.1em}
+.teacher-school-year strong{color:var(--ink);font-size:20px}
+.teacher-school-year p:last-child{margin:4px 0 0;color:var(--muted);font-size:10px}
+.teacher-profile-cycle-note{margin:0;font-size:10px;line-height:1.55}
+.teacher-profile-footer{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:14px;border-top:1px solid var(--line)}
+.teacher-profile-footer>span{font-size:10px}
+.teacher-timetable-page{max-width:1500px}
+.teacher-bell-schedule{display:grid;gap:11px;padding:15px 17px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.teacher-bell-schedule>div:first-child{display:grid;gap:3px}
+.teacher-bell-schedule>div:first-child strong{color:var(--ink);font-size:13px}
+.teacher-bell-schedule>div:first-child span{color:var(--muted);font-size:10px}
+.teacher-bell-chips{display:flex;flex-wrap:wrap;gap:6px}
+.teacher-bell-chips>span{display:grid;gap:3px;min-width:86px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.teacher-bell-chips b{color:var(--teal);font-size:10px}
+.teacher-bell-chips small{color:var(--ink-soft);font-size:9px}
+.teacher-break-summary{display:flex;flex-wrap:wrap;gap:7px;margin:0}
+.teacher-break-summary span{padding:5px 8px;border-radius:20px;background:var(--teal-pale);color:var(--ink-soft);font-size:9px;font-weight:600}
+.teacher-timetable-matrix-wrap{max-height:65vh;border:1px solid var(--line);border-radius:11px}
+.teacher-timetable-matrix{min-width:980px;margin:0}
+.teacher-timetable-matrix thead th{position:sticky;top:0;z-index:2;min-width:100px;padding:10px 8px;background:var(--panel);text-align:center}
+.teacher-timetable-matrix thead th:first-child{left:0;z-index:3;min-width:105px;text-align:left}
+.teacher-timetable-matrix thead th>span,.teacher-timetable-matrix thead th>small{display:block}
+.teacher-timetable-matrix thead th>span{color:var(--ink);font-size:10px}
+.teacher-timetable-matrix thead th>small{margin-top:4px;color:var(--muted);font-size:8px;white-space:nowrap}
+.teacher-timetable-matrix tbody th{position:sticky;left:0;z-index:1;min-width:105px;background:var(--panel);color:var(--ink);font-size:11px;text-align:left}
+.teacher-timetable-matrix td{min-width:100px;height:61px;padding:6px;text-align:center}
+.teacher-timetable-matrix select{width:100%;min-width:88px;min-height:38px;padding:6px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:10px}
+.teacher-timetable-course-cell{display:grid;gap:4px;justify-items:center}
+.teacher-timetable-course-cell strong{color:var(--teal);font-size:12px}
+.teacher-timetable-course-cell small{max-width:110px;overflow:hidden;color:var(--muted);font-size:8px;text-overflow:ellipsis;white-space:nowrap}
+.teacher-timetable-empty-cell{color:var(--muted);font-size:11px}
+.timetable-block-editor{display:grid;gap:13px;padding:17px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.timetable-block-editor .timetable-editor-heading{align-items:center}
+.timetable-block-editor .toolbar{align-items:center}
+.teacher-block-time-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.teacher-block-time-grid fieldset{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.teacher-block-time-grid legend{padding:0 5px;color:var(--teal);font-size:9px;font-weight:700}
+.teacher-block-time-grid label{display:grid;gap:4px;color:var(--muted);font-size:8px}
+.teacher-block-time-grid input{min-width:0;width:100%;min-height:33px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:10px}
+.teacher-timetable-editor-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.teacher-timetable-editor-actions>span{font-size:9px}
+@media(max-width:720px){.teacher-profile-fields{grid-template-columns:1fr}.teacher-profile-form{padding:16px}.teacher-profile-footer,.teacher-timetable-editor-actions{align-items:stretch;flex-direction:column}.teacher-profile-footer .button{width:100%;justify-content:center}.teacher-timetable-matrix-wrap{max-height:60vh}.timetable-block-editor{padding:13px}.timetable-block-editor .timetable-editor-heading{align-items:stretch}.teacher-bell-chips{flex-wrap:nowrap;overflow:auto;padding-bottom:3px}}

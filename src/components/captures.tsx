@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Save, Search, AlertCircle, LoaderCircle, Download, RotateCcw } from 'lucide-react';
 import { COMPETENCY_GROUPS, PERIOD_START } from '@/lib/model';
-import type { Activity, AttendanceMark, AttendanceView, ClassLessonType, Course, CourseRegisterSummary, GradesView, LessonType, PeriodSheetCaptureKey, SaveReceipt, TeacherTimetable } from '@/lib/model';
+import type { Activity, AttendanceMark, AttendanceView, ClassLessonType, Course, CourseRegisterSummary, GradesView, LessonType, PeriodSheetCaptureKey, SaveReceipt, TeacherProfile, TeacherTimetable } from '@/lib/model';
 import { apiPost, downloadJson, errorText, useRemote } from '@/lib/client';
 import { AttendanceWorkbookImportPanel } from './attendance-workbook-import';
 import PeriodEvaluationPanel from './period-evaluation';
@@ -67,7 +67,7 @@ export function AttendancePanel({course,today,date,onDateChange,block,onBlockCha
   return <><div className="section-heading"><div><p className="eyebrow">REGISTRO DIARIO · {course.code}</p><h1>Registro de la clase</h1><p className="muted">Toma la asistencia y, en el mismo bloque, registra participación y comportamiento.</p></div><div className="toolbar attendance-session-controls"><label>Fecha<input type="date" min={PERIOD_START} value={date||today} onChange={e=>chooseDate(e.target.value)}/></label>{autoBlock!==null&&!manualBlockOpen?<div className="detected-block-control"><span><small>Bloque detectado</small><strong>Bloque {autoBlock}</strong></span><button type="button" className="text-button" onClick={()=>setManualBlockOpen(true)}>Cambiar</button></div>:<label>Bloque<select aria-label={`Bloque de ${course.code}`} value={selectedBlock} onChange={e=>{manualBlockFor.current=dateKey;setManualBlockOpen(true);onBlockChange(Number(e.target.value));}}>{(todaysEntries.length?todaysEntries.map(entry=>entry.block).filter((item,index,all)=>all.indexOf(item)===index):Array.from({length:12},(_,index)=>index+1)).map(value=><option key={value} value={value}>Bloque {value}</option>)}</select><small className="timetable-detection-hint">{blockHint}</small>{suggestedBlock!==null&&manualBlockFor.current===dateKey&&<button type="button" className="text-button use-timetable-button" onClick={useDetectedBlock}>Usar horario</button>}</label>}</div></div>
   {remote.data?<AttendanceCapture key={course.id+date+selectedBlock+remote.data.session.revision} initial={remote.data} courseCode={course.code} today={today} onReload={remote.reload} mode="attendance"/>:<Loader error={remote.error}/>}</>;
 }
-export function AttendanceSummaryPanel({course,courses,demo,section}:{course:Course;courses:Course[];demo:boolean;section:'month'|'week'}){
+export function AttendanceSummaryPanel({course,courses,demo,section,teacherProfile}:{course:Course;courses:Course[];demo:boolean;section:'month'|'week';teacherProfile:TeacherProfile}){
   const [weekStart,setWeekStart]=useState('');
   const [monthKey,setMonthKey]=useState('');
   const remote=useRemote<CourseRegisterSummary>('register-summary',{courseId:course.id});
@@ -85,9 +85,9 @@ export function AttendanceSummaryPanel({course,courses,demo,section}:{course:Cou
       <header className="monthly-register-top">
         {demo&&<p className="monthly-register-demo-mark">MUESTRA FICTICIA · NO APTA PARA ENTREGA</p>}
         <p className="monthly-register-ministry">REGISTRO DE ASISTENCIA Y PUNTUALIDAD</p>
-        <h2 id="monthly-register-title">Matemática · {data.course.code}</h2>
-        <div className="monthly-register-meta"><span>{data.course.name}</span><span>5.º de Secundaria</span><span>Año escolar 2026–2027</span><span>Mes: {selectedMonth?.label??'Sin sesiones impartidas'}</span></div>
-        <div className="monthly-register-fields"><span>Docente: __________________________________________</span><span>Centro educativo: __________________________________</span></div>
+        <h2 id="monthly-register-title">{teacherProfile.subject||'Materia'} · {data.course.code}</h2>
+        <div className="monthly-register-meta"><span>{data.course.name}</span><span>{teacherProfile.educationLevel||'Nivel sin especificar'}</span><span>{teacherProfile.schoolYear.replace('-', '–')}</span><span>Mes: {selectedMonth?.label??'Sin sesiones impartidas'}</span></div>
+        <div className="monthly-register-fields"><span>Docente: {teacherProfile.fullName||'__________________________________________'}</span><span>Centro educativo: {teacherProfile.schoolName||'________________________________'}</span></div>
       </header>
       <div className="toolbar monthly-register-controls no-print">
         <label>Mes<select aria-label="Mes del registro oficial" value={selectedMonth?.key??''} onChange={e=>setMonthKey(e.target.value)}>{months.map(month=><option key={month.key} value={month.key}>{month.label} · {month.taught} días trabajados</option>)}</select></label>
