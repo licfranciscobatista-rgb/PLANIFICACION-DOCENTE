@@ -718,7 +718,7 @@ test('ausencias y excusas no producen nota de conducta ni aumentan su máximo po
   assert.equal(register.rows.find(row => row.student.id === first.id)?.behaviorCount, 1);
   assert.equal(register.rows.find(row => row.student.id === first.id)?.behaviorAverage, 6);
   const ledger = await service.teacherLedger(actor);
-  const behavior = ledger.rows.find(row => row.student.id === first.id)?.scores.find(score => score.key === 'behavior:period')!;
+  const behavior = ledger.rows.find(row => row.student.id === first.id)!.scores.find(score => score.key === 'behavior:period')!;
   assert.equal(behavior.points, 6);
   assert.equal(behavior.possible, 10);
   assert.equal(behavior.state, 'graded');

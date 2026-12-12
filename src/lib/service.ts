@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DBAdapter } from "./db";
-import { Activity, ActivityCategoryKey, ActivityIndicatorPoint, ActivityInput, AppError, AttendanceImportEntry, AttendanceImportRecord, AttendanceImportReceipt, AttendanceInput, AttendanceRow, AttendanceView, AuditEntry, Bootstrap, CategoryReport, CompetencyKey, CompetencyScore, COMPETENCY_GROUPS, COURSE_SIZES, Course, CourseRegisterSummary, CourseSequencePlanView, DailyAssessmentInput, EvaluationCriterion, EvaluationPlan, GradeRow, GradesInput, GradesView, IndicatorUsageRecord, PERIOD_START, RubricCriterion, RosterRow, SaveReceipt, ServiceOptions, SharedActivityInput, Student, StudentReport, TeacherLedgerSummary, SequenceActivity, SequencePlan, TeacherTimetable, TeacherTimetableInput, TeacherTimetableEntry, TeacherTimetableBlockTime, TeacherProfile, TeacherProfileFields } from "./model";
+import { Activity, ActivityCategoryKey, ActivityIndicatorPoint, ActivityInput, AppError, AttendanceImportEntry, AttendanceImportRecord, AttendanceImportReceipt, AttendanceInput, AttendanceRow, AttendanceView, AuditEntry, Bootstrap, CategoryReport, CompetencyKey, CompetencyScore, COMPETENCY_GROUPS, COURSE_SIZES, Course, CourseRegisterSummary, CourseSequencePlanView, DailyAssessmentInput, EvaluationCriterion, EvaluationPlan, GradeRow, GradesInput, GradesView, IndicatorUsageRecord, PERIOD_START, RubricCriterion, RosterRow, SaveReceipt, ServiceOptions, SharedActivityInput, Student, StudentReport, TeacherLedgerSummary, SequenceActivity, SequencePlan, TeacherTimetable, TeacherTimetableInput, TeacherTimetableEntry, TeacherTimetableBlockTime, TeacherProfile } from "./model";
 import { payloadHash, plan, requireDate, round, rubricMaximum, rubricScore, sessionStatus, todayInSchool } from "./engine";
 import classCalendar from "./data/class-schedule-2026-27.json";
 import { readPeriodSheet, periodSheetResult, studentPeriodSheet, savePeriodSheetPlan, savePeriodSheetGrades } from './period-sheet';
@@ -89,7 +89,6 @@ function mergeLegacySequences(plans: EvaluationPlan[]): SequencePlan | null {
  const indicators = [...new Map(legacyPlans.flatMap(item => item.sequence?.indicators ?? []).map(indicator => [indicator.id,indicator])).values()];
  return { source: legacyPlans.some(item => item.sequence?.source === "uploaded") ? "uploaded" : "manual", sourceName: "Secuencias de períodos anteriores", sourceText: legacyPlans.map(item => item.sequence?.sourceText ?? "").filter(Boolean).join("\n\n").slice(0,80000), reviewed: legacyPlans.every(item => Boolean(item.sequence?.reviewed)), activities, indicators };
 }
-function competencyName(key: CompetencyKey) { return COMPETENCY_GROUPS.find(x => x.key === key)?.label ?? key; }
 const monthNames = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 function criterionMaximum(criterion:RubricCriterion){return Math.max(...criterion.levels.map(level=>level.points))*(criterion.weight??1);}
 function indicatorRubricRatio(rubric:RubricCriterion[],levels:Record<string,number>|null,indicatorId:string){
@@ -385,7 +384,7 @@ export class RegistroService {
      const existingLevels=json<RubricCriterion['levels']>(old.levels,[]);
      const same=str(old.label)===item.label&&JSON.stringify(existingLevels)===JSON.stringify(item.levels);
      const legacyDefault=existingLevels.length===4&&existingLevels.every((level,index)=>level.label===item.levels[index]?.label&&level.points===index+1&&level.description===item.levels[index]?.description);
-     if((!same&&!legacyDefault)||!Boolean(old.active))throw new AppError(409,`Ya existe “${item.label}” con otro contenido o retirado. Revísalo antes de importar; no se hicieron cambios.`);
+     if((!same&&!legacyDefault)||!old.active)throw new AppError(409,`Ya existe “${item.label}” con otro contenido o retirado. Revísalo antes de importar; no se hicieron cambios.`);
      prepared.push({criterion:{id:str(old.id),label:str(old.label),levels:same?existingLevels:item.levels,active:true},existing:true,migrateLegacyDefaults:!same&&legacyDefault,before:same?null:existingLevels});
     }else{
      prepared.push({criterion:{id:randomUUID(),...item,active:true},existing:false,migrateLegacyDefaults:false,before:null});

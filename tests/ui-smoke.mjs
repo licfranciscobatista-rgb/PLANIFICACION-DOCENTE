@@ -241,7 +241,7 @@ try {
     assert(await rubricReference.getByText(`Comunica evidencia del nivel ${i}.`,{exact:true}).count()===1,`la matriz conserva visible el descriptor comunicativo ${i}`);
     assert(await rubricReference.getByText(`Resuelve evidencia del nivel ${i}.`,{exact:true}).count()===1,`la matriz conserva visible el descriptor matemático ${i}`);
   }
-  const rubricMetaText=await rubricReference.locator('.rubric-metadata').innerText();
+  await rubricReference.locator('.rubric-metadata').innerText();
   const rubricFinalText=await rubricReference.locator('.rubric-final-value').innerText();
   const rubricMetaFields=await rubricReference.locator('.rubric-metadata>div strong').allTextContents();
   assert(rubricMetaFields.length===5&&rubricMetaFields[0]==='Matemática'&&rubricMetaFields[1]==='5A'&&rubricFinalText.includes('puntos finales'),`la rúbrica presenta sus metadatos y máximo: ${JSON.stringify({rubricMetaFields,rubricFinalText})}`);

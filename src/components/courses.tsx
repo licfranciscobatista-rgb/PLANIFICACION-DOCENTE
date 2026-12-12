@@ -22,7 +22,7 @@ export default function CoursesPanel({courses,onCreated,onChange,plan,activities
   const [registerDate,setRegisterDate]=useState(today);
   const [registerBlock,setRegisterBlock]=useState(1);
   const [gradeMode,setGradeMode]=useState<'activities'|'quick'>('activities');
-  const [gradeActivityId,setGradeActivityId]=useState('');
+  const [gradeActivityId]=useState('');
   const [code,setCode]=useState('');const [name,setName]=useState('');const [startDate,setStartDate]=useState(startDefault);const [endDate,setEndDate]=useState(endDefault);
   const [noClassText,setNoClassText]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [success,setSuccess]=useState('');
   const selected=courses.find(course=>course.id===courseId);

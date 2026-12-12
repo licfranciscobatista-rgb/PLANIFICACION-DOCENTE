@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from 'react';
 import { AlertTriangle, Check, FileSpreadsheet, LoaderCircle, RotateCcw, ShieldCheck, Upload } from 'lucide-react';
-import type { AttendanceImportEntry, AttendanceImportPreview, AttendanceImportReceipt, Course } from '@/lib/model';
+import type { AttendanceImportPreview, AttendanceImportReceipt, Course } from '@/lib/model';
 import { useRemote } from '@/lib/client';
 
 type Candidate = { name: string; state: 'visible'|'hidden'|'veryHidden'; headerRow: number; rowCount: number; format: 'row_table'|'attendance_matrix'; confidence: 'high'|'review'; courseCode?:string; sessionCount?:number; columns: {index:number;letter:string;header:string;field:string|null}[] };

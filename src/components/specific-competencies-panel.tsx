@@ -43,7 +43,7 @@ function CompetencyEditor({ courseId, competencies, onSaved, onEdit }: { courseI
   }
   return <div className="specific-competency-editor">
     {draft.length === 0 && <div className="notice">Este curso todavía no tiene competencias específicas. Añade las del área, por ejemplo CE1 a CE4 como aparecen en el boletín.</div>}
-    {draft.length > 0 && <div className="table-wrap"><table className="data-table"><thead><tr><th>Código</th><th>Competencia específica</th><th></th></tr></thead><tbody>
+    {draft.length > 0 && <div className="table-wrap"><table className="data-table"><thead><tr><th>Código</th><th>Competencia específica</th><th><span className="sr-only">Acciones</span></th></tr></thead><tbody>
       {draft.map((item, index) => <tr key={item.id ?? `new-${index}`}>
         <td><input aria-label={`Código de la competencia ${index + 1}`} maxLength={20} value={item.code} onChange={event => patch(index, { code: event.target.value })} /></td>
         <td><textarea aria-label={`Descripción de ${item.code || `la competencia ${index + 1}`}`} rows={2} maxLength={2000} value={item.label} onChange={event => patch(index, { label: event.target.value })} /></td>

@@ -8,13 +8,13 @@
 .course-overview-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:10px;background:#e9f4ee;color:#45836e}
 .course-overview-identity>div{min-width:0}
 .course-overview-identity h3{font-size:14px}
-.course-overview-identity p{margin:3px 0 0;color:#687d81;font-size:10px;overflow-wrap:anywhere}
+.course-overview-identity p{margin:3px 0 0;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
 .course-overview-stats{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:0 6px}
 .course-overview-stats strong{font-family:Manrope,sans-serif;font-size:25px;line-height:1.1;color:var(--ink)}
-.course-overview-stats span{font-size:10px;color:#71818b}
-.course-overview-stats small{grid-column:1/-1;margin-top:4px;color:#839399;font-size:9px}
+.course-overview-stats span{font-size:10px;color:var(--muted)}
+.course-overview-stats small{grid-column:1/-1;margin-top:4px;color:var(--muted);font-size:9px}
 .course-list-status{align-self:flex-start;padding:4px 8px;border-radius:20px;font-size:9px;font-weight:700}
-.course-list-status.ready{background:#e7f4ed;color:#387b5a}
+.course-list-status.ready{background:#e7f4ed;color:#367757}
 .course-list-status.pending{background:#fff3df;color:#9a7029}
 .course-overview-card>.button{width:100%;justify-content:center}
 .course-administration-panel{scroll-margin-top:18px}
@@ -247,3 +247,11 @@ html[data-theme="dark"] .workflow-fullscreen .evaluation-section{background:#192
 html[data-theme="dark"] .workflow-fullscreen .criterion-level{background:#202d31;border-color:#354449}
 html[data-theme="dark"] .workflow-fullscreen .criterion-level textarea{background:#182327;color:#e5edef;border-color:#405155}
 html[data-theme="dark"] .workflow-fullscreen .rubric-conversion-notice{background:#1d3532;border-color:#31544e;color:#c1ddd5}
+
+/* Contraste mínimo (WCAG AA) en el tema oscuro para textos con color propio. */
+html[data-theme="dark"] .plan-legend strong{color:#7fb3a3}
+html[data-theme="dark"] .balanced{color:#5fbf94}
+html[data-theme="dark"] .plan-actions .muted{color:#4d6168}
+html[data-theme="dark"] .criteria-import-header h3,html[data-theme="dark"] .empty-state h2{color:var(--ink)}
+html[data-theme="dark"] .ledger-table thead tr:nth-child(2) th,html[data-theme="dark"] .ledger-table .ledger-column-title{color:var(--ink)}
+html[data-theme="dark"] .ledger-table thead tr:nth-child(2) th{background:#1f2a2e}

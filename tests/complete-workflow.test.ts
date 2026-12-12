@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createTestDatabase, initializeDatabase } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
 import { DEFAULT_BLOCK_TIMES } from '../src/lib/teacher-config';
-import type { Activity, Course, EvaluationCriterion, EvaluationPlan, RubricLevel, SequencePlan } from '../src/lib/model';
+import type { Activity, EvaluationCriterion, EvaluationPlan, RubricLevel, SequencePlan } from '../src/lib/model';
 
 const root=path.resolve('.local');
 const directory=path.join(root,`complete-flow-${randomUUID()}`);

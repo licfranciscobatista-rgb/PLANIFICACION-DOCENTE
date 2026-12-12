@@ -41,7 +41,7 @@ test('el informe y el libro calculan la nota por competencias específicas del c
  assert.equal((await service.bootstrap(owner)).specificCompetencies.length,3);
  const [ce1,ce2]=saved;
  const make=async(title:string,max:number)=>service.createActivity(owner,{requestId:randomUUID(),courseId:course.id,period,category:'exam',title,date:plan.startDate,maxPoints:max,scoringMode:'points',instrument:'Puntaje directo',activeForGrading:true});
- const a=await make('Práctica de laboratorio',60),b=await make('Prueba escrita',40),c=await make('Proyecto',100),d=await make('Actividad sin CE',10);
+ const a=await make('Práctica de laboratorio',60),b=await make('Prueba escrita',40),c=await make('Proyecto',100);await make('Actividad sin CE',10);
  await assert.rejects(service.assignSpecificCompetency(owner,{activityId:a.id,specificCompetencyId:otherCe!.id}),/no pertenece al curso/);
  for(const [activity,ce] of [[a,ce1],[b,ce1],[c,ce2]] as const)await service.assignSpecificCompetency(owner,{activityId:activity.id,specificCompetencyId:ce!.id});
  const save=async(activity:typeof a,rows:{studentId:string;score:number}[])=>{const view=await service.grades(owner,activity.id);await service.saveGrades(owner,{requestId:randomUUID(),activityId:activity.id,revision:view.activity.revision,rows});};

@@ -24,6 +24,7 @@ function serviceOptions() {
 }
 
 function safeFileName(value: string) {
+  // oxlint-disable-next-line no-control-regex -- quita caracteres de control del nombre del archivo
   const name = value.split(/[\\/]/).at(-1)?.replace(/[<>:"|?*\u0000-\u001f]/g, '_').trim() ?? 'asistencia.xlsx';
   return (name || 'asistencia.xlsx').slice(0, 200);
 }

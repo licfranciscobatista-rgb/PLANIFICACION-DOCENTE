@@ -54,3 +54,16 @@ node scripts/audit-thousand-demo-checks.mjs
 ```
 
 El servidor de demostración para las dos verificaciones de navegador usa `.local/teacher-preview-p2-calibrated` y debe estar disponible en `http://127.0.0.1:3002`. El plan P2 refleja los pesos del Excel de Matemática; los valores asignados a cada una de sus nueve actividades de secuencia son inventados para la prueba y solo su suma bruta de 85 está tomada como tope de categoría. P1 conserva una discrepancia en el archivo fuente entre la configuración y la fórmula de la hoja `Notas`; P3 y P4 son planes ficticios de demostración.
+
+## Revisión de código, pantallas y accesibilidad
+
+```powershell
+npm run lint
+npm run knip
+npm run test:ui
+```
+
+- `npm run lint` usa Oxlint con reglas de React, Next.js y accesibilidad (jsx-a11y). Se eligió Oxlint porque ESLint con TypeScript todavía no admite TypeScript 7. Los avisos de dependencias de `useEffect` se dejan como advertencias.
+- `npm run knip` busca archivos, exportaciones y dependencias sin usar.
+- `npm run test:ui` compila la app y recorre 18 pantallas de la demo en Microsoft Edge con una base nueva y la fecha fija 18 de noviembre de 2026 (`DEMO_TODAY`). En cada pantalla compara una captura con `tests/ui/capturas`, revisa la accesibilidad con axe (WCAG 2.2 AA) en el tema oscuro y en el claro, y falla si hay errores en la consola o respuestas HTTP con error.
+- Si un cambio visual es intencional, se regeneran las capturas con `npm run test:ui:actualizar` y se revisan antes de guardarlas. Las capturas dependen del sistema operativo (sufijo `-win32`).

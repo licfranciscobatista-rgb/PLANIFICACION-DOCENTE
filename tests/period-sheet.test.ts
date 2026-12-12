@@ -121,7 +121,7 @@ test('Participación, Disciplina, Examen y Libreta llegan a la matriz sin duplic
 });
 
 test('rechaza capturas de Participación/Disciplina sin reparto configurado y no mezcla modalidad diaria con directa',async()=>{
- const {owner,course}=await fixture();const participation=column('Participación',10);
+ const {owner}=await fixture();const participation=column('Participación',10);
  await assert.rejects(service.savePeriodSheetPlan(owner,{period:'P2',revision:0,enabled:true,columns:[{...participation,category:'participation',captureKey:'participation'}]}),/Configura primero el reparto/);
  const initial=await service.bootstrap(owner);
  await service.updatePlan(owner,{...initial.plan,status:'confirmed',categories:initial.plan.categories.map(category=>category.key==='participation'?{...category,dailyWeights:{participation:40,behavior:40,discipline:20}}:category)});

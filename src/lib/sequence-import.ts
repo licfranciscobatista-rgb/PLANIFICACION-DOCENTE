@@ -115,10 +115,6 @@ function cellLinesInReadingOrder(items: PdfSequenceTextItem[], left: number, rig
   return lines.map(line => normalizeText(line.parts.sort((a, b) => a.x - b.x).map(part => part.text).filter(Boolean).join(' '))).filter(Boolean);
 }
 
-function joinColumn(items: PdfSequenceTextItem[], left: number, right: number, top: number, bottom: number): string {
-  return normalizeText(lineTexts(items, left, right, top, bottom).join(' '));
-}
-
 function criteriaFromLines(lines: string[]): string[] {
   const criteria: string[] = [];
   for (const line of lines) {

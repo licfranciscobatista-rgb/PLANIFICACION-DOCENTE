@@ -141,7 +141,7 @@ test('vista previa clasifica iguales, nuevas y conflictivas sin modificar el lib
 });
 
 test('importa solo marcas nuevas, conserva conflictos por defecto y permite deshacer sin borrar datos anteriores',async()=>{
- const existing=await service.attendance(owner,courseId,'2026-10-21',2);
+ await service.attendance(owner,courseId,'2026-10-21',2);
  const rows=[row(students[0]!.id,'2026-10-21','P',2),row(students[1]!.id,'2026-10-21','A',3),row(students[2]!.id,'2026-10-21','T',4),row(students[3]!.id,'2026-10-21','A',5)];
  const preview=await service.previewAttendanceImport(owner,{fileName:'asistencia.xlsm',sourceFingerprint:fingerprint,rows});
  const result=await service.importAttendance(owner,{requestId:randomUUID(),previewId:preview.previewId,fileName:'asistencia.xlsm',sourceFingerprint:fingerprint,replaceConflicts:false,confirmWithdrawals:false,rows});

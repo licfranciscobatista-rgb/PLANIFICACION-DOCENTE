@@ -59,7 +59,6 @@ function drawPanel(
   const monthTitle = month ? month.label.toUpperCase() : "MES: __________________";
   const days = month ? monthDays(month, segment) : [];
   const isLastSegment = segment === totalSegments - 1;
-  const tableTop = 724;
   const tableBottom = HEADER_Y - ROW_COUNT * ROW_HEIGHT - 4;
   const firstDayX = x + NUMBER_WIDTH;
   const totalX = firstDayX + DAY_WIDTH * MAX_DAYS_PER_PANEL;
