@@ -49,7 +49,7 @@ export async function GET(req:NextRequest) {
       case 'competency-summary': data=await service.competencySummary(owner,q.get('courseId')||''); break;
       case 'teacher-ledger': data=await service.teacherLedger(owner,q.get('period')||undefined,q.get('courseId')||undefined); break;
       case 'period-sheet': data=await service.periodSheet(owner,q.get('period')||'P2',q.get('courseId')||'');break;
-      case 'quick-grades': data=await getQuickGradeSheet(await getDatabase(),owner,q.get('courseId')||'',q.get('period')||'P2');break;
+      case 'quick-grades': await service.requireQuickCapture(owner,'matrix');data=await getQuickGradeSheet(await getDatabase(),owner,q.get('courseId')||'',q.get('period')||'P2');break;
       case 'audit': data=await service.audit(owner); break;
       case 'export': return new NextResponse(JSON.stringify(await service.exportData(owner),null,2),{headers:{...headers,'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="registro-docente-respaldo.json"'}});
       default: return NextResponse.json({error:'Operación no reconocida.'},{status:400,headers});
@@ -92,10 +92,10 @@ export async function POST(req:NextRequest) {
       case 'period-sheet-grades': await service.requireQuickCapture(owner,'categoryNotes');data=await service.savePeriodSheetGrades(owner,body.input);break;
       case 'quick-grade-create': await service.requireQuickCapture(owner,'matrix');data=await createQuickGradeBatch(await getDatabase(),owner,body.input);break;
       case 'quick-grade-add-column': await service.requireQuickCapture(owner,'matrix');data=await addQuickGradeColumn(await getDatabase(),owner,body.input);break;
-      case 'quick-grade-save': data=await saveQuickGradeScores(await getDatabase(),owner,body.input);break;
-      case 'quick-grade-edit-column': data=await editQuickGradeColumn(await getDatabase(),owner,body.input);break;
-      case 'quick-grade-assign': data=await resolveQuickGradeColumn(await getDatabase(),owner,body.input);break;
-      case 'quick-grade-link-parts': data=await linkQuickGradeParts(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-save': await service.requireQuickCapture(owner,'matrix');data=await saveQuickGradeScores(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-edit-column': await service.requireQuickCapture(owner,'matrix');data=await editQuickGradeColumn(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-assign': await service.requireQuickCapture(owner,'matrix');data=await resolveQuickGradeColumn(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-link-parts': await service.requireQuickCapture(owner,'matrix');data=await linkQuickGradeParts(await getDatabase(),owner,body.input);break;
       case 'curriculum-sequence': data=await service.saveCurriculumSequence(owner,body.input);break;
       case 'sequence': {const input=body.input as {period?:unknown;sequence?:unknown}|null;if(typeof input?.period!=='string')throw new AppError(400,'Selecciona un período para guardar la secuencia.');data=await service.savePlanSequence(owner,input.period,input.sequence as NonNullable<import('@/lib/model').EvaluationPlan['sequence']>);break;}
       case 'plan': data=await service.updatePlan(owner,body.input as import('@/lib/model').EvaluationPlan);break;

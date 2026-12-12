@@ -5,13 +5,20 @@ import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createTestDatabase } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
-import { createQuickGradeBatch, editQuickGradeColumn, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '../src/lib/quick-grades';
+import { addQuickGradeColumn, createQuickGradeBatch, editQuickGradeColumn, getQuickGradeSheet, resolveQuickGradeColumn, saveQuickGradeScores } from '../src/lib/quick-grades';
 import { linkQuickGradeParts } from '../src/lib/course-period-parts';
+import { quickGradeHeaderChanged } from '../src/lib/quick-grade-headers';
 
 const root=path.resolve('.local'),directory=path.join(root,`quick-grade-matrix-${randomUUID()}`);
 let db:Awaited<ReturnType<typeof createTestDatabase>>;let service:RegistroService;let owner='quick-grade-matrix-teacher';
 before(async()=>{await mkdir(directory,{recursive:true});db=await createTestDatabase(path.join(directory,'postgres'));service=new RegistroService(db,{today:()=> '2026-11-20'});});
 after(async()=>{await db?.close();const resolved=path.resolve(directory);assert.ok(resolved.startsWith(root+path.sep));assert.ok(path.basename(resolved).startsWith('quick-grade-matrix-'));await rm(resolved,{recursive:true,force:true});});
+
+test('detecta un cambio de categoría aunque el renglón conserve nombre, máximo y parte',()=>{
+ const current={label:'Examen',maxPoints:15,partNumber:2,category:'exam'};
+ assert.equal(quickGradeHeaderChanged(current,{...current,category:'homework'}),true);
+ assert.equal(quickGradeHeaderChanged(current,current),false);
+});
 
 test('la matriz rápida guarda notas por estudiante sin afectar el libro hasta clasificar la columna',async()=>{
  const plan=(await service.bootstrap(owner)).plan;const period=plan.period as 'P1'|'P2'|'P3'|'P4';
@@ -102,7 +109,45 @@ test('varios renglones de evaluación se suman dentro de una parte y el libro li
  assert.equal(first.parts?.[0]?.rawPoints,35,'se conserva la suma bruta al aplicar el tope oficial');
  assert.deepEqual(second.parts?.map(part=>part.points),[25,3,null,null]);
  assert.equal(first.weightedTotal,27);assert.equal(second.weightedTotal,28);
- await assert.rejects(editQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:columns['Examen']!.id,label:'Examen',maxPoints:15,partNumber:2}),/no puede moverse/);
+  await assert.rejects(editQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:columns['Examen']!.id,label:'Examen',maxPoints:15,partNumber:2}),/quedan fijos/);
  const sheet=await getQuickGradeSheet(db,owner,course.id,period);
  assert.equal(sheet.batches[0]!.columns.find(column=>column.id===columns['Examen']!.id)!.partNumber,1);
+});
+
+test('la captura se configura por curso y parte; con notas guardadas solo se renombran renglones o se añaden nuevos',async()=>{
+ const plan=(await service.bootstrap(owner)).plan;const period=plan.period as 'P1'|'P2'|'P3'|'P4';
+ const courseA=await service.createCourse(owner,{code:'7A',name:'Curso A',startDate:plan.startDate,endDate:plan.endDate});
+ const courseB=await service.createCourse(owner,{code:'7B',name:'Curso B',startDate:plan.startDate,endDate:plan.endDate});
+ const studentsA=await service.importRoster(owner,courseA.id,[{externalId:'a1',number:1,name:'Ana A'},{externalId:'a2',number:2,name:'Luis A'}]);
+ const [studentB]=await service.importRoster(owner,courseB.id,[{externalId:'b1',number:1,name:'Rosa B'}]);
+ const created=await createQuickGradeBatch(db,owner,{courseId:courseA.id,period,title:`${period} · Segunda parte`,partNumber:2,columns:[
+  {label:'Examen de la unidad',category:'exam',maxPoints:15},
+  {label:'Revisión de libreta',category:'notebook',maxPoints:10},
+ ]});
+ const batch=created.batches[0]!;assert.equal(batch.columns.every(column=>column.partNumber===2),true);
+ assert.deepEqual(batch.columns.map(column=>column.category),['exam','notebook']);
+ const firstColumn=batch.columns[0]!;
+ const edited=await editQuickGradeColumn(db,owner,{batchId:batch.id,revision:batch.revision,columnId:firstColumn.id,label:firstColumn.label,title:firstColumn.label,category:'homework',maxPoints:firstColumn.maxPoints,partNumber:2});
+ const reloaded=await getQuickGradeSheet(db,owner,courseA.id,period);
+ assert.equal(reloaded.batches[0]!.columns.find(column=>column.id===firstColumn.id)!.category,'homework','la categoría editada queda guardada en la base');
+ assert.deepEqual((await getQuickGradeSheet(db,owner,courseB.id,period)).batches,[],'el curso B no recibe la configuración ni las notas del curso A');
+ const exam=batch.columns[0]!;const saved=await saveQuickGradeScores(db,owner,{batchId:batch.id,revision:edited.revision,rows:[
+  {studentId:studentsA[0]!.id,scores:{[batch.columns[0]!.id]:12,[batch.columns[1]!.id]:8}},
+  {studentId:studentsA[1]!.id,scores:{[batch.columns[0]!.id]:10,[batch.columns[1]!.id]:9}},
+ ]});
+ await assert.rejects(editQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:exam.id,label:exam.label,category:'exam',maxPoints:15,partNumber:2}),/quedan fijos/,'la categoría de un renglón con notas no cambia');
+ await assert.rejects(editQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:exam.id,label:exam.label,category:'homework',maxPoints:20,partNumber:2}),/quedan fijos/,'el máximo de un renglón con notas no cambia');
+ await assert.rejects(editQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:exam.id,label:exam.label,category:'homework',maxPoints:15,partNumber:3}),/misma parte|quedan fijos/,'la parte de un renglón con notas no cambia');
+ const renamed=await editQuickGradeColumn(db,owner,{batchId:batch.id,revision:saved.revision,columnId:exam.id,label:'Examen de la unidad 3',category:'homework',maxPoints:15,partNumber:2});
+ const added=await addQuickGradeColumn(db,owner,{batchId:batch.id,revision:renamed.revision,label:'Exposición',category:'participation',maxPoints:5,partNumber:2});
+ await assert.rejects(addQuickGradeColumn(db,owner,{batchId:batch.id,revision:added.revision,label:'Otra parte',category:'exam',maxPoints:5,partNumber:3}),/misma parte/);
+ const afterChanges=(await getQuickGradeSheet(db,owner,courseA.id,period)).batches[0]!;
+ assert.equal(afterChanges.columns.find(column=>column.id===exam.id)!.label,'Examen de la unidad 3','el nombre se corrige aunque haya notas');
+ assert.equal(afterChanges.columns.length,3,'se puede añadir un renglón después de calificar');
+ assert.equal(afterChanges.scores[studentsA[0]!.id]?.[exam.id],12,'las notas guardadas se conservan');
+ const ledger=await service.teacherLedger(owner,period,courseA.id);const partTwo=ledger.rows.find(row=>row.student.id===studentsA[0]!.id)!.parts?.[1];
+ assert.equal(partTwo?.points,null,'el renglón nuevo sin notas deja la parte pendiente');assert.equal(partTwo?.rawPoints,20,'las notas ya guardadas siguen sumando');
+ const filled=await saveQuickGradeScores(db,owner,{batchId:batch.id,revision:(await getQuickGradeSheet(db,owner,courseA.id,period)).batches[0]!.revision,rows:[{studentId:studentsA[0]!.id,scores:{[exam.id]:12,[batch.columns[1]!.id]:8,[afterChanges.columns[2]!.id]:4}},{studentId:studentsA[1]!.id,scores:{[exam.id]:10,[batch.columns[1]!.id]:9,[afterChanges.columns[2]!.id]:5}}]});assert.ok(filled);
+ assert.equal((await service.teacherLedger(owner,period,courseA.id)).rows.find(row=>row.student.id===studentsA[0]!.id)!.parts?.[1]?.points,24,'al calificar el renglón nuevo la parte se completa');
+ assert.equal((await service.teacherLedger(owner,period,courseB.id)).rows.find(row=>row.student.id===studentB!.id)!.parts,undefined,'el libro oficial de B sigue sin ser afectado');
 });
