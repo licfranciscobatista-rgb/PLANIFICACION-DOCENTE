@@ -1,4 +1,4 @@
-import { COMPETENCY_GROUPS, type CompetencyKey, type StudentReport } from './model';
+import { COMPETENCY_GROUPS, type CompetencyKey, type SpecificCompetency, type StudentReport } from './model';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 
 /**
@@ -18,6 +18,23 @@ export interface ProfileGrade {
   label: string;
   passing: boolean | null;
   competencies?: ProfileCompetencyGrade[];
+  specificCompetencies?: SpecificCompetencyGrade[];
+  /** Counted activities of the period that are not assigned to any specific competency yet. */
+  unassignedActivities?: number;
+}
+
+/**
+ * One specific competency in one period, as the official register adds it up:
+ * its activities are planned to be worth 100 points together.
+ */
+export interface SpecificCompetencyGrade {
+  id: string; code: string; label: string;
+  /** Points obtained over the points already graded, on a 0–100 scale. */
+  score: number | null;
+  earned: number; gradedPossible: number;
+  /** Points of every activity assigned to this competency in the period. */
+  planned: number;
+  activities: number; pending: number;
 }
 
 type ReportGrade = StudentReport['grades'][number];
@@ -88,6 +105,24 @@ export function competencyGrades(report: Pick<StudentReport, 'grades'>, method: 
   });
 }
 
+export function specificCompetencyGrades(report: Pick<StudentReport, 'grades'>, competencies: SpecificCompetency[]): { grades: SpecificCompetencyGrade[]; unassigned: number } {
+  const counted = countedGrades(report);
+  const known = new Set(competencies.map(item => item.id));
+  const grades = [...competencies].sort((a, b) => a.position - b.position).map(competency => {
+    const own = counted.filter(grade => grade.specificCompetencyId === competency.id);
+    const graded = own.filter(grade => grade.score !== null && grade.maxPoints > 0);
+    const gradedPossible = round(graded.reduce((sum, grade) => sum + grade.maxPoints, 0));
+    const earned = round(graded.reduce((sum, grade) => sum + (grade.score ?? 0), 0));
+    return {
+      id: competency.id, code: competency.code, label: competency.label,
+      score: gradedPossible ? round(earned / gradedPossible * 100) : null,
+      earned, gradedPossible, planned: round(own.reduce((sum, grade) => sum + grade.maxPoints, 0)),
+      activities: own.length, pending: own.length - graded.length,
+    };
+  });
+  return { grades, unassigned: counted.filter(grade => !grade.specificCompetencyId || !known.has(grade.specificCompetencyId)).length };
+}
+
 export const LEVEL_BANDS = [{ min: 90, label: 'Superior' }, { min: 80, label: 'Alto' }] as const;
 
 /** Expresses a 0–100 grade with the profile's scale. */
@@ -101,10 +136,17 @@ export function scaleLabel(scale: EvaluationProfileConfig['scale'], score: numbe
   return { label: String(round(score)), passing };
 }
 
-export function profileGrade(config: EvaluationProfileConfig, report: Pick<StudentReport, 'grades' | 'total' | 'provisionalTotal'>): ProfileGrade {
+export function profileGrade(config: EvaluationProfileConfig, report: Pick<StudentReport, 'grades' | 'total' | 'provisionalTotal'>, specificCompetencies: SpecificCompetency[] = []): ProfileGrade {
   let score: number | null; let provisional: boolean; let competencies: ProfileCompetencyGrade[] | undefined;
+  let specific: { grades: SpecificCompetencyGrade[]; unassigned: number } | undefined;
   if (config.periodGrade === 'points_sum') {
     ({ score, provisional } = pointsSumGrade(report));
+  } else if (config.periodGrade === 'specific_competencies') {
+    // Each CE is graded on its own and the period shows their average, as the official register does.
+    specific = specificCompetencyGrades(report, specificCompetencies);
+    const scored = specific.grades.filter(item => item.score !== null);
+    score = scored.length ? round(scored.reduce((sum, item) => sum + item.score!, 0) / scored.length) : null;
+    provisional = !specific.grades.length || specific.grades.some(item => item.score === null || item.pending > 0 || item.planned !== 100);
   } else if (config.periodGrade === 'by_competency') {
     competencies = competencyGrades(report, config.competencyEvidence);
     const scored = competencies.filter(item => item.score !== null);
@@ -114,7 +156,7 @@ export function profileGrade(config: EvaluationProfileConfig, report: Pick<Stude
     score = report.total ?? report.provisionalTotal;
     provisional = report.total === null;
   }
-  return { method: config.periodGrade, score, provisional, ...scaleLabel(config.scale, score), ...(competencies ? { competencies } : {}) };
+  return { method: config.periodGrade, score, provisional, ...scaleLabel(config.scale, score), ...(competencies ? { competencies } : {}), ...(specific ? { specificCompetencies: specific.grades, unassignedActivities: specific.unassigned } : {}) };
 }
 
 /** True when the profile changes what the teacher sees compared with the category calculation. */
@@ -125,7 +167,8 @@ export function profileChangesGrade(config: EvaluationProfileConfig): boolean {
 export const PERIOD_GRADE_LABELS: Record<ProfileGradeMethod, string> = {
   points_sum: 'Suma de puntos',
   weighted_categories: 'Por categorías con pesos',
-  by_competency: 'Por competencia',
+  by_competency: 'Por competencias fundamentales',
+  specific_competencies: 'Por competencias específicas (CE)',
 };
 
 export const EVIDENCE_LABELS: Record<EvaluationProfileConfig['competencyEvidence'], string> = {

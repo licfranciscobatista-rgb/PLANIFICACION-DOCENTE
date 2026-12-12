@@ -23,7 +23,7 @@ export const evaluationProfileConfigSchema = z.object({
     matrix: z.boolean(),
     categoryNotes: z.boolean(),
   }),
-  periodGrade: z.enum(['points_sum', 'weighted_categories', 'by_competency']),
+  periodGrade: z.enum(['points_sum', 'weighted_categories', 'by_competency', 'specific_competencies']),
   competencyEvidence: z.enum(['average', 'latest', 'highest', 'decaying_average']),
   scale: z.object({
     type: z.enum(['number_100', 'letters_abc', 'levels', 'minerd_lpi']),
@@ -125,7 +125,7 @@ export function describeEvaluationProfile(config: EvaluationProfileConfig): stri
     : config.quickCapture.matrix ? 'puedes usar la captura directa, sin nota directa por categoría'
       : config.quickCapture.categoryNotes ? 'puedes usar la nota directa por categoría, sin matriz de captura directa'
         : 'sin captura directa';
-  const grade = config.periodGrade === 'points_sum' ? 'la nota del período es la suma de puntos' : config.periodGrade === 'by_competency' ? 'la nota del período sale de tus competencias' : 'la nota del período sale de las categorías del plan';
+  const grade = config.periodGrade === 'points_sum' ? 'la nota del período es la suma de puntos' : config.periodGrade === 'by_competency' ? 'la nota del período sale de tus competencias' : config.periodGrade === 'specific_competencies' ? 'la nota del período sale de las competencias específicas (CE) de cada curso' : 'la nota del período sale de las categorías del plan';
   const scale = config.scale.type === 'levels' ? `se expresa en niveles (aprueba desde ${config.scale.passingScore})` : `se expresa sobre 100 (aprueba desde ${config.scale.passingScore})`;
   return `${methods}; ${quick}. ${grade[0]!.toUpperCase()}${grade.slice(1)} y ${scale}.`;
 }

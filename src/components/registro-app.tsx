@@ -14,6 +14,7 @@ import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { defaultEvaluationProfile, quickCaptureEnabled } from '@/lib/evaluation-profile';
 import { EvaluationProfileContext } from './evaluation-profile-context';
 import { EvaluationProfilePanel } from './evaluation-profile-panel';
+import { SpecificCompetenciesPanel } from './specific-competencies-panel';
 import CoursesPanel from './courses';
 import CourseConfigurationPanel from './course-configuration';
 import TeacherTimetablePanel from './teacher-timetable';
@@ -89,6 +90,7 @@ export default function RegistroApp({demo,teacherName='Docente de prueba',teache
      {view==='reports'&&course&&<ReportPanel course={course} plan={data.plan}/>}
     {view==='history'&&<HistoryPanel/>}
      {view==='settings'&&<EvaluationProfilePanel key={data.evaluationProfile.version} profile={data.evaluationProfile} onSaved={boot.reload}/>}
+     {view==='settings'&&profileConfig.periodGrade==='specific_competencies'&&<SpecificCompetenciesPanel courses={data.courses} activities={data.activities} plans={data.plans} currentPeriod={data.plan.period} competencies={data.specificCompetencies??[]} onSaved={boot.refresh}/>}
      {view==='settings'&&<PlanPanel key={data.plan.period+data.plan.startDate+data.plan.status+planTargetPeriod} plan={data.plan} targetPeriod={planTargetPeriod||undefined} onChange={()=>{const target=planTargetPeriod;setPlanTargetPeriod('');boot.reload();if(target){setActivityPeriod(target);go('activities');}}}/>}
   </div>:null}</main><footer className="app-footer"><span>Registro docente</span><span>Los guardados se confirman con un comprobante.</span></footer></div></div></EvaluationProfileContext.Provider>;
 }

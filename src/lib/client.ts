@@ -27,7 +27,9 @@ export function useRemote<T>(action:string,params:Record<string,string|number>={
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   },[action,key,version,enabled]);
-  return {data,error,loading,reload:()=>setVersion(v=>v+1)};
+  // refresh fetches again but keeps the current data on screen, so open panels keep their state.
+  const refresh=async()=>{const d=await apiGet<T>(action,JSON.parse(key));setData(d);setError('');};
+  return {data,error,loading,reload:()=>setVersion(v=>v+1),refresh};
 }
 export function downloadJson(name:string,data:unknown) {
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));

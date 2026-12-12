@@ -327,6 +327,21 @@ ALTER TABLE activities ALTER COLUMN evaluation_configured SET NOT NULL;
 
 -- Evaluation profile per teacher and school year. Each save is a new version;
 -- the highest version is the one in force.
+CREATE TABLE IF NOT EXISTS specific_competencies (
+ id uuid PRIMARY KEY,
+ owner_id text NOT NULL,
+ course_id uuid NOT NULL,
+ position integer NOT NULL CHECK(position BETWEEN 1 AND 12),
+ code text NOT NULL CHECK(length(code) BETWEEN 1 AND 20),
+ label text NOT NULL CHECK(length(label) BETWEEN 1 AND 2000),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(id,course_id,owner_id),
+ FOREIGN KEY(course_id,owner_id) REFERENCES courses(id,owner_id) ON DELETE CASCADE
+);
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS specific_competency_id uuid;
+ALTER TABLE activities DROP CONSTRAINT IF EXISTS activities_specific_competency_fk;
+ALTER TABLE activities ADD CONSTRAINT activities_specific_competency_fk FOREIGN KEY(specific_competency_id,course_id,owner_id) REFERENCES specific_competencies(id,course_id,owner_id);
 CREATE TABLE IF NOT EXISTS evaluation_profiles (
  id uuid PRIMARY KEY,
  owner_id text NOT NULL REFERENCES workspaces(owner_id),

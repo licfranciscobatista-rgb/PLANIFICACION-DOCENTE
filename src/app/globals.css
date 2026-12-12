@@ -681,3 +681,11 @@ label{display:block;font-size:11px;font-weight:600;color:#637c86}input,select,te
 .teacher-timetable-footnote svg{flex:0 0 auto;color:var(--teal)}
 @media(max-width:760px){.teacher-timetable-heading{align-items:stretch}.teacher-timetable-heading>.button{width:100%;justify-content:center}.timetable-summary-stats{grid-template-columns:1fr}.teacher-week-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}.timetable-editor-heading{flex-direction:column}.timetable-editor-heading .pill{align-self:flex-start}}
 @media(max-width:480px){.teacher-timetable-page{gap:13px}.teacher-timetable-heading h1{font-size:24px}.timetable-editor{padding:13px}}
+/* Specific competencies (CE) of each course */
+.specific-competencies-panel{display:grid;gap:14px}.specific-competencies-panel>.section-heading{flex-wrap:wrap;gap:12px}.specific-competencies-panel>.section-heading select{min-width:170px}
+.specific-competency-editor{display:grid;gap:10px}
+.specific-competency-editor td:first-child{width:110px}.specific-competency-editor td:last-child{width:52px}
+.specific-competency-editor textarea{width:100%;min-height:52px;resize:vertical}
+.specific-competency-assignments{display:grid;gap:10px}.specific-competency-assignments h3{margin:0}
+.specific-competency-totals{display:flex;flex-wrap:wrap;gap:7px}
+.ledger-ce-breakdown{display:block;margin-top:3px;color:var(--muted);font-size:9px;white-space:nowrap}
