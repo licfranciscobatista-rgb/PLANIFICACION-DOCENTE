@@ -7,6 +7,7 @@ import classCalendar from "./data/class-schedule-2026-27.json";
 import { readPeriodSheet, periodSheetResult, studentPeriodSheet, savePeriodSheetPlan, savePeriodSheetGrades } from './period-sheet';
 import { readCoursePeriodParts } from './course-period-parts';
 import { isActivityEvaluationReady } from './evaluation-readiness';
+import { SCHOOL_YEAR, defaultEvaluationProfile, evaluationProfileConfigSchema, isMethodAllowed, classifyPreset, type EvaluationProfile } from './evaluation-profile';
 
 type Row = Record<string, unknown>;
 const uid = z.string().uuid();
@@ -36,6 +37,7 @@ const activityEvaluationSchema = z.object({ requestId:z.string().min(1).max(200)
 const activityGradingStateSchema = z.object({requestId:z.string().min(1).max(200),activityId:uid,revision:z.number().int().min(0),active:z.boolean()});
 const courseSchema = z.object({ code:z.string().trim().min(1).max(12).regex(/^[A-Za-z0-9_-]+$/), name:z.string().trim().min(1).max(120), startDate:z.string(), endDate:z.string(), weekly:z.array(z.object({weekday:z.number().int().min(1).max(7),blocks:z.array(z.number().int().min(1).max(12)).min(1).max(12)})).min(1).max(7).optional(), noClassDates:z.array(z.string()).max(100).default([]) });
 const timetableSchema=z.object({revision:z.number().int().min(0),entries:z.array(z.object({id:z.string().min(1).max(100),weekday:z.number().int().min(1).max(7),startTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),endTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),courseId:uid,block:z.number().int().min(1).max(12)})).max(150)});
+const evaluationProfileSaveSchema = z.object({ version:z.number().int().min(0), config:evaluationProfileConfigSchema });
 function parse<T>(schema: z.ZodType<T>, value: unknown): T { const r = schema.safeParse(value); if (!r.success) throw new AppError(400, "Datos inválidos: " + r.error.issues[0].message); return r.data; }
 function findLinkedSequenceActivity(sequence: SequencePlan | null | undefined, id: string | null | undefined, code: string | undefined, evaluationPeriod: string | null | undefined): SequenceActivity | undefined {
  if (!sequence) return undefined;
@@ -208,7 +210,40 @@ export class RegistroService {
   const courses:Course[]=courseResult.rows.map(row=>{const id=str(row.id);return {id,code:str(row.code),name:str(row.name),students:studentsByCourse.get(id)??[]};});
   const plans=plansResult.rows.map(row=>normalizedPlan(json(row.config,plan())));
   const activities=await this.activitiesWithCriteria(ownerId,activityResult.rows);
-  return { courses, activities, plan: current, plans, curriculumSequence, criteriaCatalog, today: this.today(), demo: Boolean(this.options.demo), demoNote: this.options.demoNote, ownerId };
+  const evaluationProfile=await this.evaluationProfile(ownerId);
+  return { courses, activities, plan: current, plans, curriculumSequence, criteriaCatalog, evaluationProfile, today: this.today(), demo: Boolean(this.options.demo), demoNote: this.options.demoNote, ownerId };
+ }
+
+ async evaluationProfile(ownerId:string,tx:DBAdapter=this.db):Promise<EvaluationProfile>{
+  const row=(await tx.query("SELECT version,config,created_at::text AS created_at FROM evaluation_profiles WHERE owner_id=$1 AND school_year=$2 ORDER BY version DESC LIMIT 1",[ownerId,SCHOOL_YEAR])).rows[0];
+  if(!row)return defaultEvaluationProfile();
+  const config=evaluationProfileConfigSchema.safeParse(json(row.config,null));
+  if(!config.success)throw new AppError(500,"El perfil de evaluación guardado no es válido. Revísalo en Plan de evaluación.","INVALID_PROFILE");
+  return {schoolYear:SCHOOL_YEAR,version:Number(row.version),config:config.data,updatedAt:str(row.created_at)||null};
+ }
+
+ async saveEvaluationProfile(ownerId:string,input:unknown):Promise<EvaluationProfile>{
+  const value=parse(evaluationProfileSaveSchema,input);await this.ensureOwner(ownerId);
+  const config=classifyPreset(value.config);
+  await this.db.transaction(async tx=>{
+   const current=await this.evaluationProfile(ownerId,tx);
+   if(current.version!==value.version)throw new AppError(409,"El perfil de evaluación cambió en otra sesión. Recarga antes de guardarlo.","STALE_REVISION");
+   const version=current.version+1;
+   try{await tx.query("INSERT INTO evaluation_profiles(id,owner_id,school_year,version,config) VALUES($1,$2,$3,$4,$5::jsonb)",[randomUUID(),ownerId,SCHOOL_YEAR,version,JSON.stringify(config)]);}
+   catch(error){if(error&&typeof error==="object"&&"code" in error&&(error as {code?:string}).code==="23505")throw new AppError(409,"El perfil de evaluación cambió en otra sesión. Recarga antes de guardarlo.","STALE_REVISION");throw error;}
+   await this.log(tx,ownerId,"evaluation-profile.saved",SCHOOL_YEAR,{version:current.version,config:current.config},{version,config});
+  });
+  return this.evaluationProfile(ownerId);
+ }
+
+ private async requireAllowedMethod(ownerId:string,method:"points"|"rubric",tx:DBAdapter=this.db){
+  const profile=await this.evaluationProfile(ownerId,tx);
+  if(!isMethodAllowed(profile.config,method))throw new AppError(400,method==="rubric"?"Tu perfil de evaluación no usa la calificación por competencias. Cámbialo en Plan de evaluación si la necesitas.":"Tu perfil de evaluación no usa los puntos directos. Cámbialo en Plan de evaluación si los necesitas.","METHOD_NOT_ALLOWED");
+ }
+
+ async requireQuickCapture(ownerId:string,kind:"matrix"|"categoryNotes"){
+  const profile=await this.evaluationProfile(ownerId);
+  if(!profile.config.quickCapture[kind])throw new AppError(400,kind==="matrix"?"Tu perfil de evaluación no usa la captura directa. Actívala en Plan de evaluación si la necesitas.":"Tu perfil de evaluación no usa la nota directa por categoría. Actívala en Plan de evaluación si la necesitas.","QUICK_CAPTURE_DISABLED");
  }
 
  async saveEvaluationCriterion(ownerId:string,input:unknown):Promise<EvaluationCriterion>{
@@ -764,6 +799,7 @@ export class RegistroService {
   const v = parse(activitySchema, input); requireDate(v.date); await this.ensureOwner(ownerId);
   const mode = v.scoringMode ?? "points", criteria = v.rubric ?? [];
   if (mode !== "rubric" && criteria.length) throw new AppError(400, "Una actividad de puntos directos no utiliza criterios de rúbrica.");
+  await this.requireAllowedMethod(ownerId, mode);
   const create = async (tx: DBAdapter) => {
    await this.requireCourse(ownerId, v.courseId, tx); const current = await this.currentPlan(ownerId, tx);
    const targetPeriod=v.period??current.period;const targetPlan=targetPeriod===current.period?current:await this.planForPeriod(ownerId,targetPeriod,tx);
@@ -805,6 +841,7 @@ export class RegistroService {
   const first = parse(activitySchema, { ...v.activity, courseId: v.courseIds[0] });
   const mode = first.scoringMode ?? "points", criteria = first.rubric ?? [];
   if (mode !== "rubric" && criteria.length) throw new AppError(400, "Una actividad de puntos directos no utiliza criterios de rúbrica.");
+  await this.requireAllowedMethod(ownerId, mode);
   const sharedId = randomUUID();
   const receipt = await this.operation(ownerId, first.requestId!, { operation: "activity.create.shared", courseIds: v.courseIds, activity: first }, async (tx, operationId) => {
    const current = await this.currentPlan(ownerId, tx);
@@ -844,6 +881,8 @@ export class RegistroService {
    const result=await tx.query(`SELECT ${activityFields} FROM activities WHERE owner_id=$1 AND id=$2 FOR UPDATE`,[ownerId,value.activityId]);
    if(!result.rows.length)throw new AppError(404,"La actividad no pertenece a este registro.","NOT_FOUND");
    const current=await this.activityWithCriteria(ownerId,result.rows[0],tx);if(current.revision!==value.revision)throw new AppError(409,"La actividad cambió desde que abriste esta configuración. Recarga y vuelve a revisarla.","STALE_REVISION");
+   // An activity keeps the method it already has; only a change of method must fit the profile.
+   if(value.scoringMode!==current.scoringMode)await this.requireAllowedMethod(ownerId,value.scoringMode,tx);
    const linkedRows=current.sharedId?(await tx.query("SELECT id FROM activities WHERE owner_id=$1 AND shared_id=$2 FOR UPDATE",[ownerId,current.sharedId])).rows:[{id:current.id}];
    const linkedIds=linkedRows.map(row=>str(row.id));
    const requestedIds=[...new Set(value.applyToActivityIds)];

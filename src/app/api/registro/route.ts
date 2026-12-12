@@ -82,14 +82,15 @@ export async function POST(req:NextRequest) {
       case 'criteria-import': data=await service.importEvaluationCriteria(owner,body.input);break;
       case 'archive-criterion': {const input=body.input as {id?:unknown}|null;data=await service.archiveEvaluationCriterion(owner,typeof input?.id==='string'?input.id:'');break;}
       case 'course': data=await service.createCourse(owner,body.input);break;
+      case 'evaluation-profile': data=await service.saveEvaluationProfile(owner,body.input);break;
       case 'teacher-timetable': data=await service.saveTeacherTimetable(owner,body.input);break;
       case 'course-sequence-plan': data=await service.saveCourseSequencePlan(owner,body.input);break;
       case 'archive-course-sequence-plan': await service.archiveCourseSequencePlan(owner,body.input);data={archived:true};break;
       case 'manage-roster': data=await service.manageRoster(owner,body.input);break;
       case 'period-sheet-plan': data=await service.savePeriodSheetPlan(owner,body.input);break;
-      case 'period-sheet-grades': data=await service.savePeriodSheetGrades(owner,body.input);break;
-      case 'quick-grade-create': data=await createQuickGradeBatch(await getDatabase(),owner,body.input);break;
-      case 'quick-grade-add-column': data=await addQuickGradeColumn(await getDatabase(),owner,body.input);break;
+      case 'period-sheet-grades': await service.requireQuickCapture(owner,'categoryNotes');data=await service.savePeriodSheetGrades(owner,body.input);break;
+      case 'quick-grade-create': await service.requireQuickCapture(owner,'matrix');data=await createQuickGradeBatch(await getDatabase(),owner,body.input);break;
+      case 'quick-grade-add-column': await service.requireQuickCapture(owner,'matrix');data=await addQuickGradeColumn(await getDatabase(),owner,body.input);break;
       case 'quick-grade-save': data=await saveQuickGradeScores(await getDatabase(),owner,body.input);break;
       case 'quick-grade-edit-column': data=await editQuickGradeColumn(await getDatabase(),owner,body.input);break;
       case 'quick-grade-assign': data=await resolveQuickGradeColumn(await getDatabase(),owner,body.input);break;

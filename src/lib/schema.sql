@@ -324,3 +324,15 @@ UPDATE activities a SET evaluation_configured=(
 ) WHERE a.evaluation_configured IS NULL;
 ALTER TABLE activities ALTER COLUMN evaluation_configured SET DEFAULT false;
 ALTER TABLE activities ALTER COLUMN evaluation_configured SET NOT NULL;
+
+-- Evaluation profile per teacher and school year. Each save is a new version;
+-- the highest version is the one in force.
+CREATE TABLE IF NOT EXISTS evaluation_profiles (
+ id uuid PRIMARY KEY,
+ owner_id text NOT NULL REFERENCES workspaces(owner_id),
+ school_year text NOT NULL,
+ version integer NOT NULL CHECK(version>0),
+ config jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(owner_id,school_year,version)
+);
