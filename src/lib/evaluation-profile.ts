@@ -125,5 +125,7 @@ export function describeEvaluationProfile(config: EvaluationProfileConfig): stri
     : config.quickCapture.matrix ? 'puedes usar la captura directa, sin nota directa por categoría'
       : config.quickCapture.categoryNotes ? 'puedes usar la nota directa por categoría, sin matriz de captura directa'
         : 'sin captura directa';
-  return `${methods}; ${quick}.`;
+  const grade = config.periodGrade === 'points_sum' ? 'la nota del período es la suma de puntos' : config.periodGrade === 'by_competency' ? 'la nota del período sale de tus competencias' : 'la nota del período sale de las categorías del plan';
+  const scale = config.scale.type === 'levels' ? `se expresa en niveles (aprueba desde ${config.scale.passingScore})` : `se expresa sobre 100 (aprueba desde ${config.scale.passingScore})`;
+  return `${methods}; ${quick}. ${grade[0]!.toUpperCase()}${grade.slice(1)} y ${scale}.`;
 }

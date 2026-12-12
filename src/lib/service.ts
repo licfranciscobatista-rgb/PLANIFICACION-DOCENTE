@@ -7,6 +7,8 @@ import classCalendar from "./data/class-schedule-2026-27.json";
 import { readPeriodSheet, periodSheetResult, studentPeriodSheet, savePeriodSheetPlan, savePeriodSheetGrades } from './period-sheet';
 import { readCoursePeriodParts } from './course-period-parts';
 import { isActivityEvaluationReady } from './evaluation-readiness';
+import { profileGrade } from './profile-grade';
+import type { EvaluationProfileConfig } from './evaluation-profile';
 import { SCHOOL_YEAR, defaultEvaluationProfile, evaluationProfileConfigSchema, isMethodAllowed, classifyPreset, type EvaluationProfile } from './evaluation-profile';
 
 type Row = Record<string, unknown>;
@@ -225,6 +227,7 @@ export class RegistroService {
  async saveEvaluationProfile(ownerId:string,input:unknown):Promise<EvaluationProfile>{
   const value=parse(evaluationProfileSaveSchema,input);await this.ensureOwner(ownerId);
   const config=classifyPreset(value.config);
+  if(config.scale.type==="letters_abc"||config.scale.type==="minerd_lpi")throw new AppError(400,"Las escalas A/B/C y L/P/I llegarán con los perfiles MINERD. Por ahora usa número sobre 100 o niveles.");
   await this.db.transaction(async tx=>{
    const current=await this.evaluationProfile(ownerId,tx);
    if(current.version!==value.version)throw new AppError(409,"El perfil de evaluación cambió en otra sesión. Recarga antes de guardarlo.","STALE_REVISION");
@@ -234,6 +237,25 @@ export class RegistroService {
    await this.log(tx,ownerId,"evaluation-profile.saved",SCHOOL_YEAR,{version:current.version,config:current.config},{version,config});
   });
   return this.evaluationProfile(ownerId);
+ }
+
+ /** Compares the current profile with a proposed one over the current period, without saving anything. */
+ async evaluationProfilePreview(ownerId:string,input:unknown){
+  const value=parse(z.object({config:evaluationProfileConfigSchema}),input);await this.ensureOwner(ownerId);
+  const proposed:EvaluationProfileConfig=classifyPreset(value.config);
+  const period=(await this.currentPlan(ownerId)).period;
+  const courses=(await this.db.query("SELECT id,code FROM courses WHERE owner_id=$1 ORDER BY code",[ownerId])).rows;
+  const changes:{course:string;student:string;before:string;after:string;difference:number|null}[]=[];let students=0;
+  for(const course of courses){
+   for(const person of (await this.roster(ownerId,str(course.id))).filter(item=>item.active)){
+    const report=await this.report(ownerId,str(course.id),person.id,period);students++;
+    const before=report.profileGrade!;const after=profileGrade(proposed,report);
+    if(before.score===after.score&&before.label===after.label)continue;
+    changes.push({course:str(course.code),student:person.name,before:before.score===null?"Pendiente":before.label,after:after.score===null?"Pendiente":after.label,difference:before.score===null||after.score===null?null:round(after.score-before.score)});
+   }
+  }
+  changes.sort((a,b)=>Math.abs(b.difference??0)-Math.abs(a.difference??0));
+  return {period,students,changed:changes.length,largest:changes.slice(0,8)};
  }
 
  private async requireAllowedMethod(ownerId:string,method:"points"|"rubric",tx:DBAdapter=this.db){
@@ -1186,7 +1208,7 @@ export class RegistroService {
     const rawPossible=round(counted.reduce((sum,score)=>sum+score.possible,0));
     const observations=[...report.grades.filter(item=>item.comment.trim()).map(item=>`${item.title}: ${item.comment.trim()}`),...report.timeline.filter(item=>item.comment.trim()).map(item=>`${item.date} · Registro diario: ${item.comment.trim()}`)];
     const parts=await readCoursePeriodParts(this.db,ownerId,course.id,p.period,student.id);
-    rows.push({course,student,categories:report.categories,scores:finalScores,...(parts?{parts}:{}),rawTotal,rawPossible,bonusPoints:parts?0:report.bonusPoints,bonusPossible:parts?0:report.bonusPossible,weightedTotal:parts?round(parts.reduce((sum,part)=>sum+(part.points??0),0)):report.total??report.provisionalTotal,finalized:parts?parts.every(part=>part.points!==null):report.total!==null,observations:parts?[...observations,'El total oficial de este curso se toma de cuatro partes de 25; las categorías se conservan como respaldo.']:observations});
+    rows.push({course,student,categories:report.categories,scores:finalScores,...(report.profileGrade?{profileGrade:report.profileGrade}:{}),...(parts?{parts}:{}),rawTotal,rawPossible,bonusPoints:parts?0:report.bonusPoints,bonusPossible:parts?0:report.bonusPossible,weightedTotal:parts?round(parts.reduce((sum,part)=>sum+(part.points??0),0)):report.total??report.provisionalTotal,finalized:parts?parts.every(part=>part.points!==null):report.total!==null,observations:parts?[...observations,'El total oficial de este curso se toma de cuatro partes de 25; las categorías se conservan como respaldo.']:observations});
    }
   }
   return {period:p.period,availablePeriods,categories:p.categories.map(({key,label,group,weight,expectedRaw})=>({key,label,group,weight,expectedRaw})),groups,rows,...(directPlan.enabled?{directPlan}:{}),note:directPlan.enabled?"El cuadro directo y las actividades alimentan la misma matriz. Una categoría con columnas directas no vuelve a sumar sus actividades; las demás categorías siguen su cálculo habitual. Los puntos extra se agregan aparte.":"El libro conserva cada actividad y cada criterio bajo su competencia. El resumen convierte cada categoría a su peso asignado; las categorías con el mismo grupo se muestran en una columna y conservan su desglose. Las valoraciones diarias usan solo sesiones impartidas. Los pendientes no son cero y las clases no impartidas no entran en esos promedios."};
@@ -1523,7 +1545,8 @@ export class RegistroService {
    : directEvaluationMode==="combined"
    ? ["Las columnas asignadas a una categoría entran directamente en esa parte de la matriz. Las actividades de esa misma categoría se conservan como evidencia, pero no se vuelven a sumar.", "Participación y Disciplina directas sustituyen solo su dimensión; Comportamiento diario conserva su cálculo dentro de los 15 puntos.", "Las columnas de cada categoría no pueden superar sus puntos disponibles; la distribución debe completar el máximo antes de cerrar la nota.", "Los puntos extra se suman aparte. Los campos vacíos siguen pendientes y un cero registrado sí cuenta como cero."]
    : ["Solo las sesiones del horario con marcas de asistencia cuentan como impartidas. Una fecha fuera del calendario no se convierte en ausencia ni en clase no impartida.", "El porcentaje usa las sesiones trabajadas; las excusas quedan registradas por separado, tres tardanzas equivalen a una ausencia y R se aplica desde la fecha de retiro.", "Participación obtiene cero cuando hay ausencia o excusa; comportamiento y disciplina no se valoran si el estudiante no asistió.", "El resumen por competencia suma puntos asignados a criterios; el cálculo de nota final por categoría sigue separado.", "Los puntos extra se suman aparte de las cinco categorías y no cambian sus máximos.", "La nota final permanece pendiente mientras falten actividades, calificaciones o sesiones previstas.", ...(grades.some(g => !g.included && g.score !== null) ? ["Hay notas de libreta conservadas en fechas sin clase impartida; no se incluyen en el cálculo diario."] : [])];
-  const parts=await readCoursePeriodParts(this.db,ownerId,courseId,p.period,studentId); return { ...(parts?{parts}:{}), student: person, course: { id: str(c.id), code: str(c.code), name: str(c.name) }, plan: p, attendance: stats, categories, competencies, ...(directEvaluation ? { directEvaluation,directEvaluationMode } : {}), bonusPoints: parts||directEvaluationMode==="exclusive" ? 0 : bonusPoints, bonusPossible: parts||directEvaluationMode==="exclusive" ? 0 : bonusPossible, total: parts?parts.every(part=>part.points!==null)?round(parts.reduce((sum,part)=>sum+(part.points??0),0)):null:directEvaluationMode==="exclusive" ? directEvaluation?.total??null : complete ? round(categories.reduce((sum, c) => sum + (c.points ?? 0), 0) + bonusPoints) : null, provisionalTotal: parts?round(parts.reduce((sum,part)=>sum+(part.points??0),0)):directEvaluationMode==="exclusive" ? directEvaluation?.accumulated??null : known.length ? round(known.reduce((sum, c) => sum + (c.points ?? 0), 0) + bonusPoints) : bonusPoints ? bonusPoints : null, grades, timeline: effectiveSessions.map(s => ({ date: str(s.date), block: Number(s.block), status: s.status as AttendanceRow["status"] ?? null, behavior: s.status === "A" || s.status === "E" || s.status === "R" ? null : num(s.behavior), discipline: s.status === "A" || s.status === "E" || s.status === "R" ? null : num(s.discipline), participation: s.status === "A" || s.status === "E" ? 0 : s.status === "R" ? null : num(s.participation), dailyAssessmentRequired: Boolean(s.daily_assessment_required), comment: str(s.comment), sessionStatus: sessionStatus(str(s.date), Number(s.mark_count) ? ["P"] : [], this.today(), Boolean(s.scheduled)) })), notices:parts?[...notices,"La nota oficial de este curso se obtiene de cuatro partes de 25 puntos; las categorías anteriores quedan como respaldo."]:notices }; }
+  const parts=await readCoursePeriodParts(this.db,ownerId,courseId,p.period,studentId); const result: StudentReport = { ...(parts?{parts}:{}), student: person, course: { id: str(c.id), code: str(c.code), name: str(c.name) }, plan: p, attendance: stats, categories, competencies, ...(directEvaluation ? { directEvaluation,directEvaluationMode } : {}), bonusPoints: parts||directEvaluationMode==="exclusive" ? 0 : bonusPoints, bonusPossible: parts||directEvaluationMode==="exclusive" ? 0 : bonusPossible, total: parts?parts.every(part=>part.points!==null)?round(parts.reduce((sum,part)=>sum+(part.points??0),0)):null:directEvaluationMode==="exclusive" ? directEvaluation?.total??null : complete ? round(categories.reduce((sum, c) => sum + (c.points ?? 0), 0) + bonusPoints) : null, provisionalTotal: parts?round(parts.reduce((sum,part)=>sum+(part.points??0),0)):directEvaluationMode==="exclusive" ? directEvaluation?.accumulated??null : known.length ? round(known.reduce((sum, c) => sum + (c.points ?? 0), 0) + bonusPoints) : bonusPoints ? bonusPoints : null, grades, timeline: effectiveSessions.map(s => ({ date: str(s.date), block: Number(s.block), status: s.status as AttendanceRow["status"] ?? null, behavior: s.status === "A" || s.status === "E" || s.status === "R" ? null : num(s.behavior), discipline: s.status === "A" || s.status === "E" || s.status === "R" ? null : num(s.discipline), participation: s.status === "A" || s.status === "E" ? 0 : s.status === "R" ? null : num(s.participation), dailyAssessmentRequired: Boolean(s.daily_assessment_required), comment: str(s.comment), sessionStatus: sessionStatus(str(s.date), Number(s.mark_count) ? ["P"] : [], this.today(), Boolean(s.scheduled)) })), notices:parts?[...notices,"La nota oficial de este curso se obtiene de cuatro partes de 25 puntos; las categorías anteriores quedan como respaldo."]:notices };
+  return { ...result, profileGrade: profileGrade((await this.evaluationProfile(ownerId)).config, result) }; }
 
  async competencySummary(ownerId: string, courseId: string) {
   await this.ensureOwner(ownerId);

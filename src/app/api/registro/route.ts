@@ -83,6 +83,7 @@ export async function POST(req:NextRequest) {
       case 'archive-criterion': {const input=body.input as {id?:unknown}|null;data=await service.archiveEvaluationCriterion(owner,typeof input?.id==='string'?input.id:'');break;}
       case 'course': data=await service.createCourse(owner,body.input);break;
       case 'evaluation-profile': data=await service.saveEvaluationProfile(owner,body.input);break;
+      case 'evaluation-profile-preview': data=await service.evaluationProfilePreview(owner,body.input);break;
       case 'teacher-timetable': data=await service.saveTeacherTimetable(owner,body.input);break;
       case 'course-sequence-plan': data=await service.saveCourseSequencePlan(owner,body.input);break;
       case 'archive-course-sequence-plan': await service.archiveCourseSequencePlan(owner,body.input);data={archived:true};break;

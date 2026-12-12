@@ -2,14 +2,18 @@
 import { useState } from 'react';
 import { Check, LoaderCircle, Save } from 'lucide-react';
 import { apiPost, errorText } from '@/lib/client';
+import { EVIDENCE_LABELS, LEVEL_BANDS, PERIOD_GRADE_LABELS } from '@/lib/profile-grade';
 import {
   EVALUATION_PROFILE_PRESETS, METHOD_LABELS, PRESET_LABELS, classifyPreset, describeEvaluationProfile,
   type EvaluationProfile, type EvaluationProfileConfig, type ScoringMethod,
 } from '@/lib/evaluation-profile';
 
+type Preview = { period: string; students: number; changed: number; largest: { course: string; student: string; before: string; after: string; difference: number | null }[] };
+const SCALE_LABELS = { number_100: 'Número sobre 100', levels: `Niveles: Superior (${LEVEL_BANDS[0].min}+), Alto (${LEVEL_BANDS[1].min}+), Básico y Bajo` } as const;
+
 const PRESET_HINTS = {
-  simple: 'Solo puntos directos. Para quien empieza o no usa competencias.',
-  mixed: 'Puntos directos y competencias, cada actividad con el suyo. Así funcionaba el registro hasta ahora.',
+  simple: 'Solo puntos directos y la nota es la suma de los puntos. Para quien empieza o no usa competencias.',
+  mixed: 'Puntos directos y competencias, cada actividad con el suyo; la nota sale de las categorías del plan. Así funcionaba el registro hasta ahora.',
 } as const;
 
 export function EvaluationProfilePanel({ profile, onSaved }: { profile: EvaluationProfile; onSaved: () => void }) {
@@ -17,10 +21,18 @@ export function EvaluationProfilePanel({ profile, onSaved }: { profile: Evaluati
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const config = classifyPreset(draft);
   const dirty = JSON.stringify(config) !== JSON.stringify(classifyPreset(profile.config));
 
-  function update(next: EvaluationProfileConfig) { setDraft(classifyPreset(next)); setSaved(false); setError(''); }
+  function update(next: EvaluationProfileConfig) { setDraft(classifyPreset(next)); setSaved(false); setError(''); setPreview(null); }
+  async function loadPreview() {
+    setPreviewBusy(true); setError('');
+    try { setPreview(await apiPost<Preview>('evaluation-profile-preview', { config })); }
+    catch (e) { setError(errorText(e)); }
+    finally { setPreviewBusy(false); }
+  }
   function choosePreset(key: 'simple' | 'mixed') { update(structuredClone(EVALUATION_PROFILE_PRESETS[key])); }
   function toggleMethod(method: ScoringMethod) {
     const has = draft.grading.methods.includes(method);
@@ -53,8 +65,24 @@ export function EvaluationProfilePanel({ profile, onSaved }: { profile: Evaluati
         <label className="check-label"><input type="checkbox" checked={draft.quickCapture.matrix} onChange={event => update({ ...draft, preset: 'custom', quickCapture: { ...draft.quickCapture, matrix: event.target.checked } })} />Captura directa: matriz de notas sin preparar la actividad</label>
         <label className="check-label"><input type="checkbox" checked={draft.quickCapture.categoryNotes} onChange={event => update({ ...draft, preset: 'custom', quickCapture: { ...draft.quickCapture, categoryNotes: event.target.checked } })} />Nota directa por categoría: participación, disciplina, examen o libreta</label>
       </fieldset>
-      <p className="muted">La nota del período se sigue calculando con las categorías y pesos del plan de evaluación. Las actividades ya creadas conservan su método aunque cambies el perfil.</p>
+      <fieldset className="bare-fieldset">
+        <legend><strong>3. ¿Cómo se forma la nota del período?</strong></legend>
+        <label>Cálculo<select value={draft.periodGrade} onChange={event => update({ ...draft, preset: 'custom', periodGrade: event.target.value as EvaluationProfileConfig['periodGrade'] })}>{(Object.keys(PERIOD_GRADE_LABELS) as EvaluationProfileConfig['periodGrade'][]).map(key => <option key={key} value={key}>{PERIOD_GRADE_LABELS[key]}</option>)}</select></label>
+        <p className="muted">{draft.periodGrade === 'points_sum' ? 'Suma los puntos obtenidos en las actividades calificadas y los lleva a 100.' : draft.periodGrade === 'by_competency' ? 'Calcula una nota por competencia con las actividades vinculadas y promedia las competencias.' : 'Usa las categorías y pesos del plan de evaluación.'}</p>
+      </fieldset>
+      {draft.periodGrade === 'by_competency' && <fieldset className="bare-fieldset">
+        <legend><strong>4. ¿Cómo se combinan las evidencias de una competencia?</strong></legend>
+        <label>Combinación<select value={draft.competencyEvidence} onChange={event => update({ ...draft, preset: 'custom', competencyEvidence: event.target.value as EvaluationProfileConfig['competencyEvidence'] })}>{(Object.keys(EVIDENCE_LABELS) as EvaluationProfileConfig['competencyEvidence'][]).map(key => <option key={key} value={key}>{EVIDENCE_LABELS[key]}</option>)}</select></label>
+      </fieldset>}
+      <fieldset className="bare-fieldset">
+        <legend><strong>{draft.periodGrade === 'by_competency' ? '5' : '4'}. ¿Cómo se expresa la nota?</strong></legend>
+        <label>Escala<select value={draft.scale.type} onChange={event => update({ ...draft, preset: 'custom', scale: { ...draft.scale, type: event.target.value as EvaluationProfileConfig['scale']['type'] } })}>{(Object.keys(SCALE_LABELS) as (keyof typeof SCALE_LABELS)[]).map(key => <option key={key} value={key}>{SCALE_LABELS[key]}</option>)}</select></label>
+        <label>Mínimo para aprobar<input type="number" min={0} max={100} step={1} value={draft.scale.passingScore} onChange={event => update({ ...draft, preset: 'custom', scale: { ...draft.scale, passingScore: Math.min(100, Math.max(0, Number(event.target.value) || 0)) } })} /></label>
+      </fieldset>
+      <p className="muted">El cálculo por categorías del plan sigue visible como respaldo en el informe y el libro. Las actividades ya creadas conservan su método aunque cambies el perfil.</p>
     </details>
+    {dirty && <div className="toolbar"><button type="button" className="button secondary" disabled={previewBusy} onClick={() => void loadPreview()}>{previewBusy ? <LoaderCircle className="spin" size={17} /> : null} {previewBusy ? 'Calculando…' : 'Ver cómo cambian las notas'}</button></div>}
+    {preview && <div className="notice" role="status"><div><strong>{preview.changed === 0 ? `Ninguna nota de ${preview.period} cambia con este perfil.` : `Cambian ${preview.changed} de ${preview.students} notas de ${preview.period}.`}</strong>{preview.largest.length > 0 && <ul>{preview.largest.map(item => <li key={item.course + item.student}>{item.course} · {item.student}: {item.before} → {item.after}{item.difference !== null ? ` (${item.difference > 0 ? '+' : ''}${item.difference})` : ''}</li>)}</ul>}<span>Nada se guarda hasta que pulses «Guardar perfil».</span></div></div>}
     {error && <div className="notice warning" role="alert">{error}</div>}
     {saved && !dirty && <div className="notice success" role="status"><Check size={17} />Perfil guardado.</div>}
     <div className="toolbar"><button type="button" className="button primary" disabled={busy || !dirty} onClick={() => void save()}>{busy ? <LoaderCircle className="spin" size={17} /> : <Save size={17} />} {busy ? 'Guardando…' : 'Guardar perfil'}</button></div>
