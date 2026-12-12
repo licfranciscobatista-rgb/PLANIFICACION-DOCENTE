@@ -10,7 +10,6 @@ import type {
   Course,
   CourseRegisterSummary,
   GradesView,
-  LessonType,
   PeriodSheetCaptureKey,
   SaveReceipt,
   TeacherProfile,
@@ -508,7 +507,12 @@ export function AttendanceSummaryPanel({
               </div>
             </div>
             {weeks.length ? (
-              <div className="table-wrap weekly-register-table-wrap">
+              <div
+                className="table-wrap weekly-register-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Asistencia por semana"
+              >
                 <table
                   className="data-table weekly-register-table weekly-matrix-table"
                   style={{ minWidth: `${Math.max(1100, 270 + weeks.length * 112)}px` }}
@@ -609,7 +613,12 @@ export function AttendanceSummaryPanel({
               </div>
             </div>
             {selectedWeek && selectedWeek.taught > 0 ? (
-              <div className="table-wrap weekly-register-table-wrap">
+              <div
+                className="table-wrap weekly-register-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Detalle de la semana"
+              >
                 <table className="data-table weekly-register-table">
                   <thead>
                     <tr>
@@ -991,7 +1000,6 @@ function AttendanceCapture({
           type="button"
           role="tab"
           aria-selected={captureMode === 'attendance'}
-          aria-label="Paso 1: asistencia"
           className={'button ' + (captureMode === 'attendance' ? 'primary' : 'secondary')}
           onClick={() => changeCaptureMode('attendance')}
         >
@@ -1001,7 +1009,6 @@ function AttendanceCapture({
           type="button"
           role="tab"
           aria-selected={captureMode === 'behavior'}
-          aria-label="Paso 2: participación, comportamiento y disciplina"
           className={'button ' + (captureMode === 'behavior' ? 'primary' : 'secondary')}
           onClick={() => changeCaptureMode('behavior')}
         >
@@ -1709,7 +1716,6 @@ export function GradesPanel({
 function GradeCapture({
   initial,
   course,
-  onOpenActivities,
   onConfigureActivity,
 }: {
   initial: GradesView;

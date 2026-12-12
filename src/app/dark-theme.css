@@ -45,7 +45,7 @@
 }
 .course-overview-identity p {
   margin: 3px 0 0;
-  color: #687d81;
+  color: var(--muted);
   font-size: 10px;
   overflow-wrap: anywhere;
 }
@@ -63,12 +63,12 @@
 }
 .course-overview-stats span {
   font-size: 10px;
-  color: #71818b;
+  color: var(--muted);
 }
 .course-overview-stats small {
   grid-column: 1/-1;
   margin-top: 4px;
-  color: #839399;
+  color: var(--muted);
   font-size: 9px;
 }
 .course-list-status {
@@ -80,7 +80,7 @@
 }
 .course-list-status.ready {
   background: #e7f4ed;
-  color: #387b5a;
+  color: #367757;
 }
 .course-list-status.pending {
   background: #fff3df;
@@ -839,4 +839,26 @@ html[data-theme='dark'] .workflow-fullscreen .rubric-conversion-notice {
   background: #1d3532;
   border-color: #31544e;
   color: #c1ddd5;
+}
+
+/* Contraste mínimo (WCAG AA) en el tema oscuro para textos con color propio. */
+html[data-theme='dark'] .plan-legend strong {
+  color: #7fb3a3;
+}
+html[data-theme='dark'] .balanced {
+  color: #5fbf94;
+}
+html[data-theme='dark'] .plan-actions .muted {
+  color: #4d6168;
+}
+html[data-theme='dark'] .criteria-import-header h3,
+html[data-theme='dark'] .empty-state h2 {
+  color: var(--ink);
+}
+html[data-theme='dark'] .ledger-table thead tr:nth-child(2) th,
+html[data-theme='dark'] .ledger-table .ledger-column-title {
+  color: var(--ink);
+}
+html[data-theme='dark'] .ledger-table thead tr:nth-child(2) th {
+  background: #1f2a2e;
 }

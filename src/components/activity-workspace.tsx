@@ -37,7 +37,7 @@ import {
 } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { proposeActivities, proposeSequenceFromPdfPages } from '@/lib/sequence-import';
-import { parseRubricWorkbook, type ImportedRubricCriterion } from '@/lib/rubric-import';
+import type { ImportedRubricCriterion } from '@/lib/rubric-import';
 import { allocateRubricPoints } from '@/lib/rubric-allocation';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { allowedMethod, isMethodAllowed } from '@/lib/evaluation-profile';
@@ -1552,13 +1552,18 @@ function SequenceAssignmentPicker({
     if (await onSave()) onClose();
   }
   return (
-    <div className="modal-backdrop" onClick={() => !busy && onClose()}>
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
       <section
         className="drawer sequence-assignment-picker"
         role="dialog"
         aria-modal="true"
         aria-labelledby="sequence-assignment-title"
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="drawer-heading">
           <div>
@@ -2427,6 +2432,7 @@ function CriteriaSection({
     setFilePreview(null);
     if (!file) return;
     try {
+      const { parseRubricWorkbook } = await import('@/lib/rubric-import');
       const parsed = await parseRubricWorkbook(await file.arrayBuffer());
       setFilePreview({
         name: file.name,
@@ -3076,6 +3082,7 @@ function ActivityDrawer({
   return (
     <div
       className="modal-backdrop workflow-fullscreen-backdrop"
+      role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget && !busy) close();
       }}
@@ -3085,7 +3092,6 @@ function ActivityDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-activity-title"
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="drawer-heading">
           <div>
@@ -3614,7 +3620,6 @@ function ActivityList({
   sequence,
   courses,
   plan,
-  criteria,
   sequenceReviewed,
   onReviewSequence,
   onConfigure,
@@ -4106,17 +4111,6 @@ function EvaluationDrawer({
       ? allocateRubricPoints(activeCriteria, selectedIndicators, activity.maxPoints)
       : [];
   const total = allocations.reduce((sum, item) => sum + (Number(item.points) || 0), 0);
-  const rubricScales = new Set(
-    activeCriteria.map((item) =>
-      JSON.stringify(item.levels.map((level) => [level.label, level.points])),
-    ),
-  );
-  const rubricScaleLabel =
-    activeCriteria.length === 0
-      ? 'Agrega criterios'
-      : rubricScales.size === 1
-        ? activeCriteria[0]!.levels.map((level) => `${level.label} ${level.points}`).join(' · ')
-        : 'Escala por criterio';
   function addManualIndicator() {
     const indicator: SequenceIndicator = {
       id: `manual:${newId()}`,
@@ -4304,13 +4298,18 @@ function EvaluationDrawer({
                           ? 'Revisa los valores de los criterios para completar la distribución de la actividad.'
                           : null;
   return (
-    <div className="modal-backdrop workflow-fullscreen-backdrop" onClick={() => !busy && onClose()}>
+    <div
+      className="modal-backdrop workflow-fullscreen-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
       <section
         className="drawer evaluation-drawer workflow-fullscreen"
         role="dialog"
         aria-modal="true"
         aria-labelledby="evaluation-title"
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="drawer-heading">
           <div>

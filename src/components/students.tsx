@@ -2,14 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import {
-  Activity,
-  CalendarCheck2,
-  Check,
-  FileSpreadsheet,
-  LoaderCircle,
-  Upload,
-} from 'lucide-react';
+import { CalendarCheck2, Check, FileSpreadsheet, LoaderCircle } from 'lucide-react';
 import { apiPost, downloadJson } from '@/lib/client';
 import type { Course, RosterRow } from '@/lib/model';
 

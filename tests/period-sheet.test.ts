@@ -345,7 +345,7 @@ test('Participación, Disciplina, Examen y Libreta llegan a la matriz sin duplic
 });
 
 test('rechaza capturas de Participación/Disciplina sin reparto configurado y no mezcla modalidad diaria con directa', async () => {
-  const { owner, course } = await fixture();
+  const { owner } = await fixture();
   const participation = column('Participación', 10);
   await assert.rejects(
     service.savePeriodSheetPlan(owner, {

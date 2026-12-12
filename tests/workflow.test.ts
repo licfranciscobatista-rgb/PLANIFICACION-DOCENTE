@@ -1233,8 +1233,8 @@ test('ausencias y excusas no producen nota de conducta ni aumentan su máximo po
   assert.equal(register.rows.find((row) => row.student.id === first.id)?.behaviorAverage, 6);
   const ledger = await service.teacherLedger(actor);
   const behavior = ledger.rows
-    .find((row) => row.student.id === first.id)
-    ?.scores.find((score) => score.key === 'behavior:period')!;
+    .find((row) => row.student.id === first.id)!
+    .scores.find((score) => score.key === 'behavior:period')!;
   assert.equal(behavior.points, 6);
   assert.equal(behavior.possible, 10);
   assert.equal(behavior.state, 'graded');
@@ -2003,13 +2003,11 @@ test('corregir nombres y reordenar la lista conserva matrículas, notas e histor
   await service.saveAttendance(actor, original);
   const student = course.students[0];
   const oldAttendance = await service.attendance(actor, course.id, original.date, 1);
-  const rows = [...course.students]
-    .reverse()
-    .map((s, index) => ({
-      externalId: s.externalId,
-      number: index + 1,
-      name: s.id === student.id ? 'Nombre QA corregido' : s.name,
-    }));
+  const rows = [...course.students].reverse().map((s, index) => ({
+    externalId: s.externalId,
+    number: index + 1,
+    name: s.id === student.id ? 'Nombre QA corregido' : s.name,
+  }));
   await service.importRoster(actor, course.id, rows);
   const updated = (await service.bootstrap(actor)).courses.find((c) => c.id === course.id)!;
   assert.equal(updated.students.length, course.students.length);

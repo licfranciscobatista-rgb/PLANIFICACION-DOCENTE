@@ -320,7 +320,12 @@ export default function TeacherLedgerPanel({
                       </p>
                     </div>
                   </div>
-                  <div className="table-wrap ledger-category-wrap">
+                  <div
+                    className="table-wrap ledger-category-wrap"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Resumen por categoría"
+                  >
                     <table className="data-table ledger-category-table">
                       <thead>
                         <tr>
@@ -502,7 +507,12 @@ export default function TeacherLedgerPanel({
                     </p>
                   </div>
                 </div>
-                <div className="table-wrap ledger-wrap">
+                <div
+                  className="table-wrap ledger-wrap"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Libro de calificaciones"
+                >
                   <table
                     className={`data-table ledger-table ${showCourse ? 'ledger-all' : 'ledger-one'}`}
                     style={{ minWidth: `${Math.max(900, 540 + columns.length * 138)}px` }}

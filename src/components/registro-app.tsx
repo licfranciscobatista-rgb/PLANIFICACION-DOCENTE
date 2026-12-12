@@ -1,12 +1,12 @@
 'use client';
 import { Fragment, useEffect, useState, type CSSProperties } from 'react';
+import dynamic from 'next/dynamic';
 import { createAuthClient } from '@neon/auth/next';
 import {
   Activity as ActivityIcon,
   ArrowRight,
   BookOpenCheck,
   CalendarCheck2,
-  CalendarClock,
   ChartNoAxesCombined,
   Check,
   ChevronDown,
@@ -18,7 +18,6 @@ import {
   House,
   LoaderCircle,
   LogOut,
-  Plus,
   Settings2,
   ShieldCheck,
   Table2,
@@ -39,7 +38,6 @@ import type {
 } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
-import ReportPanel from './reports';
 import TeacherLedgerPanel from './ledger';
 import StudentPanel, { RosterWorkbookImportPanel } from './students';
 import { ActivityWorkspace } from './activity-workspace';
@@ -53,6 +51,15 @@ import CourseConfigurationPanel from './course-configuration';
 import TeacherTimetablePanel from './teacher-timetable';
 import TeacherProfilePanel from './teacher-profile';
 import AccountSettings from './account-settings';
+
+// El informe trae la librería de gráficos: se descarga solo al abrir la sección.
+const ReportPanel = dynamic(() => import('./reports'), {
+  loading: () => (
+    <div className="loading-state">
+      <LoaderCircle className="spin" /> Cargando informe…
+    </div>
+  ),
+});
 
 type View =
   | 'home'
@@ -321,15 +328,16 @@ export default function RegistroApp({
           <button
             type="button"
             className="brand brand-button"
-            aria-label="Ir a Inicio"
+            title="Ir a Inicio"
             onClick={() => go('home')}
           >
-            <span className="brand-icon">
+            <span className="brand-icon" aria-hidden="true">
               <GraduationCap size={25} />
             </span>
             <span>
-              Registro<span className="brand-light">docente</span>
+              Registro <span className="brand-light">docente</span>
             </span>
+            <span className="sr-only"> · Ir a Inicio</span>
           </button>
           <div className="sidebar-section-label">MENÚ PRINCIPAL</div>
           <nav aria-label="Secciones del registro">
@@ -360,7 +368,7 @@ export default function RegistroApp({
               >
                 <UsersRound size={19} />
                 <span>Cursos</span>
-                <small className="nav-phase">01</small>
+                <small className="nav-phase" aria-hidden="true" data-phase="01"></small>
                 <ChevronDown
                   size={15}
                   className={coursesOpen ? 'nav-chevron open' : 'nav-chevron'}
@@ -460,7 +468,7 @@ export default function RegistroApp({
                     className={'nav-subitem' + (view === 'teacher-profile' ? ' active' : '')}
                     onClick={() => go('teacher-profile')}
                   >
-                    <span>Perfil docente</span>
+                    Perfil docente
                   </button>
                   <button
                     type="button"
@@ -468,7 +476,7 @@ export default function RegistroApp({
                     className={'nav-subitem' + (view === 'timetable' ? ' active' : '')}
                     onClick={() => go('timetable')}
                   >
-                    <span>Mi jornada</span>
+                    Mi jornada
                   </button>
                 </div>
               )}
@@ -486,7 +494,7 @@ export default function RegistroApp({
               >
                 <BookOpenCheck size={19} />
                 <span>Actividades</span>
-                <small className="nav-phase">02</small>
+                <small className="nav-phase" aria-hidden="true" data-phase="02"></small>
                 <ChevronDown
                   size={15}
                   className={activitiesOpen ? 'nav-chevron open' : 'nav-chevron'}
@@ -694,13 +702,12 @@ export default function RegistroApp({
               className={'teacher-account' + (view === 'account' ? ' active' : '')}
               onClick={() => !demo && go('account')}
               disabled={demo}
-              aria-label="Abrir cuenta del docente"
               aria-current={view === 'account' ? 'page' : undefined}
               title={
                 demo ? 'La cuenta no está disponible en la vista de prueba' : 'Cuenta y contraseña'
               }
             >
-              <span className="avatar">
+              <span className="avatar" aria-hidden="true">
                 {effectiveTeacherName
                   .split(/\s+/)
                   .filter(Boolean)
@@ -1219,7 +1226,7 @@ function StudentDirectory({
   const [courseFilter, setCourseFilter] = useState('all');
   const rows = courses
     .flatMap((course) => course.students.map((student) => ({ course, student })))
-    .filter(({ course, student }) => courseFilter === 'all' || course.id === courseFilter)
+    .filter(({ course }) => courseFilter === 'all' || course.id === courseFilter)
     .filter(({ course, student }) =>
       `${student.name} ${student.number} ${student.externalId} ${course.code}`
         .toLocaleLowerCase()

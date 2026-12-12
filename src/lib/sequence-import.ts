@@ -166,16 +166,6 @@ function cellLinesInReadingOrder(
     .filter(Boolean);
 }
 
-function joinColumn(
-  items: PdfSequenceTextItem[],
-  left: number,
-  right: number,
-  top: number,
-  bottom: number,
-): string {
-  return normalizeText(lineTexts(items, left, right, top, bottom).join(' '));
-}
-
 function criteriaFromLines(lines: string[]): string[] {
   const criteria: string[] = [];
   for (const line of lines) {

@@ -179,7 +179,9 @@ function CompetencyEditor({
               <tr>
                 <th>Código</th>
                 <th>Competencia específica</th>
-                <th></th>
+                <th>
+                  <span className="sr-only">Acciones</span>
+                </th>
               </tr>
             </thead>
             <tbody>

@@ -199,7 +199,7 @@ function SheetEditor({
   const [plan, setPlan] = useState(data.plan),
     [draft, setDraft] = useState(data.plan),
     [configuring, setConfiguring] = useState(false),
-    [confirmedRevision, setConfirmedRevision] = useState(data.plan.revision);
+    [, setConfirmedRevision] = useState(data.plan.revision);
   const initial = Object.fromEntries(data.rows.map((row) => [row.student.id, row.result.scores]));
   const [scores, setScores] = useState<Record<string, Record<string, number | null>>>(() =>
     Object.fromEntries(
@@ -403,27 +403,6 @@ function SheetEditor({
     sortBy === 'date'
       ? [...visible].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'))
       : visible;
-  function pasteScores(row: number, column: number, text: string) {
-    const result = parsePeriodScorePaste(
-      text,
-      row,
-      column,
-      data.rows.map((item) => ({ id: item.student.id })),
-      columns,
-    );
-    if (result.error) {
-      setError(result.error);
-      return;
-    }
-    setError('');
-    setMessage(`Se pegaron ${result.updates.length} celdas. Pulsa Guardar ${labels[captureType]}.`);
-    setScores((current) => {
-      const next = { ...current };
-      for (const item of result.updates)
-        next[item.studentId] = { ...next[item.studentId], [item.columnId]: item.score };
-      return next;
-    });
-  }
   const legacyDisciplineBlocked =
     captureType === 'discipline' && legacyParticipation && !visible.length;
   const cannotMix = hasLegacyMode && plan.columns.length > 0;
@@ -656,7 +635,9 @@ function SheetEditor({
                     <th>Máximo</th>
                     <th>Fecha opcional</th>
                     <th>Orden</th>
-                    <th></th>
+                    <th>
+                      <span className="sr-only">Acciones</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

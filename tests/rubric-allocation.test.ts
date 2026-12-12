@@ -36,7 +36,7 @@ test('reparte el máximo proporcionalmente a criterios y conserva el cálculo ti
   const selectedLevels = { draw: 3, solve: 2, explain: 0 };
   const total = allocations.reduce((sum, allocation) => {
     const group = rubric.filter((item) => item.indicatorId === allocation.indicatorId);
-    const possible = group.reduce((n, item) => n + 4, 0);
+    const possible = group.reduce((n) => n + 4, 0);
     const earned = group.reduce(
       (n, item) => n + levels[selectedLevels[item.id as keyof typeof selectedLevels]]!.points,
       0,

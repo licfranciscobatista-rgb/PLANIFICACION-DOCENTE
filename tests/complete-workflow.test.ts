@@ -8,7 +8,6 @@ import { RegistroService } from '../src/lib/service';
 import { DEFAULT_BLOCK_TIMES } from '../src/lib/teacher-config';
 import type {
   Activity,
-  Course,
   EvaluationCriterion,
   EvaluationPlan,
   RubricLevel,

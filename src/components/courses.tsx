@@ -50,7 +50,7 @@ export default function CoursesPanel({
   const [registerDate, setRegisterDate] = useState(today);
   const [registerBlock, setRegisterBlock] = useState(1);
   const [gradeMode, setGradeMode] = useState<'activities' | 'quick'>('activities');
-  const [gradeActivityId, setGradeActivityId] = useState('');
+  const [gradeActivityId] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState(startDefault);

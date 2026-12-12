@@ -386,7 +386,7 @@ function parseDate(value: string, date1904: boolean): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return validDate(trimmed) ? trimmed : null;
   const isoDateTime = trimmed.match(/^(\d{4}-\d{2}-\d{2})T/);
   if (isoDateTime) return validDate(isoDateTime[1]!) ? isoDateTime[1]! : null;
-  const slash = trimmed.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/);
+  const slash = trimmed.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
   if (slash) {
     const first = Number(slash[1]),
       second = Number(slash[2]);

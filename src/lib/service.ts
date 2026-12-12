@@ -46,7 +46,6 @@ import {
   TeacherTimetableEntry,
   TeacherTimetableBlockTime,
   TeacherProfile,
-  TeacherProfileFields,
 } from './model';
 import {
   payloadHash,
@@ -643,9 +642,6 @@ function mergeLegacySequences(plans: EvaluationPlan[]): SequencePlan | null {
     activities,
     indicators,
   };
-}
-function competencyName(key: CompetencyKey) {
-  return COMPETENCY_GROUPS.find((x) => x.key === key)?.label ?? key;
 }
 const monthNames = [
   'enero',
@@ -1588,7 +1584,7 @@ export class RegistroService {
                 level.points === index + 1 &&
                 level.description === item.levels[index]?.description,
             );
-          if ((!same && !legacyDefault) || !Boolean(old.active))
+          if ((!same && !legacyDefault) || !old.active)
             throw new AppError(
               409,
               `Ya existe “${item.label}” con otro contenido o retirado. Revísalo antes de importar; no se hicieron cambios.`,

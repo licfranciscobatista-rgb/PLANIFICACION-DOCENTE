@@ -10,12 +10,7 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react';
-import type {
-  AttendanceImportEntry,
-  AttendanceImportPreview,
-  AttendanceImportReceipt,
-  Course,
-} from '@/lib/model';
+import type { AttendanceImportPreview, AttendanceImportReceipt, Course } from '@/lib/model';
 import { useRemote } from '@/lib/client';
 
 type Candidate = {

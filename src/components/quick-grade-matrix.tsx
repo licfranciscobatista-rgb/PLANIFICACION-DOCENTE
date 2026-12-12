@@ -609,7 +609,9 @@ export function QuickGradeMatrix({
                       <th>Qué evalúas</th>
                       <th>Categoría</th>
                       <th>Máximo</th>
-                      <th></th>
+                      <th>
+                        <span className="sr-only">Acciones</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>

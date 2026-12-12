@@ -443,7 +443,7 @@ try {
       `la matriz conserva visible el descriptor matemático ${i}`,
     );
   }
-  const rubricMetaText = await rubricReference.locator('.rubric-metadata').innerText();
+  await rubricReference.locator('.rubric-metadata').innerText();
   const rubricFinalText = await rubricReference.locator('.rubric-final-value').innerText();
   const rubricMetaFields = await rubricReference
     .locator('.rubric-metadata>div strong')

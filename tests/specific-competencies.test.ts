@@ -147,8 +147,8 @@ test('el informe y el libro calculan la nota por competencias específicas del c
     });
   const a = await make('Práctica de laboratorio', 60),
     b = await make('Prueba escrita', 40),
-    c = await make('Proyecto', 100),
-    d = await make('Actividad sin CE', 10);
+    c = await make('Proyecto', 100);
+  await make('Actividad sin CE', 10);
   await assert.rejects(
     service.assignSpecificCompetency(owner, {
       activityId: a.id,

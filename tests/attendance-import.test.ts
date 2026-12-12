@@ -256,7 +256,7 @@ test('vista previa clasifica iguales, nuevas y conflictivas sin modificar el lib
 });
 
 test('importa solo marcas nuevas, conserva conflictos por defecto y permite deshacer sin borrar datos anteriores', async () => {
-  const existing = await service.attendance(owner, courseId, '2026-10-21', 2);
+  await service.attendance(owner, courseId, '2026-10-21', 2);
   const rows = [
     row(students[0]!.id, '2026-10-21', 'P', 2),
     row(students[1]!.id, '2026-10-21', 'A', 3),
