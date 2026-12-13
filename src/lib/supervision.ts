@@ -9,8 +9,8 @@ const emailAddress = z.string().trim().toLowerCase().max(254).email();
 const filters = z.object({
   id: uuid,
   courseId: uuid.optional(),
-  view: z.enum(['grades', 'attendance']).optional(),
-  period: z.enum(['P1', 'P2', 'P3', 'P4']).optional(),
+  view: z.enum(['grades', 'attendance', 'executive']).optional(),
+  period: z.enum(['P1', 'P2', 'P3', 'P4', 'ANUAL']).optional(),
   month: z
     .string()
     .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
@@ -142,6 +142,9 @@ export async function readSupervision(db: DBAdapter, actorId: string, input: unk
     if (!courses.some((course) => course.id === courseId))
       throw new AppError(404, 'El curso no está disponible en este registro.');
     const service = new RegistroService(tx, { readOnly: true });
+    if (view === 'executive') {
+      return await service.courseExecutiveReport(ownerId, courseId!, period);
+    }
     if (view === 'attendance') {
       const result = await service.registerSummary(ownerId, courseId!);
       const months = result.months.map((item) => item.key);

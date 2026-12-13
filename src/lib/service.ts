@@ -21,23 +21,29 @@ import {
   COMPETENCY_GROUPS,
   COURSE_SIZES,
   Course,
+  CourseExecutiveReport,
   CourseRegisterSummary,
   CourseSequencePlanView,
   DailyAssessmentInput,
   EvaluationCriterion,
   EvaluationPlan,
+  FollowupKind,
+  FollowupVisibility,
   GradeRow,
   GradesInput,
   GradesView,
   IndicatorUsageRecord,
   PERIOD_START,
   RubricCriterion,
+  ScoringMethod,
   RosterRow,
   SaveReceipt,
   ServiceOptions,
   SharedActivityInput,
   Student,
+  StudentFollowup,
   StudentReport,
+  StudentRiskLevel,
   TeacherLedgerSummary,
   SequenceActivity,
   SequencePlan,
@@ -67,11 +73,19 @@ import {
 } from './period-sheet';
 import { readCoursePeriodParts } from './course-period-parts';
 import { isActivityEvaluationReady } from './evaluation-readiness';
-import { profileGrade } from './profile-grade';
+import { profileChangesGrade, profileGrade } from './profile-grade';
+import {
+  computeCourseBenchmark,
+  numericPeriodScore,
+  periodGrade,
+  studentRiskAssessment,
+} from './student-profile';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import type { SpecificCompetency } from './model';
 import {
   SCHOOL_YEAR,
+  METHOD_LABELS,
+  SCORING_METHODS,
   defaultEvaluationProfile,
   evaluationProfileConfigSchema,
   isMethodAllowed,
@@ -82,6 +96,18 @@ import { defaultTeacherProfile, normalizeTeacherBlockTimes, profileFields } from
 
 type Row = Record<string, unknown>;
 const uid = z.string().uuid();
+const followupSaveSchema = z.object({
+  id: z.string().uuid().optional(),
+  courseId: z.string().uuid(),
+  studentId: z.string().uuid(),
+  period: z.string().trim().min(1).max(20),
+  entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  kind: z.enum(['nota_docente', 'reunion_padres', 'acuerdo', 'plan_refuerzo', 'orientacion']),
+  visibility: z.enum(['docente', 'padres', 'direccion', 'todos']),
+  title: z.string().trim().min(1, 'Escribe un título para la anotación.').max(200),
+  notes: z.string().max(4000).optional().default(''),
+  resolved: z.boolean().optional().default(false),
+});
 const specificCompetenciesSaveSchema = z.object({
   courseId: z.string().uuid(),
   items: z
@@ -209,7 +235,7 @@ const activitySchema = z.object({
   date: z.string(),
   block: z.number().int().min(1).max(12).optional(),
   maxPoints: z.number().finite().positive().max(10000),
-  scoringMode: z.enum(['points', 'rubric']).optional(),
+  scoringMode: z.enum(['points', 'rubric', 'checklist', 'scale']).optional(),
   rubric: z
     .array(
       z.object({
@@ -249,7 +275,7 @@ const courseSequencePlanSchema = z.object({
   endDate: z.string(),
   assessmentPeriod: z.enum(['P1', 'P2', 'P3', 'P4']).nullable(),
   assessmentCategory: z.enum(['exam', 'sequence', 'homework', 'extra']).nullable(),
-  assessmentMethod: z.enum(['pending', 'points', 'rubric']),
+  assessmentMethod: z.enum(['pending', 'points', 'rubric', 'checklist', 'scale']),
   assessmentFormat: z.string().trim().max(100),
 });
 const sequenceActivitySchema = z.object({
@@ -376,7 +402,7 @@ const activityEvaluationSchema = z.object({
   requestId: z.string().min(1).max(200),
   activityId: uid,
   revision: z.number().int().min(0),
-  scoringMode: z.enum(['points', 'rubric']),
+  scoringMode: z.enum(['points', 'rubric', 'checklist', 'scale']),
   instrument: z.string().max(250),
   manualIndicators: z
     .array(
@@ -522,6 +548,54 @@ function unclassifiedIndicatorsUsedByActivities(
   const usedIds = new Set(sequence.activities.flatMap((item) => item.indicatorIds));
   return sequence.indicators.filter((item) => usedIds.has(item.id) && !item.competency);
 }
+function validateInstrumentCriteria(
+  mode: ScoringMethod,
+  criteria: RubricCriterion[],
+  activityMaximum: number,
+) {
+  if (mode === 'points') {
+    if (criteria.length)
+      throw new AppError(400, 'Los puntos directos no utilizan criterios por niveles.');
+    return;
+  }
+  if (!criteria.length)
+    throw new AppError(400, 'Añade al menos un criterio para este instrumento.');
+  if (
+    (mode === 'checklist' || mode === 'scale') &&
+    round(rubricMaximum(criteria)) !== round(activityMaximum)
+  )
+    throw new AppError(
+      400,
+      `Los criterios deben sumar ${activityMaximum} puntos; ahora suman ${rubricMaximum(criteria)}.`,
+    );
+  if (
+    mode === 'checklist' &&
+    criteria.some(
+      (criterion) =>
+        criterion.levels.length !== 2 ||
+        criterion.levels[0]?.points !== 0 ||
+        criterion.levels[1]?.points !== 1,
+    )
+  )
+    throw new AppError(
+      400,
+      'Cada criterio de la lista de cotejo debe tener las opciones no logrado (0) y logrado (1).',
+    );
+  if (
+    mode === 'scale' &&
+    criteria.some((criterion) =>
+      criterion.levels.some(
+        (level, index) => index > 0 && level.points <= criterion.levels[index - 1]!.points,
+      ),
+    )
+  )
+    throw new AppError(400, 'Los puntajes de la escala deben aumentar en cada nivel.');
+  if (
+    mode === 'rubric' &&
+    criteria.some((criterion) => criterion.levels.some((level) => !level.description?.trim()))
+  )
+    throw new AppError(400, 'Completa el descriptor de cada nivel de la rúbrica.');
+}
 function num(value: unknown) {
   return value === null || value === undefined ? null : Number(value);
 }
@@ -572,12 +646,13 @@ function activity(r: Row): Activity {
     activeForGrading: r.active_for_grading === undefined ? true : Boolean(r.active_for_grading),
     quickCapture: Boolean(r.quick_capture),
     evaluationConfigured: Boolean(r.evaluation_configured),
+    gradingStarted: Boolean(r.grading_started),
     specificCompetencyId: str(r.specific_competency_id) || null,
     revision: Number(r.revision),
   };
 }
 const activityFields =
-  'id,course_id,shared_id,period,category,title,activity_date::text AS date,created_at::text AS created_at,block,max_points,scoring_mode,rubric,indicator_points,description,sequence_code,sequence_activity_id,sequence_planned_period,evidence,instrument,activity_purpose,competency,indicator,active_for_grading,quick_capture,evaluation_configured,specific_competency_id,revision';
+  "id,course_id,shared_id,period,category,title,activity_date::text AS date,created_at::text AS created_at,block,max_points,scoring_mode,rubric,indicator_points,description,sequence_code,sequence_activity_id,sequence_planned_period,evidence,instrument,activity_purpose,competency,indicator,active_for_grading,quick_capture,evaluation_configured,specific_competency_id,revision,EXISTS(SELECT 1 FROM grades g WHERE g.activity_id=activities.id AND (g.score IS NOT NULL OR (jsonb_typeof(g.criterion_levels)='object' AND g.criterion_levels<>'{}'::jsonb))) AS grading_started";
 const defaultCompetency: Record<ActivityCategoryKey, CompetencyKey> = {
   exam: 'logico_matematica',
   participation: 'desarrollo_personal',
@@ -1190,10 +1265,21 @@ export class RegistroService {
         'El perfil de evaluación guardado no es válido. Revísalo en Plan de evaluación.',
         'INVALID_PROFILE',
       );
+    const stored = config.data;
+    const migratedConfig =
+      stored.preset === 'mixed' &&
+      stored.grading.methods.length === 2 &&
+      stored.grading.methods.includes('points') &&
+      stored.grading.methods.includes('rubric')
+        ? {
+            ...stored,
+            grading: { ...stored.grading, methods: [...SCORING_METHODS] },
+          }
+        : stored;
     return {
       schoolYear: SCHOOL_YEAR,
       version: Number(row.version),
-      config: config.data,
+      config: migratedConfig,
       updatedAt: str(row.created_at) || null,
     };
   }
@@ -1426,7 +1512,7 @@ export class RegistroService {
 
   private async requireAllowedMethod(
     ownerId: string,
-    method: 'points' | 'rubric',
+    method: ScoringMethod,
     tx: DBAdapter = this.db,
   ) {
     const profile = await this.evaluationProfile(ownerId, tx);
@@ -1435,7 +1521,9 @@ export class RegistroService {
         400,
         method === 'rubric'
           ? 'Tu perfil de evaluación no usa la calificación por competencias. Cámbialo en Plan de evaluación si la necesitas.'
-          : 'Tu perfil de evaluación no usa los puntos directos. Cámbialo en Plan de evaluación si los necesitas.',
+          : method === 'points'
+            ? 'Tu perfil de evaluación no usa los puntos directos. Cámbialo en Plan de evaluación si los necesitas.'
+            : `Tu perfil de evaluación no usa ${METHOD_LABELS[method].toLowerCase()}. Cámbialo en Plan de evaluación si lo necesitas.`,
         'METHOD_NOT_ALLOWED',
       );
   }
@@ -1976,7 +2064,10 @@ export class RegistroService {
         row.scoring_mode === 'rubric'
           ? json<RubricCriterion[]>(row.rubric, []).length > 0 &&
             json<ActivityIndicatorPoint[]>(row.indicator_points, []).length > 0
-          : str(row.instrument).trim() === 'Puntaje directo' || Boolean(row.activity_configured);
+          : row.scoring_mode === 'points'
+            ? str(row.instrument).trim() === 'Puntaje directo' || Boolean(row.activity_configured)
+            : json<RubricCriterion[]>(row.rubric, []).length > 0 &&
+              Boolean(row.activity_configured);
       const future = slots.filter((slot) => str(slot.date) > to && str(slot.date) > today);
       const recoverySlot = missedSessions
         ? future[Math.min(missedSessions, future.length) - 1]
@@ -3530,8 +3621,8 @@ export class RegistroService {
     await this.ensureOwner(ownerId);
     const mode = v.scoringMode ?? 'points',
       criteria = v.rubric ?? [];
-    if (mode !== 'rubric' && criteria.length)
-      throw new AppError(400, 'Una actividad de puntos directos no utiliza criterios de rúbrica.');
+    if (mode === 'points' && criteria.length)
+      throw new AppError(400, 'Los puntos directos no utilizan criterios por niveles.');
     await this.requireAllowedMethod(ownerId, mode);
     const create = async (tx: DBAdapter) => {
       await this.requireCourse(ownerId, v.courseId, tx);
@@ -3569,7 +3660,7 @@ export class RegistroService {
         v.competency ?? categoryCompetency ?? defaultForCategory(v.category);
       const preparedCriteria = criteria.map((c) => ({
         ...c,
-        competency: c.competency ?? activityCompetency,
+        ...(mode === 'rubric' ? { competency: c.competency ?? activityCompetency } : {}),
         weight: c.weight ?? 1,
       }));
       if (mode === 'rubric' && preparedCriteria.length) {
@@ -3579,9 +3670,10 @@ export class RegistroService {
             400,
             'Asigna cada criterio a una competencia antes de guardar la rúbrica.',
           );
-        if (preparedCriteria.some((c) => c.levels.some((level) => !level.description?.trim())))
-          throw new AppError(400, 'Completa el descriptor de cada nivel de la rúbrica.');
+        validateInstrumentCriteria(mode, preparedCriteria, v.maxPoints);
       }
+      if ((mode === 'checklist' || mode === 'scale') && preparedCriteria.length)
+        validateInstrumentCriteria(mode, preparedCriteria, v.maxPoints);
       if (mode === 'points' && !activityCompetency)
         throw new AppError(400, 'Asigna una competencia a esta actividad de puntos directos.');
       if (
@@ -3766,7 +3858,7 @@ export class RegistroService {
           first.competency ?? categoryCompetency ?? defaultForCategory(first.category);
         const preparedCriteria = criteria.map((c) => ({
           ...c,
-          competency: c.competency ?? activityCompetency,
+          ...(mode === 'rubric' ? { competency: c.competency ?? activityCompetency } : {}),
           weight: c.weight ?? 1,
         }));
         if (mode === 'rubric' && preparedCriteria.length) {
@@ -3776,9 +3868,10 @@ export class RegistroService {
               400,
               'Asigna cada criterio a una competencia antes de guardar la rúbrica.',
             );
-          if (preparedCriteria.some((c) => c.levels.some((level) => !level.description?.trim())))
-            throw new AppError(400, 'Completa el descriptor de cada nivel de la rúbrica.');
+          validateInstrumentCriteria(mode, preparedCriteria, first.maxPoints);
         }
+        if ((mode === 'checklist' || mode === 'scale') && preparedCriteria.length)
+          validateInstrumentCriteria(mode, preparedCriteria, first.maxPoints);
         if (mode === 'points' && !activityCompetency)
           throw new AppError(400, 'Asigna una competencia a esta actividad de puntos directos.');
         if (
@@ -3883,7 +3976,13 @@ export class RegistroService {
             'La actividad cambió desde que abriste esta configuración. Recarga y vuelve a revisarla.',
             'STALE_REVISION',
           );
-        // An activity keeps the method it already has; only a change of method must fit the profile.
+        if (current.gradingStarted)
+          throw new AppError(
+            409,
+            'La actividad ya comenzó a calificarse. Su instrumento y criterios quedaron bloqueados; crea otra actividad para usar un método distinto.',
+            'ACTIVITY_GRADING_STARTED',
+          );
+        // Keep the entire scoring setup stable once the first student has been assessed.
         if (value.scoringMode !== current.scoringMode)
           await this.requireAllowedMethod(ownerId, value.scoringMode, tx);
         const linkedRows = current.sharedId
@@ -3908,14 +4007,14 @@ export class RegistroService {
           );
         const ids = [current.id, ...requestedIds];
         const existingGrades = await tx.query(
-          'SELECT 1 FROM grades WHERE owner_id=$1 AND activity_id = ANY($2::uuid[]) LIMIT 1',
+          "SELECT 1 FROM grades WHERE owner_id=$1 AND activity_id = ANY($2::uuid[]) AND (score IS NOT NULL OR (jsonb_typeof(criterion_levels)='object' AND criterion_levels<>'{}'::jsonb)) LIMIT 1",
           [ownerId, ids],
         );
         if (existingGrades.rows.length)
           throw new AppError(
             409,
-            'Ya se calificó esta actividad. Para cambiar su valoración, primero crea una revisión nueva; las notas guardadas no se recalcularán silenciosamente.',
-            'ALREADY_GRADED',
+            'La actividad ya comenzó a calificarse. Su instrumento y criterios quedaron bloqueados; crea otra actividad para usar un método distinto.',
+            'ACTIVITY_GRADING_STARTED',
           );
         const planForActivity = await this.planForPeriod(ownerId, current.period, tx);
         const globalSequence = await this.curriculumSequence(ownerId, tx);
@@ -3973,6 +4072,14 @@ export class RegistroService {
             points: round(item.points),
           };
         });
+        if (
+          (value.scoringMode === 'checklist' || value.scoringMode === 'scale') &&
+          (allocations.length > 0 || value.manualIndicators.length > 0)
+        )
+          throw new AppError(
+            400,
+            'Solo la rúbrica por competencias utiliza indicadores y reparto por competencia.',
+          );
         if (value.scoringMode === 'rubric' && !allocations.length)
           throw new AppError(400, 'Selecciona al menos un indicador para la rúbrica.');
         if (
@@ -4080,11 +4187,21 @@ export class RegistroService {
                 400,
                 `Añade un criterio que permita valorar el indicador “${allocation.label}”.`,
               );
+        } else if (value.scoringMode === 'checklist' || value.scoringMode === 'scale') {
+          rubric = value.rubric.map((item) => ({
+            id: item.id,
+            label: item.label,
+            weight: item.weight ?? 1,
+            levels: item.levels.map((level) => ({
+              label: level.label.trim(),
+              points: level.points,
+              ...(level.description?.trim() ? { description: level.description.trim() } : {}),
+            })),
+          }));
+          validateInstrumentCriteria(value.scoringMode, rubric, current.maxPoints);
         } else if (value.rubric.length)
-          throw new AppError(400, 'La calificación directa no puede guardar criterios de rúbrica.');
-        const instrument =
-          value.instrument.trim() ||
-          (value.scoringMode === 'rubric' ? 'Rúbrica analítica' : 'Puntaje directo');
+          throw new AppError(400, 'Los puntos directos no utilizan criterios por niveles.');
+        const instrument = value.instrument.trim() || METHOD_LABELS[value.scoringMode];
         const affectedRows = current.sharedId
           ? (
               await tx.query(
@@ -5038,10 +5155,12 @@ export class RegistroService {
         const periodPlan = await this.planForPeriod(ownerId, a.period, tx);
         const reviewedSequence =
           (await this.curriculumSequence(ownerId, tx)) ?? periodPlan.sequence;
-        if (a.scoringMode === 'rubric' && !a.rubric.length)
+        if (a.scoringMode !== 'points' && !a.rubric.length)
           throw new AppError(
             409,
-            'La rúbrica todavía no está configurada. Define sus criterios antes de capturar calificaciones.',
+            a.scoringMode === 'rubric'
+              ? 'La rúbrica todavía no está configurada. Define sus criterios antes de capturar calificaciones.'
+              : 'El instrumento todavía no está configurado. Define sus criterios antes de capturar calificaciones.',
             'EVALUATION_NOT_CONFIGURED',
           );
         if (
@@ -5060,7 +5179,7 @@ export class RegistroService {
         const normalized = v.rows.map((r) => {
           let score = r.score;
           const levels = r.criterionLevels ?? null;
-          if (a.scoringMode === 'rubric') {
+          if (a.scoringMode !== 'points') {
             if (levels) {
               for (const [criterionId, index] of Object.entries(levels)) {
                 const criterion = a.rubric.find((item) => item.id === criterionId);
@@ -5075,17 +5194,20 @@ export class RegistroService {
               if (Object.keys(levels).length === a.rubric.length) rubricScore(a.rubric, levels);
               score =
                 Object.keys(levels).length === a.rubric.length
-                  ? a.indicatorPoints.length
+                  ? a.scoringMode === 'rubric' && a.indicatorPoints.length
                     ? allocatedRubricScore(a.rubric, levels, a.indicatorPoints)
                     : round((rubricScore(a.rubric, levels) / rubricMaximum(a.rubric)) * a.maxPoints)
                   : null;
             } else if (score !== null)
               throw new AppError(
                 400,
-                'La rúbrica necesita un nivel seleccionado para cada criterio.',
+                'Este instrumento necesita una selección para cada criterio.',
               );
           } else if (levels)
-            throw new AppError(400, 'La actividad utiliza puntos directos, no niveles.');
+            throw new AppError(
+              400,
+              'La actividad utiliza puntos directos, no criterios por nivel.',
+            );
           if (score !== null && score > a.maxPoints)
             throw new AppError(400, `La nota no puede superar ${a.maxPoints}.`);
           return { ...r, score, levels };
@@ -5645,6 +5767,7 @@ export class RegistroService {
     courseId: string,
     studentId: string,
     requestedPeriod?: string,
+    options?: { includeBenchmark?: boolean },
   ): Promise<StudentReport> {
     await this.ensureOwner(ownerId);
     const c = await this.requireCourse(ownerId, courseId);
@@ -5755,7 +5878,7 @@ export class RegistroService {
       quickCapture: Boolean(r.quick_capture),
       rubric: json(r.rubric, []),
       indicatorPoints: json(r.indicator_points, []),
-      scoringMode: r.scoring_mode as 'points' | 'rubric',
+      scoringMode: r.scoring_mode as Activity['scoringMode'],
       competency:
         (str(r.competency) as CompetencyKey) ||
         (p.categories.find((cat) => cat.key === r.category)?.competency ??
@@ -6131,7 +6254,13 @@ export class RegistroService {
     });
     const competencyValues = new Map<
       CompetencyKey,
-      { points: number; possible: number; graded: number; pending: number }
+      {
+        points: number;
+        possible: number;
+        observedPossible: number;
+        graded: number;
+        pending: number;
+      }
     >();
     const addCompetency = (
       key: CompetencyKey | null,
@@ -6144,11 +6273,13 @@ export class RegistroService {
       const current = competencyValues.get(key) ?? {
         points: 0,
         possible: 0,
+        observedPossible: 0,
         graded: 0,
         pending: 0,
       };
       current.points += points;
       current.possible += possible;
+      if (graded > 0) current.observedPossible += possible;
       current.graded += graded;
       current.pending += pending;
       competencyValues.set(key, current);
@@ -6286,7 +6417,11 @@ export class RegistroService {
         label: group.label,
         points: round(value.points),
         possible: round(value.possible),
+        observedPossible: round(value.observedPossible),
         percentage: value.possible ? round((value.points / value.possible) * 100) : null,
+        observedPercentage: value.observedPossible
+          ? round((value.points / value.observedPossible) * 100)
+          : null,
         graded: value.graded,
         pending: value.pending,
       };
@@ -6383,13 +6518,484 @@ export class RegistroService {
           ]
         : notices,
     };
-    return {
+    const evalProfile = (await this.evaluationProfile(ownerId)).config;
+    const finalReport: StudentReport = {
       ...result,
       profileGrade: profileGrade(
-        (await this.evaluationProfile(ownerId)).config,
+        evalProfile,
         result,
         await this.specificCompetencies(ownerId, this.db, courseId),
       ),
+    };
+    if (options?.includeBenchmark) {
+      const students = await this.roster(ownerId, courseId);
+      const allReports: StudentReport[] = [];
+      for (const student of students) {
+        if (student.id === studentId) {
+          allReports.push(finalReport);
+        } else {
+          allReports.push(await this.report(ownerId, courseId, student.id, p.period));
+        }
+      }
+      finalReport.courseBenchmark = computeCourseBenchmark(
+        allReports,
+        profileChangesGrade(evalProfile),
+      );
+    }
+    return finalReport;
+  }
+
+  private async ensureFollowupsTable() {
+    if (this.options.readOnly) return;
+    await this.db.exec(`
+      CREATE TABLE IF NOT EXISTS student_followups (
+        id uuid PRIMARY KEY,
+        owner_id text NOT NULL,
+        course_id uuid NOT NULL,
+        student_id uuid NOT NULL,
+        period text NOT NULL DEFAULT 'P2',
+        entry_date date NOT NULL,
+        kind text NOT NULL CHECK(kind IN ('nota_docente','reunion_padres','acuerdo','plan_refuerzo','orientacion')),
+        visibility text NOT NULL DEFAULT 'docente' CHECK(visibility IN ('docente','padres','direccion','todos')),
+        title text NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
+        notes text NOT NULL DEFAULT '',
+        resolved boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_student_followups_student
+        ON student_followups(owner_id,course_id,student_id,entry_date DESC,created_at DESC);
+    `);
+  }
+
+  async studentFollowups(
+    ownerId: string,
+    courseId: string,
+    studentId: string,
+  ): Promise<StudentFollowup[]> {
+    await this.ensureOwner(ownerId);
+    await this.ensureFollowupsTable();
+    await this.requireCourse(ownerId, courseId);
+    const person = (await this.roster(ownerId, courseId)).find((s) => s.id === studentId);
+    if (!person) throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
+    const rows = (
+      await this.db.query(
+        `SELECT id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at
+         FROM student_followups
+         WHERE owner_id=$1 AND course_id=$2 AND student_id=$3
+         ORDER BY entry_date DESC, created_at DESC`,
+        [ownerId, courseId, studentId],
+      )
+    ).rows;
+    return rows.map((row) => ({
+      id: str(row.id),
+      courseId: str(row.course_id),
+      studentId: str(row.student_id),
+      period: str(row.period),
+      entryDate: str(row.entry_date),
+      kind: str(row.kind) as FollowupKind,
+      visibility: str(row.visibility) as FollowupVisibility,
+      title: str(row.title),
+      notes: str(row.notes),
+      resolved: Boolean(row.resolved),
+      createdAt: str(row.created_at),
+      updatedAt: str(row.updated_at),
+    }));
+  }
+
+  async saveStudentFollowup(ownerId: string, input: unknown): Promise<StudentFollowup> {
+    await this.ensureOwner(ownerId);
+    await this.ensureFollowupsTable();
+    const parsed = parse(followupSaveSchema, input);
+    await this.requireCourse(ownerId, parsed.courseId);
+    const person = (await this.roster(ownerId, parsed.courseId)).find(
+      (s) => s.id === parsed.studentId,
+    );
+    if (!person) throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
+    requireDate(parsed.entryDate);
+    return this.db.transaction(async (tx) => {
+      if (parsed.id) {
+        const existing = await tx.query(
+          `SELECT id FROM student_followups WHERE id=$1 AND owner_id=$2 AND course_id=$3 AND student_id=$4`,
+          [parsed.id, ownerId, parsed.courseId, parsed.studentId],
+        );
+        if (!existing.rows.length) {
+          throw new AppError(404, 'No se encontró la anotación seleccionada.', 'NOT_FOUND');
+        }
+        const updated = (
+          await tx.query(
+            `UPDATE student_followups
+             SET period=$5, entry_date=$6::date, kind=$7, visibility=$8, title=$9, notes=$10, resolved=$11, updated_at=now()
+             WHERE id=$1 AND owner_id=$2 AND course_id=$3 AND student_id=$4
+             RETURNING id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at`,
+            [
+              parsed.id,
+              ownerId,
+              parsed.courseId,
+              parsed.studentId,
+              parsed.period,
+              parsed.entryDate,
+              parsed.kind,
+              parsed.visibility,
+              parsed.title,
+              parsed.notes.trim(),
+              parsed.resolved,
+            ],
+          )
+        ).rows[0]!;
+        return {
+          id: str(updated.id),
+          courseId: str(updated.course_id),
+          studentId: str(updated.student_id),
+          period: str(updated.period),
+          entryDate: str(updated.entry_date),
+          kind: str(updated.kind) as FollowupKind,
+          visibility: str(updated.visibility) as FollowupVisibility,
+          title: str(updated.title),
+          notes: str(updated.notes),
+          resolved: Boolean(updated.resolved),
+          createdAt: str(updated.created_at),
+          updatedAt: str(updated.updated_at),
+        };
+      }
+      const id = randomUUID();
+      const inserted = (
+        await tx.query(
+          `INSERT INTO student_followups(id, owner_id, course_id, student_id, period, entry_date, kind, visibility, title, notes, resolved)
+           VALUES($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10,$11)
+           RETURNING id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at`,
+          [
+            id,
+            ownerId,
+            parsed.courseId,
+            parsed.studentId,
+            parsed.period,
+            parsed.entryDate,
+            parsed.kind,
+            parsed.visibility,
+            parsed.title,
+            parsed.notes.trim(),
+            parsed.resolved,
+          ],
+        )
+      ).rows[0]!;
+      return {
+        id: str(inserted.id),
+        courseId: str(inserted.course_id),
+        studentId: str(inserted.student_id),
+        period: str(inserted.period),
+        entryDate: str(inserted.entry_date),
+        kind: str(inserted.kind) as FollowupKind,
+        visibility: str(inserted.visibility) as FollowupVisibility,
+        title: str(inserted.title),
+        notes: str(inserted.notes),
+        resolved: Boolean(inserted.resolved),
+        createdAt: str(inserted.created_at),
+        updatedAt: str(inserted.updated_at),
+      };
+    });
+  }
+
+  async deleteStudentFollowup(
+    ownerId: string,
+    id: unknown,
+  ): Promise<{ deleted: true; id: string }> {
+    await this.ensureOwner(ownerId);
+    await this.ensureFollowupsTable();
+    const parsedId = parse(uid, id);
+    const result = await this.db.query(
+      'DELETE FROM student_followups WHERE id=$1 AND owner_id=$2 RETURNING id',
+      [parsedId, ownerId],
+    );
+    if (!result.rows.length) {
+      throw new AppError(404, 'No se encontró la anotación que intentas eliminar.', 'NOT_FOUND');
+    }
+    return { deleted: true, id: parsedId };
+  }
+
+  async courseExecutiveReport(
+    ownerId: string,
+    courseId: string,
+    requestedPeriod?: string,
+  ): Promise<CourseExecutiveReport> {
+    await this.ensureOwner(ownerId);
+    await this.ensureFollowupsTable();
+    const course = await this.requireCourse(ownerId, courseId);
+    const students = await this.roster(ownerId, courseId);
+    const [planRows, currentPlan, evalProfileRow, registerSummary, followupCounts] =
+      await Promise.all([
+        this.db.query('SELECT config FROM evaluation_plans WHERE owner_id=$1 ORDER BY period', [
+          ownerId,
+        ]),
+        this.currentPlan(ownerId),
+        this.evaluationProfile(ownerId),
+        this.registerSummary(ownerId, courseId),
+        this.db
+          .query<{ student_id: string; count: string }>(
+            `SELECT student_id, count(*)::text AS count
+             FROM student_followups
+             WHERE owner_id=$1 AND course_id=$2 AND visibility IN ('direccion','todos')
+             GROUP BY student_id`,
+            [ownerId, courseId],
+          )
+          .catch(() => ({ rows: [] as { student_id: string; count: string }[], rowCount: 0 })),
+      ]);
+    const plans = planRows.rows
+      .map((row) => json<EvaluationPlan>(row.config, currentPlan))
+      .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.period.localeCompare(b.period));
+    const availablePeriods = plans.map((item) => item.period);
+    const selectedPeriod =
+      requestedPeriod === 'ANUAL'
+        ? 'ANUAL'
+        : requestedPeriod && availablePeriods.includes(requestedPeriod)
+          ? requestedPeriod
+          : currentPlan.period;
+
+    const evalProfile = evalProfileRow.config;
+    const useProfileGrade = profileChangesGrade(evalProfile);
+    const passingScore = evalProfile.scale.passingScore;
+    const dirFollowups = new Map(
+      followupCounts.rows.map((row) => [str(row.student_id), Number(row.count)] as const),
+    );
+
+    // Load reports per period so longitudinal trends and P1-P4 matrix are exact.
+    const reportsByPeriod = new Map<string, StudentReport[]>();
+    for (const p of plans) {
+      const list: StudentReport[] = [];
+      for (const student of students) {
+        list.push(await this.report(ownerId, courseId, student.id, p.period));
+      }
+      reportsByPeriod.set(p.period, list);
+    }
+
+    const avgNumbers = (values: number[]) =>
+      values.length ? round(values.reduce((sum, item) => sum + item, 0) / values.length) : null;
+
+    const periodTrends: CourseExecutiveReport['periodTrends'] = plans.map((p) => {
+      const list = (reportsByPeriod.get(p.period) ?? []).filter((item) => item.student.active);
+      const scores = list
+        .map((item) => numericPeriodScore(item, useProfileGrade))
+        .filter((value): value is number => value !== null);
+      const att = list
+        .map((item) => item.attendance.percent)
+        .filter((value): value is number => value !== null);
+      const passing = scores.filter((value) => value >= passingScore).length;
+      return {
+        period: p.period,
+        averageGrade: avgNumbers(scores),
+        passingRate: scores.length ? round((passing / scores.length) * 100) : null,
+        averageAttendance: avgNumbers(att),
+      };
+    });
+
+    const selectedPeriodIndex = availablePeriods.indexOf(selectedPeriod);
+    const previousPeriodKey =
+      selectedPeriodIndex > 0 ? availablePeriods[selectedPeriodIndex - 1] : undefined;
+
+    const studentRows: CourseExecutiveReport['students'] = students.map((student) => {
+      const periodGrades: Record<string, number | null> = {};
+      const studentPeriodReports: StudentReport[] = [];
+      for (const p of plans) {
+        const rep = (reportsByPeriod.get(p.period) ?? []).find(
+          (item) => item.student.id === student.id,
+        );
+        if (rep) {
+          studentPeriodReports.push(rep);
+          periodGrades[p.period] = numericPeriodScore(rep, useProfileGrade);
+        } else {
+          periodGrades[p.period] = null;
+        }
+      }
+      const scoredValues = Object.values(periodGrades).filter(
+        (value): value is number => value !== null,
+      );
+      const finalAverage = avgNumbers(scoredValues);
+
+      if (selectedPeriod === 'ANUAL') {
+        const attendanceVals = studentPeriodReports
+          .map((item) => item.attendance.percent)
+          .filter((value): value is number => value !== null);
+        const absences = studentPeriodReports.reduce(
+          (sum, item) => sum + item.attendance.absent,
+          0,
+        );
+        const tardies = studentPeriodReports.reduce((sum, item) => sum + item.attendance.late, 0);
+        const gradedActivitiesCount = studentPeriodReports.reduce(
+          (sum, item) => sum + item.grades.filter((g) => g.score !== null).length,
+          0,
+        );
+        const totalActivitiesCount = studentPeriodReports.reduce(
+          (sum, item) => sum + item.grades.filter((g) => g.included).length,
+          0,
+        );
+        const attAvg = avgNumbers(attendanceVals);
+        let riskLevel: StudentRiskLevel = 'en_ruta';
+        const riskReasons: string[] = [];
+        if (finalAverage !== null && finalAverage < passingScore) {
+          riskLevel = 'apoyo_prioritario';
+          riskReasons.push(
+            `Promedio anual (${finalAverage}) por debajo del mínimo (${passingScore}).`,
+          );
+        } else if (finalAverage !== null && finalAverage < passingScore + 5) {
+          riskLevel = 'atencion';
+          riskReasons.push(`Promedio anual en zona límite (${finalAverage}).`);
+        }
+        if (attAvg !== null && attAvg < 80) {
+          riskLevel = 'apoyo_prioritario';
+          riskReasons.push(`Asistencia anual crítica (${attAvg} %).`);
+        } else if (attAvg !== null && attAvg < 85) {
+          if (riskLevel === 'en_ruta') riskLevel = 'atencion';
+          riskReasons.push(`Asistencia anual en seguimiento (${attAvg} %).`);
+        }
+        if (tardies >= 6) {
+          if (riskLevel === 'en_ruta') riskLevel = 'atencion';
+          riskReasons.push(`${tardies} tardanzas acumuladas en el año.`);
+        }
+        return {
+          student,
+          periodGrades,
+          selectedGrade: finalAverage,
+          selectedGradeLabel: finalAverage === null ? 'Pendiente' : `${finalAverage} / 100`,
+          finalAverage,
+          attendancePercent: attAvg,
+          absences,
+          tardies,
+          gradedActivities: gradedActivitiesCount,
+          totalActivities: totalActivitiesCount,
+          riskLevel,
+          riskReasons,
+          directionFollowups: dirFollowups.get(student.id) ?? 0,
+        };
+      }
+
+      const activeRep = (reportsByPeriod.get(selectedPeriod) ?? []).find(
+        (item) => item.student.id === student.id,
+      );
+      const prevScore = previousPeriodKey ? (periodGrades[previousPeriodKey] ?? null) : null;
+      const gradeSummary = activeRep ? periodGrade(activeRep, useProfileGrade) : null;
+      const risk = activeRep
+        ? studentRiskAssessment(activeRep, {
+            passingScore,
+            useProfileGrade,
+            previousPeriodScore: prevScore,
+          })
+        : { level: 'en_ruta' as StudentRiskLevel, reasons: [] as string[] };
+      return {
+        student,
+        periodGrades,
+        selectedGrade: activeRep ? numericPeriodScore(activeRep, useProfileGrade) : null,
+        selectedGradeLabel: gradeSummary?.value ?? 'Pendiente',
+        finalAverage,
+        attendancePercent: activeRep?.attendance.percent ?? null,
+        absences: activeRep?.attendance.absent ?? 0,
+        tardies: activeRep?.attendance.late ?? 0,
+        gradedActivities: activeRep ? activeRep.grades.filter((g) => g.score !== null).length : 0,
+        totalActivities: activeRep ? activeRep.grades.filter((g) => g.included).length : 0,
+        riskLevel: risk.level,
+        riskReasons: risk.reasons,
+        directionFollowups: dirFollowups.get(student.id) ?? 0,
+      };
+    });
+
+    const activeRows = studentRows.filter((row) => row.student.active);
+    const scoredActive = activeRows
+      .map((row) => row.selectedGrade)
+      .filter((value): value is number => value !== null);
+    const attendanceActive = activeRows
+      .map((row) => row.attendancePercent)
+      .filter((value): value is number => value !== null);
+
+    const passingCount = scoredActive.filter((value) => value >= passingScore).length;
+    const failingCount = scoredActive.filter((value) => value < passingScore).length;
+    const pendingCount = activeRows.length - scoredActive.length;
+
+    const gradeDistribution: CourseExecutiveReport['gradeDistribution'] = [
+      {
+        bucket: `<${passingScore}`,
+        label: `Menor a ${passingScore}`,
+        count: scoredActive.filter((value) => value < passingScore).length,
+        color: '#c9564b',
+      },
+      {
+        bucket: `${passingScore}-79`,
+        label: `${passingScore}–79`,
+        count: scoredActive.filter((value) => value >= passingScore && value < 80).length,
+        color: '#c68b2c',
+      },
+      {
+        bucket: '80-89',
+        label: '80–89',
+        count: scoredActive.filter((value) => value >= 80 && value < 90).length,
+        color: '#3977b7',
+      },
+      {
+        bucket: '90-100',
+        label: '90–100',
+        count: scoredActive.filter((value) => value >= 90).length,
+        color: '#17776d',
+      },
+    ];
+
+    const compSourceReports =
+      selectedPeriod === 'ANUAL'
+        ? [...reportsByPeriod.values()].flat().filter((item) => item.student.active)
+        : (reportsByPeriod.get(selectedPeriod) ?? []).filter((item) => item.student.active);
+    const compStats = new Map<
+      CompetencyKey,
+      { label: string; values: number[]; students: Set<string> }
+    >();
+    for (const rep of compSourceReports) {
+      for (const comp of rep.competencies) {
+        const entry = compStats.get(comp.key) ?? {
+          label: comp.label,
+          values: [],
+          students: new Set<string>(),
+        };
+        if (comp.percentage !== null) {
+          entry.values.push(comp.percentage);
+          entry.students.add(rep.student.id);
+        }
+        compStats.set(comp.key, entry);
+      }
+    }
+    const competencyAverages: CourseExecutiveReport['competencyAverages'] =
+      COMPETENCY_GROUPS.filter((group) => compStats.has(group.key)).map((group) => {
+        const item = compStats.get(group.key)!;
+        return {
+          key: group.key,
+          label: item.label,
+          averagePercentage: avgNumbers(item.values),
+          evaluatedStudents: item.students.size,
+        };
+      });
+
+    return {
+      course: { id: str(course.id), code: str(course.code), name: str(course.name) },
+      period: selectedPeriod,
+      availablePeriods,
+      passingScore,
+      summary: {
+        totalStudents: students.length,
+        activeStudents: activeRows.length,
+        inactiveStudents: students.length - activeRows.length,
+        averageGrade: avgNumbers(scoredActive),
+        passingCount,
+        failingCount,
+        pendingCount,
+        passingRate: scoredActive.length ? round((passingCount / scoredActive.length) * 100) : null,
+        averageAttendance: avgNumbers(attendanceActive),
+        taughtSessions: registerSummary.totals.taught,
+        scheduledSessions: registerSummary.totals.scheduled,
+        atRiskCount: activeRows.filter((row) => row.riskLevel === 'apoyo_prioritario').length,
+        attentionCount: activeRows.filter((row) => row.riskLevel === 'atencion').length,
+        onTrackCount: activeRows.filter((row) => row.riskLevel === 'en_ruta').length,
+      },
+      gradeDistribution,
+      competencyAverages,
+      periodTrends,
+      students: studentRows,
+      generatedAt: this.today(),
     };
   }
 

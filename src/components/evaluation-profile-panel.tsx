@@ -2,16 +2,17 @@
 import { useState } from 'react';
 import { Check, LoaderCircle, Save } from 'lucide-react';
 import { apiPost, errorText } from '@/lib/client';
+import type { ScoringMethod } from '@/lib/model';
 import { EVIDENCE_LABELS, LEVEL_BANDS, PERIOD_GRADE_LABELS } from '@/lib/profile-grade';
 import {
   EVALUATION_PROFILE_PRESETS,
   METHOD_LABELS,
   PRESET_LABELS,
+  SCORING_METHODS,
   classifyPreset,
   describeEvaluationProfile,
   type EvaluationProfile,
   type EvaluationProfileConfig,
-  type ScoringMethod,
 } from '@/lib/evaluation-profile';
 
 type Preview = {
@@ -35,7 +36,7 @@ const PRESET_HINTS = {
   simple:
     'Solo puntos directos y la nota es la suma de los puntos. Para quien empieza o no usa competencias.',
   mixed:
-    'Puntos directos y competencias, cada actividad con el suyo; la nota sale de las categorías del plan. Así funcionaba el registro hasta ahora.',
+    'Puntos directos, rúbrica, lista de cotejo o escala; eliges un método por actividad. La nota sale de las categorías del plan.',
 } as const;
 
 export function EvaluationProfilePanel({
@@ -79,9 +80,7 @@ export function EvaluationProfilePanel({
     if (has && draft.grading.methods.length === 1) return;
     const methods = has
       ? draft.grading.methods.filter((item) => item !== method)
-      : (['points', 'rubric'] as ScoringMethod[]).filter(
-          (item) => item === method || draft.grading.methods.includes(item),
-        );
+      : SCORING_METHODS.filter((item) => item === method || draft.grading.methods.includes(item));
     const defaultMethod = methods.includes(draft.grading.defaultMethod)
       ? draft.grading.defaultMethod
       : methods[0]!;
@@ -137,7 +136,7 @@ export function EvaluationProfilePanel({
           <legend>
             <strong>1. ¿Cómo se califica una actividad?</strong>
           </legend>
-          {(['points', 'rubric'] as ScoringMethod[]).map((method) => (
+          {SCORING_METHODS.map((method) => (
             <label className="check-label" key={method}>
               <input
                 type="checkbox"
@@ -150,7 +149,7 @@ export function EvaluationProfilePanel({
               {METHOD_LABELS[method]}
             </label>
           ))}
-          {draft.grading.methods.length === 2 && (
+          {draft.grading.methods.length > 1 && (
             <label>
               Método marcado al crear una actividad
               <select

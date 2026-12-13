@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS activities (
  title text NOT NULL CHECK(length(title)>0), activity_date date NOT NULL,
  block integer NOT NULL DEFAULT 1 CHECK(block BETWEEN 1 AND 12),
  max_points numeric NOT NULL CHECK(max_points>0 AND max_points<=10000),
- scoring_mode text NOT NULL DEFAULT 'points' CHECK(scoring_mode IN ('points','rubric')),
+ scoring_mode text NOT NULL DEFAULT 'points',
  rubric jsonb NOT NULL DEFAULT '[]'::jsonb, indicator_points jsonb NOT NULL DEFAULT '[]'::jsonb, description text NOT NULL DEFAULT '',
  sequence_code text NOT NULL DEFAULT '', sequence_activity_id text, sequence_planned_period text NOT NULL DEFAULT '', evidence text NOT NULL DEFAULT '',
  instrument text NOT NULL DEFAULT '', activity_purpose text NOT NULL DEFAULT '',
@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS activities (
 );
 ALTER TABLE activities DROP CONSTRAINT IF EXISTS activities_category_check;
 ALTER TABLE activities ADD CONSTRAINT activities_category_check CHECK(category IN ('exam','participation','notebook','sequence','homework','extra'));
+ALTER TABLE activities DROP CONSTRAINT IF EXISTS activities_scoring_mode_check;
+ALTER TABLE activities ADD CONSTRAINT activities_scoring_mode_check CHECK(scoring_mode IN ('points','rubric','checklist','scale'));
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS shared_id uuid;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS sequence_code text NOT NULL DEFAULT '';
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS sequence_activity_id text;
@@ -362,3 +364,20 @@ CREATE TABLE IF NOT EXISTS evaluation_profiles (
  created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(owner_id,school_year,version)
 );
+CREATE TABLE IF NOT EXISTS student_followups (
+ id uuid PRIMARY KEY,
+ owner_id text NOT NULL,
+ course_id uuid NOT NULL,
+ student_id uuid NOT NULL,
+ period text NOT NULL DEFAULT 'P2',
+ entry_date date NOT NULL,
+ kind text NOT NULL CHECK(kind IN ('nota_docente','reunion_padres','acuerdo','plan_refuerzo','orientacion')),
+ visibility text NOT NULL DEFAULT 'docente' CHECK(visibility IN ('docente','padres','direccion','todos')),
+ title text NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
+ notes text NOT NULL DEFAULT '',
+ resolved boolean NOT NULL DEFAULT false,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_student_followups_student ON student_followups(owner_id,course_id,student_id,entry_date DESC,created_at DESC);

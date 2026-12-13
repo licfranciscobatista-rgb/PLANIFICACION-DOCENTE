@@ -3,6 +3,9 @@ import { AccessError, demoMode, requireOwner } from '@/lib/auth';
 import { getDatabase } from '@/lib/db';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
+import { buildCourseFinalPdf, buildStudentFamilyPdf } from '@/lib/student-reports-pdf';
+import { profileChangesGrade } from '@/lib/profile-grade';
+import { numericPeriodScore } from '@/lib/student-profile';
 import {
   AppError,
   ActivityInput,
@@ -122,8 +125,98 @@ export async function GET(req: NextRequest) {
           q.get('courseId') || '',
           q.get('studentId') || '',
           q.get('period') || undefined,
+          { includeBenchmark: q.get('includeBenchmark') === '1' },
         );
         break;
+      case 'student-followups':
+        data = await service.studentFollowups(
+          owner,
+          q.get('courseId') || '',
+          q.get('studentId') || '',
+        );
+        break;
+      case 'course-executive-report':
+        data = await service.courseExecutiveReport(
+          owner,
+          q.get('courseId') || '',
+          q.get('period') || undefined,
+        );
+        break;
+      case 'student-family-pdf': {
+        const courseId = q.get('courseId') || '';
+        const studentId = q.get('studentId') || '';
+        const period = q.get('period') || undefined;
+        if (!courseId || !studentId)
+          throw new AppError(400, 'Selecciona un curso y un estudiante para generar el PDF.');
+        const [report, followups, teacherProfile, boot] = await Promise.all([
+          service.report(owner, courseId, studentId, period),
+          service.studentFollowups(owner, courseId, studentId),
+          service.teacherProfile(owner),
+          service.bootstrap(owner),
+        ]);
+        const useProfile = profileChangesGrade(boot.evaluationProfile.config);
+        const orderedPlans = [...boot.plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
+        const periodEvolution = [];
+        for (const p of orderedPlans) {
+          const rep =
+            p.period === report.plan.period
+              ? report
+              : await service.report(owner, courseId, studentId, p.period);
+          periodEvolution.push({
+            period: p.period,
+            score: numericPeriodScore(rep, useProfile),
+            attendance: rep.attendance.percent,
+          });
+        }
+        const bytes = await buildStudentFamilyPdf({
+          report,
+          periodEvolution,
+          followups,
+          teacherProfile,
+          useProfileGrade: useProfile,
+          passingScore: boot.evaluationProfile.config.scale.passingScore,
+          demo: demoMode,
+        });
+        const safeCode = report.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+        const filename = `informe-padres-${safeCode}-n${report.student.number}-${report.plan.period.toLowerCase()}.pdf`;
+        const body = new ArrayBuffer(bytes.byteLength);
+        new Uint8Array(body).set(bytes);
+        return new NextResponse(body, {
+          headers: {
+            ...headers,
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+            'Content-Length': String(bytes.byteLength),
+          },
+        });
+      }
+      case 'course-final-pdf': {
+        const courseId = q.get('courseId') || '';
+        const period = q.get('period') || undefined;
+        if (!courseId)
+          throw new AppError(400, 'Selecciona un curso para descargar el reporte final.');
+        const [executive, teacherProfile] = await Promise.all([
+          service.courseExecutiveReport(owner, courseId, period),
+          service.teacherProfile(owner),
+        ]);
+        const bytes = await buildCourseFinalPdf({
+          executive,
+          teacherProfile,
+          demo: demoMode,
+        });
+        const safeCode = executive.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+        const filename = `reporte-final-direccion-${safeCode}-${executive.period.toLowerCase()}.pdf`;
+        const body = new ArrayBuffer(bytes.byteLength);
+        new Uint8Array(body).set(bytes);
+        return new NextResponse(body, {
+          headers: {
+            ...headers,
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+            'Content-Length': String(bytes.byteLength),
+          },
+        });
+      }
       case 'competency-summary':
         data = await service.competencySummary(owner, q.get('courseId') || '');
         break;
@@ -317,6 +410,14 @@ export async function POST(req: NextRequest) {
       case 'roster': {
         const input = body.input as { courseId: string; rows: RosterRow[] };
         data = await service.importRoster(owner, input.courseId, input.rows);
+        break;
+      }
+      case 'save-student-followup':
+        data = await service.saveStudentFollowup(owner, body.input);
+        break;
+      case 'delete-student-followup': {
+        const input = body.input as { id?: unknown } | null;
+        data = await service.deleteStudentFollowup(owner, input?.id);
         break;
       }
       default:

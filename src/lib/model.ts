@@ -20,6 +20,7 @@ export type LessonType =
 export type ClassLessonType = LessonType | 'importada';
 export type EvaluationPurpose = 'diagnostica' | 'formativa' | 'sumativa' | 'formativa_sumativa';
 export type SessionStatus = 'programada' | 'no_impartida' | 'impartida' | 'no_programada';
+export type ScoringMethod = 'points' | 'rubric' | 'checklist' | 'scale';
 export interface Student {
   id: string;
   courseId: string;
@@ -210,7 +211,7 @@ export interface CourseSequencePlan {
   endDate: string;
   assessmentPeriod: EvaluationPeriodKey | null;
   assessmentCategory: CourseAssessmentCategory | null;
-  assessmentMethod: 'pending' | 'points' | 'rubric';
+  assessmentMethod: 'pending' | ScoringMethod;
   assessmentFormat: string;
   activityId: string | null;
   revision: number;
@@ -238,7 +239,7 @@ export interface CourseSequencePlanInput {
   endDate: string;
   assessmentPeriod: EvaluationPeriodKey | null;
   assessmentCategory: CourseAssessmentCategory | null;
-  assessmentMethod: 'pending' | 'points' | 'rubric';
+  assessmentMethod: 'pending' | ScoringMethod;
   assessmentFormat: string;
 }
 export interface EvaluationPlan {
@@ -494,7 +495,7 @@ export interface Activity {
   createdAt: string | null;
   block: number;
   maxPoints: number;
-  scoringMode: 'points' | 'rubric';
+  scoringMode: ScoringMethod;
   rubric: RubricCriterion[];
   indicatorPoints: ActivityIndicatorPoint[];
   description: string;
@@ -509,6 +510,7 @@ export interface Activity {
   activeForGrading?: boolean;
   quickCapture?: boolean;
   evaluationConfigured?: boolean;
+  gradingStarted?: boolean;
   specificCompetencyId?: string | null;
   revision: number;
 }
@@ -521,7 +523,7 @@ export interface ActivityInput {
   date: string;
   block?: number;
   maxPoints: number;
-  scoringMode?: 'points' | 'rubric';
+  scoringMode?: ScoringMethod;
   rubric?: RubricCriterion[];
   description?: string;
   sequenceCode?: string;
@@ -632,7 +634,9 @@ export interface CompetencyScore {
   label: string;
   points: number;
   possible: number;
+  observedPossible?: number;
   percentage: number | null;
+  observedPercentage?: number | null;
   graded: number;
   pending: number;
 }
@@ -727,7 +731,7 @@ export interface StudentReport {
     quickCapture?: boolean;
     rubric: RubricCriterion[];
     indicatorPoints: ActivityIndicatorPoint[];
-    scoringMode: 'points' | 'rubric';
+    scoringMode: ScoringMethod;
     competency: CompetencyKey | null;
     specificCompetencyId?: string | null;
     sequenceCode: string;
@@ -757,9 +761,106 @@ export interface ServiceOptions {
   demoNote?: string;
   readOnly?: boolean;
 }
+export type FollowupKind =
+  | 'nota_docente'
+  | 'reunion_padres'
+  | 'acuerdo'
+  | 'plan_refuerzo'
+  | 'orientacion';
+export type FollowupVisibility = 'docente' | 'padres' | 'direccion' | 'todos';
+export interface StudentFollowup {
+  id: string;
+  courseId: string;
+  studentId: string;
+  period: string;
+  entryDate: string;
+  kind: FollowupKind;
+  visibility: FollowupVisibility;
+  title: string;
+  notes: string;
+  resolved: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface StudentFollowupInput {
+  id?: string;
+  courseId: string;
+  studentId: string;
+  period: string;
+  entryDate: string;
+  kind: FollowupKind;
+  visibility: FollowupVisibility;
+  title: string;
+  notes?: string;
+  resolved?: boolean;
+}
+export interface StudentCourseBenchmark {
+  studentCount: number;
+  averageGrade: number | null;
+  averageAttendance: number | null;
+  averageParticipation: number | null;
+  averageBehavior: number | null;
+  averageDiscipline: number | null;
+  averageCompletion: number | null;
+  competencies: { key: CompetencyKey; label: string; averagePercentage: number | null }[];
+  categories: { key: CategoryKey; label: string; averagePoints: number | null; weight: number }[];
+}
+export type StudentRiskLevel = 'en_ruta' | 'atencion' | 'apoyo_prioritario';
+export interface CourseExecutiveReport {
+  course: { id: string; code: string; name: string };
+  period: string;
+  availablePeriods: string[];
+  passingScore: number;
+  summary: {
+    totalStudents: number;
+    activeStudents: number;
+    inactiveStudents: number;
+    averageGrade: number | null;
+    passingCount: number;
+    failingCount: number;
+    pendingCount: number;
+    passingRate: number | null;
+    averageAttendance: number | null;
+    taughtSessions: number;
+    scheduledSessions: number;
+    atRiskCount: number;
+    attentionCount: number;
+    onTrackCount: number;
+  };
+  gradeDistribution: { bucket: string; label: string; count: number; color: string }[];
+  competencyAverages: {
+    key: CompetencyKey;
+    label: string;
+    averagePercentage: number | null;
+    evaluatedStudents: number;
+  }[];
+  periodTrends: {
+    period: string;
+    averageGrade: number | null;
+    passingRate: number | null;
+    averageAttendance: number | null;
+  }[];
+  students: {
+    student: Student;
+    periodGrades: Record<string, number | null>;
+    selectedGrade: number | null;
+    selectedGradeLabel: string;
+    finalAverage: number | null;
+    attendancePercent: number | null;
+    absences: number;
+    tardies: number;
+    gradedActivities: number;
+    totalActivities: number;
+    riskLevel: StudentRiskLevel;
+    riskReasons: string[];
+    directionFollowups: number;
+  }[];
+  generatedAt: string;
+}
 export interface StudentReport {
   parts?: PeriodPartSummary[];
   profileGrade?: import('./profile-grade').ProfileGrade;
+  courseBenchmark?: StudentCourseBenchmark;
 }
 export class AppError extends Error {
   constructor(

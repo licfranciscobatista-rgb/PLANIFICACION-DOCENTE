@@ -1097,6 +1097,150 @@ test('la elección por competencias queda guardada como rúbrica pendiente y no 
   );
 });
 
+test('cotejo y escala guardan selecciones, admiten cambios antes de calificar y bloquean después', async () => {
+  const instrumentOwner = 'alternative-instruments';
+  const course = (await service.bootstrap(instrumentOwner)).courses.find(
+    (item) => item.code === '5A',
+  )!;
+  const createActivity = async (title: string) =>
+    (
+      await service.createSharedActivity(instrumentOwner, {
+        courseIds: [course.id],
+        activity: {
+          category: 'sequence',
+          title,
+          date: '2026-11-20',
+          maxPoints: 10,
+          requestId: randomUUID(),
+        },
+      })
+    )[0]!;
+  const configure = (
+    activity: Activity,
+    scoringMode: 'checklist' | 'scale',
+    rubric: Activity['rubric'],
+  ) =>
+    service.configureActivityEvaluation(instrumentOwner, {
+      requestId: randomUUID(),
+      activityId: activity.id,
+      revision: activity.revision,
+      scoringMode,
+      instrument: scoringMode === 'checklist' ? 'Lista de cotejo' : 'Escala de valoración',
+      indicatorPoints: [],
+      rubric,
+    });
+
+  const checklistActivity = await createActivity('Cotejo');
+  const checklistCriteria: Activity['rubric'] = [1, 2].map((number) => ({
+    id: `check:${checklistActivity.id}:${number}`,
+    label: `Criterio ${number}`,
+    weight: 5,
+    levels: [
+      { label: 'No logrado', points: 0 },
+      { label: 'Logrado', points: 1 },
+    ],
+  }));
+  const checklist = (await configure(checklistActivity, 'checklist', checklistCriteria))[0]!;
+  const checklistStudent = (await service.grades(instrumentOwner, checklist.id)).rows[0]!;
+  const partialReceipt = await service.saveGrades(instrumentOwner, {
+    requestId: randomUUID(),
+    activityId: checklist.id,
+    revision: checklist.revision,
+    rows: [
+      {
+        studentId: checklistStudent.studentId,
+        score: null,
+        criterionLevels: { [checklistCriteria[0]!.id]: 1 },
+      },
+    ],
+  });
+  const partiallyGraded = await service.grades(instrumentOwner, checklist.id);
+  assert.equal(partiallyGraded.activity.gradingStarted, true);
+  assert.equal(partiallyGraded.rows[0]!.score, null, 'una selección parcial queda pendiente');
+  await assert.rejects(
+    configure(partiallyGraded.activity, 'scale', [
+      {
+        id: `scale:${checklist.id}`,
+        label: 'Desempeño',
+        weight: 10,
+        levels: [
+          { label: 'Inicial', points: 0 },
+          { label: 'Logrado', points: 10 },
+        ],
+      },
+    ]),
+    /instrumento y criterios quedaron bloqueados/,
+  );
+  await service.saveGrades(instrumentOwner, {
+    requestId: randomUUID(),
+    activityId: checklist.id,
+    revision: partialReceipt.revision,
+    rows: [
+      {
+        studentId: checklistStudent.studentId,
+        score: null,
+        criterionLevels: {
+          [checklistCriteria[0]!.id]: 0,
+          [checklistCriteria[1]!.id]: 0,
+        },
+      },
+    ],
+  });
+  assert.equal((await service.grades(instrumentOwner, checklist.id)).rows[0]!.score, 0);
+
+  const scaleActivity = await createActivity('Escala');
+  const scaleCriterion: Activity['rubric'][number] = {
+    id: `scale:${scaleActivity.id}`,
+    label: 'Desempeño',
+    weight: 5,
+    levels: [
+      { label: 'Inicial', points: 0 },
+      { label: 'En proceso', points: 1 },
+      { label: 'Logrado', points: 2 },
+    ],
+  };
+  const initialScale = (await configure(scaleActivity, 'scale', [scaleCriterion]))[0]!;
+  const changedBeforeGrading = (
+    await configure(initialScale, 'checklist', [
+      {
+        id: `check:${scaleActivity.id}`,
+        label: 'Criterio',
+        weight: 10,
+        levels: [
+          { label: 'No logrado', points: 0 },
+          { label: 'Logrado', points: 1 },
+        ],
+      },
+    ])
+  )[0]!;
+  const scale = (await configure(changedBeforeGrading, 'scale', [scaleCriterion]))[0]!;
+  const scaleStudent = (await service.grades(instrumentOwner, scale.id)).rows[0]!;
+  await service.saveGrades(instrumentOwner, {
+    requestId: randomUUID(),
+    activityId: scale.id,
+    revision: scale.revision,
+    rows: [{ studentId: scaleStudent.studentId, score: null, criterionLevels: null }],
+  });
+  const pendingScale = await service.grades(instrumentOwner, scale.id);
+  assert.equal(pendingScale.activity.gradingStarted, false, 'guardar una fila vacía no bloquea');
+  const readyScale = (await configure(pendingScale.activity, 'scale', [scaleCriterion]))[0]!;
+  await service.saveGrades(instrumentOwner, {
+    requestId: randomUUID(),
+    activityId: readyScale.id,
+    revision: readyScale.revision,
+    rows: [
+      {
+        studentId: scaleStudent.studentId,
+        score: null,
+        criterionLevels: { [scaleCriterion.id]: 1 },
+      },
+    ],
+  });
+  const scaleGrades = await service.grades(instrumentOwner, scale.id);
+  assert.equal(scaleGrades.rows[0]!.score, 5);
+  assert.equal(scaleGrades.activity.gradingStarted, true);
+});
+
 test('una actividad evaluada en P2 conserva el vínculo exacto con una clase planificada en P1', async () => {
   const bootstrap = await service.bootstrap(owner);
   assert.equal(bootstrap.plan.period, 'P2');

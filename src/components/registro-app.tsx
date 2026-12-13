@@ -61,6 +61,13 @@ const ReportPanel = dynamic(() => import('./reports'), {
     </div>
   ),
 });
+const ExecutiveReportPanel = dynamic(() => import('./executive-report'), {
+  loading: () => (
+    <div className="loading-state">
+      <LoaderCircle className="spin" /> Cargando reporte final…
+    </div>
+  ),
+});
 
 type View =
   | 'home'
@@ -80,6 +87,7 @@ type View =
   | 'activities'
   | 'students'
   | 'reports'
+  | 'executive-report'
   | 'history'
   | 'settings'
   | 'account';
@@ -161,6 +169,7 @@ export default function RegistroApp({
     view === 'teacher-profile' ||
     view === 'students-general' ||
     view === 'student-profile' ||
+    view === 'executive-report' ||
     view === 'account';
   const effectiveTeacherName = data?.teacherProfile.fullName || teacherName;
   const viewLabel: Record<View, string> = {
@@ -181,6 +190,7 @@ export default function RegistroApp({
     activities: 'Actividades',
     students: 'Lista del curso',
     reports: 'Informe por estudiante',
+    'executive-report': 'Reporte final a Dirección',
     history: 'Historial y respaldo',
     settings: 'Plan de evaluación',
     account: 'Cuenta',
@@ -685,6 +695,17 @@ export default function RegistroApp({
               <span>Informe por estudiante</span>
               {view === 'reports' && <span className="active-dot" />}
             </button>
+            <button
+              type="button"
+              aria-label="Reporte final a Dirección"
+              title="Reporte final a Dirección"
+              className={'nav-item' + (view === 'executive-report' ? ' active' : '')}
+              onClick={() => go('executive-report')}
+            >
+              <ShieldCheck size={19} />
+              <span>Reporte a Dirección</span>
+              {view === 'executive-report' && <span className="active-dot" />}
+            </button>
             <div className="nav-divider-label">HERRAMIENTAS</div>
             {nav
               .filter((item) => ['history', 'settings'].includes(item.id))
@@ -1000,6 +1021,7 @@ export default function RegistroApp({
                     onOpenActivities={openActivities}
                     onConfigureActivity={openActivityEvaluation}
                     onOpenPlan={() => go('settings')}
+                    onChange={boot.reload}
                   />
                 )}
                 {view === 'quick-grades' && course && (
@@ -1048,12 +1070,15 @@ export default function RegistroApp({
                     course={course}
                     studentId={profileStudentId}
                     plans={data.plans}
+                    activePeriod={data.plan.period}
+                    teacherProfile={data.teacherProfile}
                     onBack={() => go(profileReturnView)}
                     onSelectStudent={setProfileStudentId}
                     onOpenReport={() => {
                       go('reports', course.id);
                       setReportStudentId(profileStudentId);
                     }}
+                    onOpenExecutiveReport={() => go('executive-report', course.id)}
                   />
                 )}
                 {view === 'reports' && course && (
@@ -1062,6 +1087,17 @@ export default function RegistroApp({
                     course={course}
                     plan={data.plan}
                     initialStudentId={reportStudentId}
+                  />
+                )}
+                {view === 'executive-report' && course && (
+                  <ExecutiveReportPanel
+                    key={course.id}
+                    courses={data.courses}
+                    course={course}
+                    activePeriod={data.plan.period}
+                    teacherProfile={data.teacherProfile}
+                    onSelectCourse={(nextId) => setCourseId(nextId)}
+                    onOpenStudentProfile={openStudentProfile}
                   />
                 )}
                 {view === 'history' && <HistoryPanel />}

@@ -517,6 +517,7 @@ export default function CoursesPanel({
                     onConfigureActivities(selected.id, activityId)
                   }
                   onOpenPlan={() => onConfigurePlan(plan.period)}
+                  onChange={onChange}
                 />
               </>,
               'actividad o nota directa',

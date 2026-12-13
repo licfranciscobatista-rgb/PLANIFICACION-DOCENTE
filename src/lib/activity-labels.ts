@@ -14,7 +14,12 @@ export function activityCategoryLabel(category: ActivityCategoryKey | string): s
 }
 
 export function activityMethodLabel(activity: Pick<Activity, 'scoringMode'>): string {
-  return activity.scoringMode === 'rubric' ? 'competencias' : 'puntos directos';
+  return {
+    points: 'puntos directos',
+    rubric: 'rúbrica',
+    checklist: 'lista de cotejo',
+    scale: 'escala de valoración',
+  }[activity.scoringMode];
 }
 
 export function activityDateLabel(date: string | null | undefined): string {

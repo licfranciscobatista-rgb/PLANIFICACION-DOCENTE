@@ -32,6 +32,13 @@ const marks: [AttendanceMark, string][] = [
   ['E', 'Excusa'],
   ['R', 'Retiro voluntario'],
 ];
+const quickObservationOptions = [
+  'Participación destacada',
+  'Requiere apoyo académico',
+  'Situación de convivencia',
+  'Acuerdo de seguimiento',
+  'Contactar a la familia',
+];
 function schoolLocalTime() {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'America/Santo_Domingo',
@@ -1418,16 +1425,41 @@ function AttendanceCapture({
                             </span>
                           </td>
                           <td>
-                            <input
-                              aria-label={'Observación ' + r.name}
-                              placeholder="Opcional"
-                              maxLength={500}
-                              value={rating?.comment ?? ''}
-                              disabled={!eligible}
-                              onChange={(e) =>
-                                assessmentRow(r.studentId, { comment: e.target.value })
-                              }
-                            />
+                            <div className="attendance-observation-cell">
+                              <select
+                                aria-label={'Opción rápida de observación ' + r.name}
+                                defaultValue=""
+                                disabled={!eligible}
+                                onChange={(e) => {
+                                  const choice = e.currentTarget.value;
+                                  if (!choice) return;
+                                  const current = rating?.comment?.trim() ?? '';
+                                  const parts = current.split(/\s*;\s*/).filter(Boolean);
+                                  if (!parts.includes(choice)) parts.push(choice);
+                                  assessmentRow(r.studentId, {
+                                    comment: parts.join('; ').slice(0, 500),
+                                  });
+                                  e.currentTarget.value = '';
+                                }}
+                              >
+                                <option value="">Añadir opción rápida…</option>
+                                {quickObservationOptions.map((option) => (
+                                  <option key={option} value={option}>
+                                    {option}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                aria-label={'Observación ' + r.name}
+                                placeholder="Añadir detalle opcional"
+                                maxLength={500}
+                                value={rating?.comment ?? ''}
+                                disabled={!eligible}
+                                onChange={(e) =>
+                                  assessmentRow(r.studentId, { comment: e.target.value })
+                                }
+                              />
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1508,6 +1540,7 @@ export function GradesPanel({
   onOpenActivities,
   onConfigureActivity,
   onOpenPlan,
+  onChange,
 }: {
   mode: 'activities' | 'quick';
   course: Course;
@@ -1517,6 +1550,7 @@ export function GradesPanel({
   onOpenActivities: () => void;
   onConfigureActivity: (activityId: string, courseId: string) => void;
   onOpenPlan: () => void;
+  onChange?: () => void;
 }) {
   const [quickCapture, setQuickCapture] = useState<PeriodSheetCaptureKey | null>(null);
   const [matrixOpen, setMatrixOpen] = useState(false);
@@ -1704,6 +1738,8 @@ export function GradesPanel({
               course={course}
               onOpenActivities={onOpenActivities}
               onConfigureActivity={onConfigureActivity}
+              onReload={remote.reload}
+              onChange={onChange}
             />
           ) : (
             <Loader error={remote.error} />
@@ -1717,11 +1753,15 @@ function GradeCapture({
   initial,
   course,
   onConfigureActivity,
+  onReload,
+  onChange,
 }: {
   initial: GradesView;
   course: Course;
   onOpenActivities: () => void;
   onConfigureActivity: (activityId: string, courseId: string) => void;
+  onReload: () => void;
+  onChange?: () => void;
 }) {
   const activity = initial.activity;
   const draft = useDraft('grades:' + activity.id, initial.rows, activity.revision);
@@ -1791,6 +1831,8 @@ function GradeCapture({
         })),
       });
       draft.saved(receipt.revision);
+      onReload();
+      onChange?.();
       setMessage(
         'Calificaciones guardadas · ' +
           receipt.savedRows +
@@ -1832,24 +1874,25 @@ function GradeCapture({
         </div>
         <div className="metric">
           <span>Instrumento</span>
-          <strong className="small-value">
-            {activity.scoringMode === 'rubric' ? 'Rúbrica' : 'Puntos directos'}
-          </strong>
+          <strong className="small-value">{activityMethodLabel(activity)}</strong>
         </div>
       </div>
       {activity.scoringMode === 'points' && (
         <div className="notice grade-direct-mode-note">
           <span>
-            Esta actividad está configurada con puntos directos; por eso aquí no aparecen
-            competencias, indicadores ni niveles de logro.
+            {activity.gradingStarted
+              ? 'La actividad ya comenzó a calificarse; su instrumento quedó bloqueado.'
+              : 'Esta actividad está configurada con puntos directos; por eso aquí no aparecen criterios ni niveles de logro.'}
           </span>
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => onConfigureActivity(activity.id, course.id)}
-          >
-            Configurar esta actividad por competencias
-          </button>
+          {!activity.gradingStarted && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => onConfigureActivity(activity.id, course.id)}
+            >
+              Cambiar instrumento
+            </button>
+          )}
         </div>
       )}
       <DraftNotice
@@ -1879,31 +1922,40 @@ function GradeCapture({
                 <tr>
                   <th>N.º</th>
                   <th>Estudiante</th>
-                  {activity.scoringMode === 'rubric' &&
+                  {activity.scoringMode !== 'points' &&
                     activity.rubric.map((c) => (
                       <th key={c.id}>
                         <span>{c.label}</span>
-                        <small className="cell-description">
-                          Competencia:{' '}
-                          {COMPETENCY_GROUPS.find((g) => g.key === c.competency)?.label ??
-                            c.competency ??
-                            'Pendiente'}
-                        </small>
-                        <small className="cell-description">
-                          Indicador:{' '}
-                          {c.indicator ||
-                            activity.indicatorPoints.find(
-                              (item) => item.indicatorId === c.indicatorId,
-                            )?.label ||
-                            'Pendiente'}
-                        </small>
+                        {activity.scoringMode === 'rubric' && (
+                          <>
+                            <small className="cell-description">
+                              Competencia:{' '}
+                              {COMPETENCY_GROUPS.find((g) => g.key === c.competency)?.label ??
+                                c.competency ??
+                                'Pendiente'}
+                            </small>
+                            <small className="cell-description">
+                              Indicador:{' '}
+                              {c.indicator ||
+                                activity.indicatorPoints.find(
+                                  (item) => item.indicatorId === c.indicatorId,
+                                )?.label ||
+                                'Pendiente'}
+                            </small>
+                          </>
+                        )}
                         <details className="grade-criterion-help">
-                          <summary>Ver niveles</summary>
+                          <summary>
+                            {activity.scoringMode === 'checklist' ? 'Ver opciones' : 'Ver niveles'}
+                          </summary>
                           <div>
                             {c.levels.map((item, index) => (
                               <p key={`${item.label}-${index}`}>
                                 <strong>
-                                  {item.label} · {item.points}
+                                  {item.label} ·{' '}
+                                  {activity.scoringMode === 'rubric'
+                                    ? item.points
+                                    : item.points * (c.weight ?? 1)}
                                 </strong>
                                 {item.description && <span>{item.description}</span>}
                               </p>
@@ -1926,7 +1978,7 @@ function GradeCapture({
                     <tr key={r.studentId}>
                       <td className="row-number">{String(r.number).padStart(2, '0')}</td>
                       <td className="student-name">{r.name}</td>
-                      {activity.scoringMode === 'rubric' &&
+                      {activity.scoringMode !== 'points' &&
                         activity.rubric.map((c) => {
                           const selected = r.criterionLevels?.[c.id];
                           return (
@@ -1939,7 +1991,12 @@ function GradeCapture({
                                 <option value="">Pendiente</option>
                                 {c.levels.map((l, i) => (
                                   <option key={i} value={i}>
-                                    {l.label + ' (' + l.points + ')'}
+                                    {l.label +
+                                      ' (' +
+                                      (activity.scoringMode === 'rubric'
+                                        ? l.points
+                                        : l.points * (c.weight ?? 1)) +
+                                      ')'}
                                   </option>
                                 ))}
                               </select>

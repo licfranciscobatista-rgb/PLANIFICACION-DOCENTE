@@ -1,12 +1,56 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, FileText, Printer } from 'lucide-react';
-import { useRemote } from '@/lib/client';
-import type { Course, EvaluationPlan, StudentReport } from '@/lib/model';
+import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Building2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  Info,
+  LoaderCircle,
+  Printer,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { apiGet, useRemote } from '@/lib/client';
+import type {
+  Course,
+  EvaluationPlan,
+  StudentFollowup,
+  StudentReport,
+  TeacherProfile,
+} from '@/lib/model';
 import { profileChangesGrade } from '@/lib/profile-grade';
-import { attendanceEvents, gradedActivities, neighbours, periodGrade } from '@/lib/student-profile';
+import {
+  ATTENDANCE_STATUS_LABELS,
+  FOLLOWUP_KIND_LABELS,
+  FOLLOWUP_VISIBILITY_LABELS,
+  attendanceEvents,
+  filterFollowupsForAudience,
+  gradedActivities,
+  neighbours,
+  numericPeriodScore,
+  pendingActivities,
+  periodGrade,
+  studentRiskAssessment,
+} from '@/lib/student-profile';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import type { PeriodEvolutionPoint } from './student-profile-charts';
+
+const StudentProfileCharts = dynamic(() => import('./student-profile-charts'), {
+  loading: () => (
+    <div className="loading-state">
+      <LoaderCircle className="spin" size={18} /> Cargando gráficos del perfil…
+    </div>
+  ),
+});
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number | null) =>
@@ -35,23 +79,28 @@ const initials = (name: string) =>
     .join('')
     .toUpperCase() || 'E';
 
-const FIRST_EVENTS = 10;
-const FIRST_ACTIVITIES = 8;
+type ProfileAudience = 'docente' | 'padres' | 'direccion';
 
 export default function StudentProfilePanel({
   course,
   studentId,
   plans,
+  activePeriod,
+  teacherProfile,
   onBack,
   onSelectStudent,
   onOpenReport,
+  onOpenExecutiveReport,
 }: {
   course: Course;
   studentId: string;
   plans: EvaluationPlan[];
+  activePeriod?: string;
+  teacherProfile?: TeacherProfile;
   onBack: () => void;
   onSelectStudent: (studentId: string) => void;
   onOpenReport: () => void;
+  onOpenExecutiveReport?: () => void;
 }) {
   const student = course.students.find((item) => item.id === studentId);
   if (!student) {
@@ -71,9 +120,12 @@ export default function StudentProfilePanel({
       course={course}
       student={student}
       plans={plans}
+      activePeriod={activePeriod}
+      teacherProfile={teacherProfile}
       onBack={onBack}
       onSelectStudent={onSelectStudent}
       onOpenReport={onOpenReport}
+      onOpenExecutiveReport={onOpenExecutiveReport}
     />
   );
 }
@@ -82,48 +134,197 @@ function StudentProfileContent({
   course,
   student,
   plans,
+  activePeriod,
+  teacherProfile,
   onBack,
   onSelectStudent,
   onOpenReport,
+  onOpenExecutiveReport,
 }: {
   course: Course;
   student: Course['students'][number];
   plans: EvaluationPlan[];
+  activePeriod?: string;
+  teacherProfile?: TeacherProfile;
   onBack: () => void;
   onSelectStudent: (studentId: string) => void;
   onOpenReport: () => void;
+  onOpenExecutiveReport?: () => void;
 }) {
-  const useProfileGrade = profileChangesGrade(useEvaluationProfile());
-  const params = useMemo(
-    () => ({ courseId: course.id, studentId: student.id }),
-    [course.id, student.id],
-  );
-  const { data: report, error, loading } = useRemote<StudentReport>('report', params);
-  const [allEvents, setAllEvents] = useState(false);
-  const [allActivities, setAllActivities] = useState(false);
-  const { previous, next, position, total } = neighbours(course.students, student.id);
+  const evalProfile = useEvaluationProfile();
+  const useProfileGrade = profileChangesGrade(evalProfile);
+  const passingScore = evalProfile.scale.passingScore;
   const orderedPlans = useMemo(
     () => [...plans].sort((a, b) => a.startDate.localeCompare(b.startDate)),
     [plans],
   );
 
+  const [audience, setAudience] = useState<ProfileAudience>('docente');
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(activePeriod ?? '');
+  const [comparisonPeriods, setComparisonPeriods] = useState<string[]>(() => {
+    const initial = orderedPlans.some((plan) => plan.period === activePeriod)
+      ? activePeriod
+      : orderedPlans[0]?.period;
+    return initial ? [initial] : [];
+  });
+  const [recordList, setRecordList] = useState<'attendance' | 'activities' | null>(null);
+
+  const reportParams = useMemo(() => {
+    const base: Record<string, string | number> = {
+      courseId: course.id,
+      studentId: student.id,
+      includeBenchmark: 1,
+    };
+    if (selectedPeriod) base.period = selectedPeriod;
+    return base;
+  }, [course.id, student.id, selectedPeriod]);
+
+  const { data: report, error, loading } = useRemote<StudentReport>('report', reportParams);
+
+  const followupParams = useMemo(
+    () => ({ courseId: course.id, studentId: student.id }),
+    [course.id, student.id],
+  );
+  const followupsRemote = useRemote<StudentFollowup[]>('student-followups', followupParams);
+
+  const [periodReports, setPeriodReports] = useState<Record<string, StudentReport>>({});
+  useEffect(() => {
+    setRecordList(null);
+    setPeriodReports({});
+  }, [course.id, student.id]);
+
+  useEffect(() => {
+    const plansToLoad = orderedPlans.filter(
+      (plan) =>
+        comparisonPeriods.includes(plan.period) &&
+        plan.period !== selectedPeriod &&
+        !periodReports[plan.period],
+    );
+    if (!plansToLoad.length) return;
+    const controller = new AbortController();
+    Promise.all(
+      plansToLoad.map(async (plan) => {
+        try {
+          const rep = await apiGet<StudentReport>(
+            'report',
+            { courseId: course.id, studentId: student.id, period: plan.period },
+            controller.signal,
+          );
+          return [plan.period, rep] as const;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((entries) => {
+      if (controller.signal.aborted) return;
+      const next: Record<string, StudentReport> = {};
+      for (const entry of entries) {
+        if (entry) next[entry[0]] = entry[1];
+      }
+      if (Object.keys(next).length) setPeriodReports((current) => ({ ...current, ...next }));
+    });
+    return () => controller.abort();
+  }, [course.id, student.id, orderedPlans, comparisonPeriods, selectedPeriod, periodReports]);
+
+  const effectivePeriodReports = useMemo(() => {
+    if (!report) return periodReports;
+    return { ...periodReports, [report.plan.period]: report };
+  }, [periodReports, report]);
+
+  const periodEvolution: PeriodEvolutionPoint[] = useMemo(
+    () =>
+      orderedPlans.map((plan) => {
+        const rep = effectivePeriodReports[plan.period];
+        return {
+          period: plan.period,
+          score: rep ? numericPeriodScore(rep, useProfileGrade) : null,
+          attendance: rep?.attendance.percent ?? null,
+        };
+      }),
+    [orderedPlans, effectivePeriodReports, useProfileGrade],
+  );
+
+  const previousPeriodScore = useMemo(() => {
+    if (!report) return null;
+    const idx = orderedPlans.findIndex((item) => item.period === report.plan.period);
+    if (idx <= 0) return null;
+    const prevPlan = orderedPlans[idx - 1];
+    const prevRep = prevPlan ? effectivePeriodReports[prevPlan.period] : undefined;
+    return prevRep ? numericPeriodScore(prevRep, useProfileGrade) : null;
+  }, [orderedPlans, effectivePeriodReports, report, useProfileGrade]);
+
+  const { previous, next, position, total } = neighbours(course.students, student.id);
+
   const events = report ? attendanceEvents(report.timeline) : [];
   const graded = report ? gradedActivities(report.grades) : [];
+  const pending = report ? pendingActivities(report.grades) : [];
   const grade = report ? periodGrade(report, useProfileGrade) : null;
+  const risk = report
+    ? studentRiskAssessment(report, {
+        passingScore,
+        useProfileGrade,
+        previousPeriodScore,
+      })
+    : null;
+  const hasAssessmentEvidence = Boolean(
+    report &&
+    (report.attendance.percent !== null ||
+      report.grades.some((item) => item.score !== null) ||
+      report.competencies.some((item) => item.graded > 0) ||
+      report.categories.some((item) => item.graded > 0)),
+  );
   const categoryLabels = new Map<string, string>([
     ...(report?.plan.categories ?? []).map((category) => [category.key, category.label] as const),
     ['extra', 'Puntos extra'] as const,
   ]);
 
+  const allFollowups = followupsRemote.data ?? [];
+  const visibleFollowups = filterFollowupsForAudience(allFollowups, audience);
+
+  const familyPdfUrl = report
+    ? `/api/registro?${new URLSearchParams({
+        action: 'student-family-pdf',
+        courseId: course.id,
+        studentId: student.id,
+        period: report.plan.period,
+      }).toString()}`
+    : '';
+
+  const annualAverage = useMemo(() => {
+    const annualPeriods = ['P1', 'P2', 'P3', 'P4'];
+    if (!annualPeriods.every((period) => orderedPlans.some((plan) => plan.period === period))) {
+      return null;
+    }
+    const scores = new Map(periodEvolution.map((item) => [item.period, item.score]));
+    const scored = annualPeriods.map((period) => scores.get(period));
+    const completed = scored.filter((value): value is number => typeof value === 'number');
+    if (completed.length !== annualPeriods.length) return null;
+    return (
+      Math.round((completed.reduce((sum, value) => sum + value, 0) / completed.length) * 100) / 100
+    );
+  }, [orderedPlans, periodEvolution]);
+
+  function toggleComparisonPeriod(period: string) {
+    setComparisonPeriods((current) => {
+      if (current.includes(period)) {
+        return current.length > 1 ? current.filter((item) => item !== period) : current;
+      }
+      return [...current, period];
+    });
+  }
+
   return (
-    <section className="student-profile" aria-labelledby="student-profile-title">
-      <div className="section-heading student-profile-heading">
+    <section
+      className={`student-profile student-profile-mode-${audience}`}
+      aria-labelledby="student-profile-title"
+    >
+      <div className="section-heading student-profile-heading no-print">
         <div className="student-profile-identity">
           <span className="student-profile-avatar" aria-hidden="true">
             {initials(student.name)}
           </span>
           <div>
-            <p className="eyebrow">ESTUDIANTES · PERFIL · {course.code}</p>
+            <p className="eyebrow">ESTUDIANTES · PERFIL 360° · {course.code}</p>
             <h1 id="student-profile-title">{student.name}</h1>
             <p className="muted">
               N.º {student.number} · ID {student.externalId} · {course.name}
@@ -158,6 +359,82 @@ function StudentProfileContent({
           >
             Siguiente <ChevronRight size={16} />
           </button>
+        </div>
+      </div>
+
+      {/* Selector de ámbito (3 vistas) + selector de período + acciones de salida */}
+      <div className="panel student-audience-bar no-print">
+        <div
+          className="audience-tabs"
+          role="tablist"
+          aria-label="Ámbito del reporte del estudiante"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={audience === 'docente'}
+            className={'audience-tab' + (audience === 'docente' ? ' active' : '')}
+            onClick={() => setAudience('docente')}
+          >
+            <UserCheck size={16} />
+            <span>
+              <strong>Mi vista docente</strong>
+              <small>Diagnóstico 360°, curso y notas privadas</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={audience === 'padres'}
+            className={'audience-tab' + (audience === 'padres' ? ' active' : '')}
+            onClick={() => setAudience('padres')}
+          >
+            <Users size={16} />
+            <span>
+              <strong>Para padres / tutores</strong>
+              <small>Presentación amigable y PDF familiar</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={audience === 'direccion'}
+            className={'audience-tab' + (audience === 'direccion' ? ' active' : '')}
+            onClick={() => setAudience('direccion')}
+          >
+            <Building2 size={16} />
+            <span>
+              <strong>Dirección / Supervisión</strong>
+              <small>Expediente oficial y cierre del curso</small>
+            </span>
+          </button>
+        </div>
+
+        <div className="audience-actions">
+          <label className="audience-period-picker">
+            <span>Período</span>
+            <select
+              value={selectedPeriod || report?.plan.period || ''}
+              onChange={(event) => setSelectedPeriod(event.target.value)}
+            >
+              {orderedPlans.map((plan) => (
+                <option key={plan.period} value={plan.period}>
+                  {plan.period} ({formatShortDate(plan.startDate)} – {formatShortDate(plan.endDate)}
+                  )
+                </option>
+              ))}
+            </select>
+          </label>
+          {audience === 'padres' && familyPdfUrl && (
+            <a className="button primary" href={familyPdfUrl} download>
+              <Download size={16} /> Descargar PDF para padres
+            </a>
+          )}
+          {audience === 'direccion' && onOpenExecutiveReport && (
+            <button className="button primary" type="button" onClick={onOpenExecutiveReport}>
+              <ShieldCheck size={16} /> Reporte final del curso
+            </button>
+          )}
           <button
             className="button secondary"
             type="button"
@@ -168,6 +445,40 @@ function StudentProfileContent({
           </button>
         </div>
       </div>
+
+      {/* Membrete institucional visible en modo Padres, Dirección y al imprimir */}
+      {report && (
+        <header
+          className={'profile-formal-header' + (audience === 'docente' ? ' print-only-block' : '')}
+        >
+          <div>
+            <p className="eyebrow">
+              {audience === 'padres'
+                ? 'INFORME VISUAL DE PROGRESO PARA PADRES Y TUTORES'
+                : audience === 'direccion'
+                  ? 'EXPEDIENTE INDIVIDUAL PARA DIRECCIÓN Y SUPERVISIÓN'
+                  : 'FICHA DE SEGUIMIENTO DOCENTE'}
+            </p>
+            <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
+            <p className="muted">
+              Docente: <strong>{teacherProfile?.fullName || 'Docente titular'}</strong>
+              {teacherProfile?.subject ? ` · Asignatura: ${teacherProfile.subject}` : ''}
+              {teacherProfile?.educationLevel ? ` · ${teacherProfile.educationLevel}` : ''}
+              {teacherProfile?.schoolYear ? ` · Año escolar ${teacherProfile.schoolYear}` : ''}
+            </p>
+          </div>
+          <div className="profile-formal-student">
+            <strong>{student.name}</strong>
+            <span>
+              Curso {course.code} ({course.name}) · N.º {student.number} · ID {student.externalId}
+            </span>
+            <span>
+              Período {report.plan.period} ({formatDate(report.plan.startDate)} al{' '}
+              {formatDate(report.plan.endDate)})
+            </span>
+          </div>
+        </header>
+      )}
 
       {error && (
         <div className="notice error" role="alert">
@@ -180,23 +491,108 @@ function StudentProfileContent({
         </div>
       )}
 
-      {report && grade && !loading && (
+      {report && grade && risk && !loading && (
         <>
+          {/* No interpretamos un período vacío como buen o mal rendimiento. */}
+          {hasAssessmentEvidence ? (
+            <section
+              className={`panel risk-banner risk-${risk.level}`}
+              aria-label="Estado de seguimiento del estudiante"
+            >
+              <div className="risk-banner-main">
+                <div className="risk-badge">
+                  {risk.level === 'en_ruta' ? (
+                    <CheckCircle2 size={19} aria-hidden="true" />
+                  ) : risk.level === 'atencion' ? (
+                    <Info size={19} aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle size={19} aria-hidden="true" />
+                  )}
+                  <strong>
+                    {audience === 'padres' && risk.level === 'apoyo_prioritario'
+                      ? 'Requiere apoyo conjunto'
+                      : risk.label}
+                  </strong>
+                </div>
+                <p>{risk.summary}</p>
+                {risk.reasons.length > 0 && (
+                  <ul className="risk-reasons">
+                    {risk.reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="risk-insights-grid">
+                <div className="risk-insight-box strengths">
+                  <h3>
+                    <Sparkles size={15} aria-hidden="true" />{' '}
+                    {audience === 'padres' ? 'Logros destacados' : 'Fortalezas'}
+                  </h3>
+                  {risk.strengths.length > 0 ? (
+                    <ul>
+                      {risk.strengths.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted">Se destacarán a medida que avance el período.</p>
+                  )}
+                </div>
+                <div className="risk-insight-box focus">
+                  <h3>
+                    <AlertTriangle size={15} aria-hidden="true" />{' '}
+                    {audience === 'padres' ? 'Áreas para reforzar en casa' : 'Focos de mejora'}
+                  </h3>
+                  {risk.focusAreas.length > 0 ? (
+                    <ul>
+                      {risk.focusAreas.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted">Sin alertas pendientes en este momento.</p>
+                  )}
+                </div>
+              </div>
+            </section>
+          ) : (
+            <div className="notice warning" role="status">
+              Aún no hay registros suficientes para estimar el progreso de este período. La falta de
+              datos no se interpreta como rendimiento alto ni bajo.
+            </div>
+          )}
+
+          {/* Tarjetas KPI */}
           <div className="metrics compact student-profile-metrics">
             <div className="metric">
               <span>Nota del período · {report.plan.period}</span>
               <strong>{grade.value}</strong>
-              <small>{grade.detail}</small>
+              <small>
+                {grade.detail}
+                {audience !== 'padres' &&
+                report.courseBenchmark?.averageGrade !== null &&
+                report.courseBenchmark?.averageGrade !== undefined
+                  ? ` · Media curso: ${formatNumber(report.courseBenchmark.averageGrade)}`
+                  : ''}
+              </small>
             </div>
             <div className="metric">
               <span>Asistencia</span>
               <strong>
                 {report.attendance.percent === null
-                  ? 'Sin clases'
+                  ? 'Sin registros'
                   : `${formatNumber(report.attendance.percent)} %`}
               </strong>
               <small>
-                {report.attendance.present} presentes de {report.attendance.sessions} clases
+                {report.attendance.sessions === 0
+                  ? 'Todavía no hay clases registradas'
+                  : `${report.attendance.present} presentes de ${report.attendance.sessions} clases`}
+                {audience !== 'padres' &&
+                report.courseBenchmark?.averageAttendance !== null &&
+                report.courseBenchmark?.averageAttendance !== undefined
+                  ? ` · Curso: ${formatNumber(report.courseBenchmark.averageAttendance)} %`
+                  : ''}
               </small>
             </div>
             <div className="metric">
@@ -208,269 +604,422 @@ function StudentProfileContent({
               <span>Tardanzas</span>
               <strong>{report.attendance.late}</strong>
               <small>
-                {report.attendance.pending
-                  ? `${report.attendance.pending} clases sin marcar`
-                  : 'Todas las clases marcadas'}
+                {report.attendance.sessions === 0
+                  ? 'Sin clases registradas'
+                  : report.attendance.pending
+                    ? `${report.attendance.pending} clases sin marcar`
+                    : 'Todas las clases marcadas'}
               </small>
             </div>
             <div className="metric">
-              <span>Actividades calificadas</span>
+              <span>
+                {audience === 'direccion' ? 'Promedio anual (P1–P4)' : 'Actividades calificadas'}
+              </span>
               <strong>
-                {graded.length} / {report.grades.length}
+                {audience === 'direccion'
+                  ? annualAverage === null
+                    ? 'Pendiente'
+                    : `${formatNumber(annualAverage)} / 100`
+                  : `${graded.length} / ${report.grades.length}`}
               </strong>
-              <small>En el período {report.plan.period}</small>
+              <small>
+                {audience === 'direccion'
+                  ? `${graded.length} de ${report.grades.length} actividades en ${report.plan.period}`
+                  : report.grades.length === 0
+                    ? `Sin actividades cargadas en ${report.plan.period}`
+                    : pending.length > 0
+                      ? `${pending.length} pendiente(s) en ${report.plan.period}`
+                      : `Todas calificadas en ${report.plan.period}`}
+              </small>
             </div>
           </div>
 
-          <div className="student-profile-grid">
-            <section className="panel" aria-labelledby="student-profile-periods">
-              <h2 id="student-profile-periods">Calificaciones por período</h2>
-              <div
-                className="table-wrap"
-                tabIndex={0}
-                role="region"
-                aria-label="Calificaciones por período"
-              >
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Período</th>
-                      <th>Fechas</th>
-                      <th>Asistencia</th>
-                      <th>Nota</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orderedPlans.map((plan) => (
-                      <PeriodRow
-                        key={plan.period}
-                        courseId={course.id}
-                        studentId={student.id}
-                        plan={plan}
-                        currentReport={plan.period === report.plan.period ? report : null}
-                        useProfileGrade={useProfileGrade}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+          <div className="student-profile-shortcuts no-print" aria-label="Listados del estudiante">
+            <button
+              type="button"
+              className={'student-shortcut' + (recordList === 'attendance' ? ' active' : '')}
+              aria-pressed={recordList === 'attendance'}
+              onClick={() =>
+                setRecordList((current) => (current === 'attendance' ? null : 'attendance'))
+              }
+            >
+              <span>
+                <strong>Registro diario</strong>
+                <small>Ausencias, tardanzas y observaciones</small>
+              </span>
+              <b>{events.length}</b>
+            </button>
+            <button
+              type="button"
+              className={'student-shortcut' + (recordList === 'activities' ? ' active' : '')}
+              aria-pressed={recordList === 'activities'}
+              onClick={() =>
+                setRecordList((current) => (current === 'activities' ? null : 'activities'))
+              }
+            >
+              <span>
+                <strong>Resultados</strong>
+                <small>Notas y actividades del período</small>
+              </span>
+              <b>
+                {graded.length} / {report.grades.length}
+              </b>
+            </button>
+          </div>
 
-            <section className="panel" aria-labelledby="student-profile-competencies">
-              <h2 id="student-profile-competencies">Competencias · {report.plan.period}</h2>
-              {report.competencies.length ? (
-                <div
-                  className="table-wrap"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Competencias del período"
-                >
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Competencia</th>
-                        <th>Puntos</th>
-                        <th>Logro</th>
-                        <th>Notas puestas</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.competencies.map((competency) => (
-                        <tr key={competency.key}>
-                          <td>{competency.label}</td>
-                          <td>
-                            {formatNumber(competency.points)} / {formatNumber(competency.possible)}
-                          </td>
-                          <td>
-                            {competency.percentage === null
-                              ? 'Pendiente'
-                              : `${formatNumber(competency.percentage)} %`}
-                          </td>
-                          <td>
-                            {competency.graded} de {competency.graded + competency.pending}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+          {recordList ? (
+            <StudentRecordList
+              kind={recordList}
+              report={report}
+              events={events}
+              categoryLabels={categoryLabels}
+              onBack={() => setRecordList(null)}
+            />
+          ) : (
+            <>
+              <StudentProfileCharts
+                report={report}
+                periodPoints={periodEvolution}
+                selectedPeriods={comparisonPeriods}
+                availablePeriods={orderedPlans.map((item) => item.period)}
+                periodReports={effectivePeriodReports}
+                onTogglePeriod={toggleComparisonPeriod}
+                useProfileGrade={useProfileGrade}
+                passingScore={passingScore}
+                mode={audience}
+              />
+
+              {audience !== 'padres' && (
+                <StudentPedagogicalLog
+                  report={report}
+                  followups={visibleFollowups}
+                  loading={followupsRemote.loading}
+                  error={followupsRemote.error}
+                />
+              )}
+            </>
+          )}
+          {/* Bloque de firmas para Padres o Dirección */}
+          {audience !== 'docente' && (
+            <section className="panel profile-signatures" aria-label="Espacio de firmas">
+              <div className="signature-line">
+                <span />
+                <strong>{teacherProfile?.fullName || 'Docente titular'}</strong>
+                <small>Firma del docente</small>
+              </div>
+              {audience === 'padres' ? (
+                <div className="signature-line">
+                  <span />
+                  <strong>Padre, madre o tutor</strong>
+                  <small>Firma y fecha de recibido</small>
                 </div>
               ) : (
-                <p className="muted">Todavía no hay actividades vinculadas a competencias.</p>
+                <>
+                  <div className="signature-line">
+                    <span />
+                    <strong>Coordinación pedagógica</strong>
+                    <small>Revisión y sello</small>
+                  </div>
+                  <div className="signature-line">
+                    <span />
+                    <strong>Dirección del centro</strong>
+                    <small>Visto bueno</small>
+                  </div>
+                </>
               )}
             </section>
-          </div>
+          )}
 
-          <section className="panel" aria-labelledby="student-profile-events">
-            <h2 id="student-profile-events">
-              Ausencias, tardanzas y observaciones · {report.plan.period}
-            </h2>
-            <p className="muted">
-              Clases impartidas en las que no estuvo presente a tiempo o en las que se anotó un
-              comentario.
-            </p>
-            {events.length ? (
-              <>
-                <div
-                  className="table-wrap"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Ausencias, tardanzas y observaciones"
-                >
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Fecha</th>
-                        <th>Bloque</th>
-                        <th>Asistencia</th>
-                        <th>Observación</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(allEvents ? events : events.slice(0, FIRST_EVENTS)).map((entry) => (
-                        <tr key={`${entry.date}:${entry.block}`}>
-                          <td>{formatDate(entry.date)}</td>
-                          <td>B{entry.block}</td>
-                          <td>{entry.statusLabel ?? 'Sin marcar'}</td>
-                          <td>{entry.comment.trim() || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {events.length > FIRST_EVENTS && (
-                  <button
-                    className="text-button"
-                    type="button"
-                    aria-expanded={allEvents}
-                    onClick={() => setAllEvents((value) => !value)}
-                  >
-                    {allEvents ? 'Mostrar menos' : `Ver las ${events.length} anotaciones`}
-                  </button>
+          {audience === 'docente' && (
+            <div className="notice student-profile-report-link no-print">
+              <FileText size={16} aria-hidden="true" />
+              <span>
+                ¿Buscas el desglose completo por rúbricas y tablas diarias?{' '}
+                <button className="text-button" type="button" onClick={onOpenReport}>
+                  Abrir el informe detallado de {student.name}
+                </button>
+                {onOpenExecutiveReport && (
+                  <>
+                    {' · '}
+                    <button className="text-button" type="button" onClick={onOpenExecutiveReport}>
+                      Ir al Reporte Final del curso para Dirección
+                    </button>
+                  </>
                 )}
-              </>
-            ) : (
-              <p className="muted">Sin ausencias, tardanzas ni observaciones en este período.</p>
-            )}
-          </section>
-
-          <section className="panel" aria-labelledby="student-profile-activities">
-            <h2 id="student-profile-activities">Actividades calificadas · {report.plan.period}</h2>
-            {graded.length ? (
-              <>
-                <div
-                  className="table-wrap"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Actividades calificadas"
-                >
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Actividad</th>
-                        <th>Fecha</th>
-                        <th>Categoría</th>
-                        <th>Nota</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(allActivities ? graded : graded.slice(0, FIRST_ACTIVITIES)).map(
-                        (activity) => (
-                          <tr key={activity.activityId}>
-                            <td>{activity.title}</td>
-                            <td>{formatDate(activity.date)}</td>
-                            <td>{categoryLabels.get(activity.category) ?? activity.category}</td>
-                            <td>
-                              {formatNumber(activity.score)} / {formatNumber(activity.maxPoints)}
-                            </td>
-                          </tr>
-                        ),
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-                {graded.length > FIRST_ACTIVITIES && (
-                  <button
-                    className="text-button"
-                    type="button"
-                    aria-expanded={allActivities}
-                    onClick={() => setAllActivities((value) => !value)}
-                  >
-                    {allActivities ? 'Mostrar menos' : `Ver las ${graded.length} actividades`}
-                  </button>
-                )}
-              </>
-            ) : (
-              <p className="muted">Todavía no tiene notas en este período.</p>
-            )}
-          </section>
-
-          <div className="notice student-profile-report-link">
-            <FileText size={16} aria-hidden="true" />
-            <span>
-              El detalle por categorías, rúbricas y gráficos está en el informe completo.{' '}
-              <button className="text-button" type="button" onClick={onOpenReport}>
-                Abrir el informe de {student.name}
-              </button>
-            </span>
-          </div>
+              </span>
+            </div>
+          )}
         </>
       )}
     </section>
   );
 }
 
-function PeriodRow({
-  courseId,
-  studentId,
-  plan,
-  currentReport,
-  useProfileGrade,
+function StudentRecordList({
+  kind,
+  report,
+  events,
+  categoryLabels,
+  onBack,
 }: {
-  courseId: string;
-  studentId: string;
-  plan: EvaluationPlan;
-  currentReport: StudentReport | null;
-  useProfileGrade: boolean;
+  kind: 'attendance' | 'activities';
+  report: StudentReport;
+  events: ReturnType<typeof attendanceEvents>;
+  categoryLabels: Map<string, string>;
+  onBack: () => void;
 }) {
-  const params = useMemo(
-    () => ({ courseId, studentId, period: plan.period }),
-    [courseId, studentId, plan.period],
-  );
-  const remote = useRemote<StudentReport>('report', params, currentReport === null);
-  const report = currentReport ?? remote.data;
-  const grade = report ? periodGrade(report, useProfileGrade) : null;
+  const attendanceMode = kind === 'attendance';
+  const activities = report.grades
+    .slice()
+    .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
+
   return (
-    <tr>
-      <td>
-        <strong>{plan.period}</strong>
-        {currentReport && <span className="pill student-profile-current">Actual</span>}
-      </td>
-      <td>
-        {formatShortDate(plan.startDate)} – {formatShortDate(plan.endDate)}
-      </td>
-      <td>
-        {remote.error && !currentReport
-          ? 'No disponible'
-          : !report
-            ? 'Cargando…'
-            : report.attendance.percent === null
-              ? 'Sin clases'
-              : `${formatNumber(report.attendance.percent)} %`}
-      </td>
-      <td>
-        {remote.error && !currentReport ? (
-          'No disponible'
-        ) : grade ? (
-          <>
-            <strong>{grade.value}</strong>
-            {grade.inProgress && grade.value !== 'Pendiente' && (
-              <small className="muted"> · en proceso</small>
-            )}
-          </>
+    <section className="panel student-record-list" aria-labelledby="student-record-list-title">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">
+            {report.plan.period} · {report.course.code}
+          </p>
+          <h2 id="student-record-list-title">
+            {attendanceMode ? 'Registro diario' : 'Resultados del período'}
+          </h2>
+          <p className="muted">
+            {attendanceMode
+              ? 'Solo se muestran faltas, tardanzas y clases con observaciones.'
+              : 'Notas registradas y pendientes del estudiante.'}
+          </p>
+        </div>
+        <button type="button" className="button secondary no-print" onClick={onBack}>
+          <ArrowLeft size={16} /> Volver al resumen
+        </button>
+      </div>
+
+      {attendanceMode ? (
+        events.length ? (
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Registro diario del estudiante"
+          >
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Bloque</th>
+                  <th>Asistencia</th>
+                  <th>Observación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((entry) => (
+                  <tr key={`${entry.date}:${entry.block}`}>
+                    <td>{formatDate(entry.date)}</td>
+                    <td>B{entry.block}</td>
+                    <td>{entry.statusLabel ?? 'Sin marcar'}</td>
+                    <td>{entry.comment.trim() || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
-          'Cargando…'
-        )}
-      </td>
-    </tr>
+          <p className="muted">
+            {report.attendance.sessions === 0
+              ? 'No hay clases registradas para este período.'
+              : 'No hay ausencias, tardanzas u observaciones registradas para este período.'}
+          </p>
+        )
+      ) : activities.length ? (
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Notas del estudiante">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Actividad / concepto</th>
+                <th>Fecha</th>
+                <th>Categoría</th>
+                <th>Resultado</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activities.map((activity) => (
+                <tr key={activity.activityId}>
+                  <td>
+                    <strong>{activity.title}</strong>
+                  </td>
+                  <td>{formatDate(activity.date)}</td>
+                  <td>{categoryLabels.get(activity.category) ?? activity.category}</td>
+                  <td>
+                    {activity.score === null
+                      ? '—'
+                      : `${formatNumber(activity.score)} / ${formatNumber(activity.maxPoints)}`}
+                  </td>
+                  <td>
+                    {activity.score === null
+                      ? activity.included
+                        ? 'Pendiente'
+                        : 'Sin calificar'
+                      : activity.countedInPeriod === false
+                        ? 'Registrada · fuera del cálculo actual'
+                        : 'Calificada'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">Todavía no hay resultados registrados en este período.</p>
+      )}
+    </section>
+  );
+}
+
+type PedagogicalLogEntry = {
+  id: string;
+  date: string;
+  period: string;
+  source: string;
+  title: string;
+  detail: string;
+};
+
+function StudentPedagogicalLog({
+  report,
+  followups,
+  loading,
+  error,
+}: {
+  report: StudentReport;
+  followups: StudentFollowup[];
+  loading: boolean;
+  error: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const entries = useMemo<PedagogicalLogEntry[]>(() => {
+    const categories = new Map([
+      ...report.plan.categories.map((item) => [item.key, item.label] as const),
+      ['extra', 'Puntos extra'] as const,
+    ]);
+    const daily = report.timeline
+      .filter(
+        (entry) =>
+          entry.sessionStatus === 'impartida' &&
+          (entry.status !== 'P' ||
+            entry.comment.trim() !== '' ||
+            entry.participation !== null ||
+            entry.behavior !== null ||
+            entry.discipline !== null),
+      )
+      .map((entry) => {
+        const details = [
+          entry.status ? ATTENDANCE_STATUS_LABELS[entry.status] : 'Asistencia pendiente',
+          entry.participation !== null ? `Participación ${formatNumber(entry.participation)}` : '',
+          entry.behavior !== null ? `Comportamiento ${formatNumber(entry.behavior)}` : '',
+          entry.discipline !== null ? `Disciplina ${formatNumber(entry.discipline)}` : '',
+          entry.comment.trim() ? `Observación: ${entry.comment.trim()}` : '',
+        ].filter(Boolean);
+        return {
+          id: `daily:${entry.date}:${entry.block}`,
+          date: entry.date,
+          period: report.plan.period,
+          source: 'Asistencia y valoración diaria',
+          title: `${formatDate(entry.date)} · Bloque ${entry.block}`,
+          detail: details.join(' · '),
+        };
+      });
+
+    const grades = report.grades
+      .filter((item) => item.score !== null || item.comment.trim() !== '')
+      .map((item) => ({
+        id: `grade:${item.activityId}`,
+        date: item.date,
+        period: report.plan.period,
+        source: 'Calificación',
+        title: item.title,
+        detail: [
+          `${categories.get(item.category) ?? item.category}: ${item.score === null ? 'Pendiente' : `${formatNumber(item.score)} / ${formatNumber(item.maxPoints)}`}`,
+          item.comment.trim() ? `Comentario: ${item.comment.trim()}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      }));
+
+    const legacyNotes = followups.map((item) => ({
+      id: `followup:${item.id}`,
+      date: item.entryDate,
+      period: item.period,
+      source: FOLLOWUP_KIND_LABELS[item.kind],
+      title: item.title,
+      detail: [item.notes.trim(), FOLLOWUP_VISIBILITY_LABELS[item.visibility]]
+        .filter(Boolean)
+        .join(' · '),
+    }));
+
+    return [...daily, ...grades, ...legacyNotes].sort(
+      (a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'),
+    );
+  }, [followups, report]);
+
+  const shownEntries = expanded ? entries : entries.slice(0, 5);
+
+  return (
+    <section className="panel student-followups-panel" aria-labelledby="student-followups-title">
+      <div className="student-followups-header">
+        <div>
+          <h2 id="student-followups-title">Bitácora de seguimiento pedagógico</h2>
+          <p className="muted">
+            Recopila registros de asistencia, valoración diaria, calificaciones y notas previas.
+            Esta vista no crea ni modifica datos.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="notice warning" role="status">
+          No se pudieron cargar algunas notas previas de seguimiento. La información que sí aparece
+          viene de los registros de asistencia y calificaciones.
+        </div>
+      )}
+      {loading && <p className="muted">Cargando bitácora…</p>}
+
+      {!loading && shownEntries.length > 0 && (
+        <ul className="followup-list">
+          {shownEntries.map((entry) => (
+            <li key={entry.id} className="followup-item">
+              <div className="followup-item-top">
+                <div className="followup-badges">
+                  <span className="pill">{entry.source}</span>
+                  <span className="muted">
+                    {formatDate(entry.date)} · {entry.period}
+                  </span>
+                </div>
+              </div>
+              <h3>{entry.title}</h3>
+              {entry.detail && <p>{entry.detail}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!loading && entries.length === 0 && (
+        <p className="muted">
+          Todavía no hay registros de asistencia, valoraciones ni calificaciones para reunir en la
+          bitácora.
+        </p>
+      )}
+      {!loading && entries.length > 5 && (
+        <button
+          className="text-button no-print"
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? 'Mostrar menos' : `Ver los ${entries.length} registros`}
+        </button>
+      )}
+    </section>
   );
 }

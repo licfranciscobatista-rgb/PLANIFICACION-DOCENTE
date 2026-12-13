@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -10,11 +11,25 @@ import {
   KeyRound,
   LoaderCircle,
   Mail,
+  Printer,
   RefreshCw,
   ShieldCheck,
   UserRoundCheck,
   X,
 } from 'lucide-react';
+import type { CourseExecutiveReport } from '@/lib/model';
+
+const ExecutiveReportView = dynamic(
+  () => import('./executive-report').then((mod) => ({ default: mod.ExecutiveReportView })),
+  {
+    loading: () => (
+      <p className="loading-state" role="status">
+        <LoaderCircle className="spin" size={18} />
+        Cargando gráficos del reporte final…
+      </p>
+    ),
+  },
+);
 
 type OutgoingAccess = { id: string; email: string; claimed: boolean; expiresAt: string };
 type IncomingAccess = { id: string; label: string; expiresAt: string };
@@ -26,7 +41,7 @@ type SharedLedger = {
   months?: string[];
   month?: string;
 };
-type ReadView = 'grades' | 'attendance';
+type ReadView = 'grades' | 'attendance' | 'executive';
 
 async function api<T>(
   query?: Record<string, string>,
@@ -511,6 +526,7 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
   const [month, setMonth] = useState('');
   const [knownMonths, setKnownMonths] = useState<string[]>([]);
   const [ledger, setLedger] = useState<SharedLedger>();
+  const [executive, setExecutive] = useState<CourseExecutiveReport>();
   const [metaLoading, setMetaLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [metaError, setMetaError] = useState('');
@@ -521,6 +537,7 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
     const controller = new AbortController();
     setMeta(undefined);
     setLedger(undefined);
+    setExecutive(undefined);
     setMetaError('');
     setMetaLoading(true);
     api<SharedCourses>({ id: access.id }, undefined, controller.signal)
@@ -545,34 +562,52 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
     if (metaLoading || !meta || !courseId || !period) return;
     const controller = new AbortController();
     setLedger(undefined);
+    setExecutive(undefined);
     setError('');
     setLoading(true);
     const query: Record<string, string> = { id: access.id, courseId, view };
-    if (view === 'grades') query.period = period;
+    if (view === 'grades') query.period = period === 'ANUAL' ? (meta.periods[0] || 'P2') : period;
+    else if (view === 'executive') query.period = period;
     else if (month) query.month = month;
-    api<SharedLedger>(query, undefined, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setLedger(result);
-        if (view === 'attendance' && result.months) setKnownMonths(result.months);
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) setError(errorMessage(reason));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+
+    if (view === 'executive') {
+      api<CourseExecutiveReport>(query, undefined, controller.signal)
+        .then((result) => {
+          if (!controller.signal.aborted) setExecutive(result);
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) setError(errorMessage(reason));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    } else {
+      api<SharedLedger>(query, undefined, controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setLedger(result);
+          if (view === 'attendance' && result.months) setKnownMonths(result.months);
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) setError(errorMessage(reason));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }
     return () => controller.abort();
   }, [access.id, meta, metaLoading, courseId, period, view, month]);
 
   function changeCourse(value: string) {
     setLedger(undefined);
+    setExecutive(undefined);
     setCourseId(value);
     setMonth('');
     setKnownMonths([]);
   }
   function changePeriod(value: string) {
     setLedger(undefined);
+    setExecutive(undefined);
     setPeriod(value);
   }
 
@@ -600,7 +635,18 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
 
   const activeCourse = meta.courses.find((course) => course.id === courseId);
   const months = [...new Set(knownMonths)].sort();
-  const context = view === 'grades' ? period : ledger?.month ? monthLabel(ledger.month) : '';
+  const context =
+    view === 'grades'
+      ? period === 'ANUAL'
+        ? meta.periods[0] || ''
+        : period
+      : view === 'executive'
+        ? period === 'ANUAL'
+          ? 'Consolidado anual (P1–P4)'
+          : period
+        : ledger?.month
+          ? monthLabel(ledger.month)
+          : '';
   return (
     <section className="panel" aria-labelledby="shared-record-title">
       <div className="table-toolbar" style={{ flexWrap: 'wrap' }}>
@@ -627,17 +673,24 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
               value={view}
               onChange={(event) => {
                 setLedger(undefined);
-                setView(event.target.value as ReadView);
+                setExecutive(undefined);
+                const nextView = event.target.value as ReadView;
+                if (nextView === 'grades' && period === 'ANUAL') {
+                  setPeriod(meta.periods[0] || 'P2');
+                }
+                setView(nextView);
               }}
             >
               <option value="grades">Calificaciones</option>
               <option value="attendance">Asistencia</option>
+              <option value="executive">Reporte final con gráficos</option>
             </select>
           </label>
-          {view === 'grades' && (
+          {(view === 'grades' || view === 'executive') && (
             <label>
               Período
               <select value={period} onChange={(event) => changePeriod(event.target.value)}>
+                {view === 'executive' && <option value="ANUAL">Consolidado anual (P1–P4)</option>}
                 {meta.periods.map((value) => (
                   <option key={value} value={value}>
                     {value}
@@ -645,6 +698,15 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
                 ))}
               </select>
             </label>
+          )}
+          {view === 'executive' && executive && (
+            <button
+              type="button"
+              className="button secondary no-print"
+              onClick={() => window.print()}
+            >
+              <Printer size={15} /> Imprimir
+            </button>
           )}
           {view === 'attendance' && months.length > 0 && (
             <label>
@@ -672,7 +734,13 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
         {context ? ' · ' + context : ''}
       </p>
       {loading ? (
-        <Loading>{view === 'grades' ? 'Cargando calificaciones…' : 'Cargando asistencia…'}</Loading>
+        <Loading>
+          {view === 'grades'
+            ? 'Cargando calificaciones…'
+            : view === 'executive'
+              ? 'Cargando reporte final…'
+              : 'Cargando asistencia…'}
+        </Loading>
       ) : error ? (
         <div className="notice warning" role="alert" style={{ margin: 16 }}>
           <span>{error}</span>
@@ -683,6 +751,10 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
           >
             Reintentar
           </button>
+        </div>
+      ) : view === 'executive' && executive ? (
+        <div style={{ padding: '0 16px 20px' }}>
+          <ExecutiveReportView report={executive} readOnly />
         </div>
       ) : ledger ? (
         <div

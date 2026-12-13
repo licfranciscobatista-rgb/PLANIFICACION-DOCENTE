@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ScoringMethod } from './model';
 
 /**
  * An evaluation profile answers five questions about how a teacher grades.
@@ -8,8 +9,8 @@ import { z } from 'zod';
  */
 export const SCHOOL_YEAR = '2026-2027';
 
-export type ScoringMethod = 'points' | 'rubric';
 export type EvaluationProfilePreset = 'simple' | 'mixed' | 'custom';
+export const SCORING_METHODS: ScoringMethod[] = ['points', 'rubric', 'checklist', 'scale'];
 
 export const evaluationProfileConfigSchema = z.object({
   version: z.literal(1),
@@ -17,10 +18,10 @@ export const evaluationProfileConfigSchema = z.object({
   grading: z
     .object({
       methods: z
-        .array(z.enum(['points', 'rubric']))
+        .array(z.enum(['points', 'rubric', 'checklist', 'scale']))
         .min(1)
-        .max(2),
-      defaultMethod: z.enum(['points', 'rubric']),
+        .max(4),
+      defaultMethod: z.enum(['points', 'rubric', 'checklist', 'scale']),
     })
     .refine((value) => value.methods.includes(value.defaultMethod), {
       message: 'El método marcado por defecto debe estar entre los métodos permitidos.',
@@ -71,7 +72,7 @@ export const EVALUATION_PROFILE_PRESETS: Record<
   mixed: {
     version: 1,
     preset: 'mixed',
-    grading: { methods: ['points', 'rubric'], defaultMethod: 'points' },
+    grading: { methods: [...SCORING_METHODS], defaultMethod: 'points' },
     quickCapture: { matrix: true, categoryNotes: true },
     periodGrade: 'weighted_categories',
     competencyEvidence: 'average',
@@ -86,11 +87,13 @@ export const PRESET_LABELS: Record<EvaluationProfilePreset, string> = {
 };
 
 export const METHOD_LABELS: Record<ScoringMethod, string> = {
-  points: 'Puntos directos',
-  rubric: 'Por competencias',
+  points: 'Puntaje directo',
+  rubric: 'Rúbrica por competencias',
+  checklist: 'Lista de cotejo',
+  scale: 'Escala de valoración',
 };
 
-/** Mixed matches how the register worked before profiles existed. */
+/** Mixed preserves the original workflow and enables every assessment instrument. */
 export function defaultEvaluationProfile(): EvaluationProfile {
   return {
     schoolYear: SCHOOL_YEAR,
@@ -147,9 +150,9 @@ export function classifyPreset(config: EvaluationProfileConfig): EvaluationProfi
 /** One sentence that tells the teacher what the profile does. */
 export function describeEvaluationProfile(config: EvaluationProfileConfig): string {
   const methods =
-    config.grading.methods.length === 2
-      ? `Calificas con puntos directos y por competencias (marcado: ${METHOD_LABELS[config.grading.defaultMethod].toLowerCase()})`
-      : `Calificas solo ${config.grading.methods[0] === 'points' ? 'con puntos directos' : 'por competencias'}`;
+    config.grading.methods.length === 1
+      ? `Calificas solo con ${METHOD_LABELS[config.grading.methods[0]!].toLowerCase()}`
+      : `Puedes calificar con ${config.grading.methods.map((method) => METHOD_LABELS[method].toLowerCase()).join(', ')} (marcado: ${METHOD_LABELS[config.grading.defaultMethod].toLowerCase()})`;
   const quick =
     config.quickCapture.matrix && config.quickCapture.categoryNotes
       ? 'puedes usar la captura directa y la nota directa por categoría'

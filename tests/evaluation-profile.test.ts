@@ -41,7 +41,7 @@ test('el perfil reconoce los perfiles predefinidos y marca como personalizado lo
   );
   assert.equal(allowedMethod(simple(), 'rubric'), 'points');
   assert.equal(allowedMethod(mixed(), 'rubric'), 'rubric');
-  assert.match(describeEvaluationProfile(simple()), /solo con puntos directos/);
+  assert.match(describeEvaluationProfile(simple()), /solo con puntaje directo/);
 });
 
 test('sin perfil guardado se aplica Mixto, que es como funcionaba el registro', async () => {
@@ -49,7 +49,27 @@ test('sin perfil guardado se aplica Mixto, que es como funcionaba el registro', 
   const boot = await service.bootstrap(owner);
   assert.equal(boot.evaluationProfile.version, 0);
   assert.equal(boot.evaluationProfile.config.preset, 'mixed');
-  assert.deepEqual(boot.evaluationProfile.config.grading.methods, ['points', 'rubric']);
+  assert.deepEqual(boot.evaluationProfile.config.grading.methods, [
+    'points',
+    'rubric',
+    'checklist',
+    'scale',
+  ]);
+});
+
+test('el perfil Mixto anterior habilita cotejo y escala al actualizarse', async () => {
+  const owner = 'profile-legacy-mixed';
+  await service.bootstrap(owner);
+  const legacy = {
+    ...mixed(),
+    grading: { methods: ['points', 'rubric'], defaultMethod: 'points' as const },
+  };
+  await db.query(
+    'INSERT INTO evaluation_profiles(id,owner_id,school_year,version,config) VALUES($1,$2,$3,1,$4::jsonb)',
+    [randomUUID(), owner, '2026-2027', JSON.stringify(legacy)],
+  );
+  const profile = await service.evaluationProfile(owner);
+  assert.deepEqual(profile.config.grading.methods, ['points', 'rubric', 'checklist', 'scale']);
 });
 
 test('guardar el perfil crea versiones y rechaza una versión desactualizada', async () => {

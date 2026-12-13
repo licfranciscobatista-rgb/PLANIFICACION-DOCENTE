@@ -862,3 +862,71 @@ html[data-theme='dark'] .ledger-table .ledger-column-title {
 html[data-theme='dark'] .ledger-table thead tr:nth-child(2) th {
   background: #1f2a2e;
 }
+
+/* Perfil 360°, alertas, mapa de asistencia, bitácora y reporte ejecutivo en modo oscuro */
+html[data-theme='dark'] .audience-tab {
+  background: #1a2428;
+  border-color: #314046;
+}
+html[data-theme='dark'] .audience-tab.active {
+  background: #1e3a36;
+  border-color: #4ea595;
+  color: #c5ece4;
+}
+html[data-theme='dark'] .risk-banner.risk-atencion .risk-badge,
+html[data-theme='dark'] .risk-pill.risk-atencion {
+  background: #3d2e14;
+  color: #f4cb7e;
+}
+html[data-theme='dark'] .risk-banner.risk-apoyo_prioritario .risk-badge,
+html[data-theme='dark'] .risk-pill.risk-apoyo_prioritario {
+  background: #3f1d1b;
+  color: #f3a49d;
+}
+html[data-theme='dark'] .risk-insight-box,
+html[data-theme='dark'] .followup-form,
+html[data-theme='dark'] .followup-item {
+  background: #182226;
+  border-color: #314046;
+}
+html[data-theme='dark'] .risk-insight-box.focus h3 {
+  color: #f4cb7e;
+}
+html[data-theme='dark'] .attendance-cell.att-p {
+  background: #183630;
+  border-color: #2f655a;
+  color: #9be0d0;
+}
+html[data-theme='dark'] .attendance-cell.att-t {
+  background: #3b2d14;
+  border-color: #6b5020;
+  color: #f4cb7e;
+}
+html[data-theme='dark'] .attendance-cell.att-e {
+  background: #1b2f45;
+  border-color: #35587e;
+  color: #9dc8f3;
+}
+html[data-theme='dark'] .attendance-cell.att-a {
+  background: #3f1d1b;
+  border-color: #70332e;
+  color: #f3a49d;
+}
+html[data-theme='dark'] .followup-vis.vis-docente {
+  background: #233036;
+  color: #c4d0d6;
+}
+html[data-theme='dark'] .followup-vis.vis-padres,
+html[data-theme='dark'] .followup-vis.vis-todos {
+  background: #183630;
+  border-color: #2f655a;
+  color: #9be0d0;
+}
+html[data-theme='dark'] .followup-vis.vis-direccion {
+  background: #1b2f45;
+  border-color: #35587e;
+  color: #9dc8f3;
+}
+html[data-theme='dark'] .danger-text {
+  color: #f39a92;
+}

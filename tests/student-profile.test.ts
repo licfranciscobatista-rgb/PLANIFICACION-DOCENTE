@@ -5,13 +5,19 @@ import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createTestDatabase } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
-import type { StudentReport } from '../src/lib/model';
+import type { StudentFollowup, StudentReport } from '../src/lib/model';
 import {
   attendanceEvents,
+  attendanceHeatmap,
+  computeCourseBenchmark,
+  filterFollowupsForAudience,
   gradedActivities,
   neighbours,
   periodGrade,
+  studentRadarData,
+  studentRiskAssessment,
 } from '../src/lib/student-profile';
+import { buildCourseFinalPdf, buildStudentFamilyPdf } from '../src/lib/student-reports-pdf';
 
 type Timeline = StudentReport['timeline'][number];
 type Grade = StudentReport['grades'][number];
@@ -240,4 +246,235 @@ test('el informe del perfil se puede pedir por período sin cambiar el período 
     service.report(owner, course.id, student!.id, 'P9'),
     (error: Error & { status?: number }) => error.status === 404,
   );
+});
+
+test('alerta temprana explica motivos, fortalezas, focos de mejora y respeta privacidad de bitácora', () => {
+  const atRiskReport = baseReport({
+    provisionalTotal: 62,
+    total: 62,
+    attendance: {
+      present: 6,
+      absent: 3,
+      late: 3,
+      excused: 0,
+      pending: 0,
+      sessions: 12,
+      percent: 66.7,
+    },
+    grades: [
+      grade({ title: 'Examen 1', score: 12, maxPoints: 20 }),
+      grade({ title: 'Tarea 1', score: null }),
+      grade({ title: 'Tarea 2', score: null }),
+      grade({ title: 'Proyecto', score: null }),
+    ],
+    competencies: [
+      {
+        key: 'comunicativa',
+        label: 'Competencia comunicativa',
+        points: 18,
+        possible: 20,
+        percentage: 90,
+        graded: 2,
+        pending: 0,
+      },
+      {
+        key: 'resolucion',
+        label: 'Resolución de problemas',
+        points: 10,
+        possible: 20,
+        percentage: 50,
+        graded: 2,
+        pending: 0,
+      },
+    ],
+  });
+
+  const assessment = studentRiskAssessment(atRiskReport, {
+    passingScore: 70,
+    useProfileGrade: false,
+    previousPeriodScore: 80,
+  });
+  assert.equal(assessment.level, 'apoyo_prioritario');
+  assert.ok(assessment.reasons.some((r) => r.includes('por debajo del mínimo')));
+  assert.ok(assessment.reasons.some((r) => r.includes('Asistencia crítica')));
+  assert.ok(assessment.reasons.some((r) => r.includes('tardanzas')));
+  assert.ok(assessment.reasons.some((r) => r.includes('Descenso')));
+  assert.ok(assessment.strengths.some((s) => s.includes('Competencia comunicativa')));
+  assert.ok(assessment.focusAreas.some((f) => f.includes('Resolución de problemas')));
+
+  const radar = studentRadarData(atRiskReport, false, computeCourseBenchmark([atRiskReport], false));
+  assert.equal(radar.length, 6);
+  assert.equal(radar[0]?.axis, 'Rendimiento');
+  assert.equal(radar[0]?.student, 62);
+  assert.equal(radar[0]?.course, 62);
+
+  const heat = attendanceHeatmap([
+    entry({ date: '2026-11-12', block: 1, status: 'T' }),
+    entry({ date: '2026-11-10', block: 1, status: 'P' }),
+    entry({ date: '2026-11-11', block: 1, status: 'A', sessionStatus: 'no_impartida' }),
+  ]);
+  assert.deepEqual(
+    heat.map((c) => `${c.date}:${c.status}`),
+    ['2026-11-10:P', '2026-11-12:T'],
+  );
+
+  const sampleFollowups: StudentFollowup[] = [
+    {
+      id: '1',
+      courseId: 'c1',
+      studentId: 's1',
+      period: 'P2',
+      entryDate: '2026-11-15',
+      kind: 'nota_docente',
+      visibility: 'docente',
+      title: 'Nota privada',
+      notes: 'Solo mía',
+      resolved: false,
+      createdAt: '',
+      updatedAt: '',
+    },
+    {
+      id: '2',
+      courseId: 'c1',
+      studentId: 's1',
+      period: 'P2',
+      entryDate: '2026-11-16',
+      kind: 'acuerdo',
+      visibility: 'padres',
+      title: 'Acuerdo familiar',
+      notes: 'Repasar lectura',
+      resolved: false,
+      createdAt: '',
+      updatedAt: '',
+    },
+    {
+      id: '3',
+      courseId: 'c1',
+      studentId: 's1',
+      period: 'P2',
+      entryDate: '2026-11-17',
+      kind: 'orientacion',
+      visibility: 'direccion',
+      title: 'Informe a dirección',
+      notes: 'Seguimiento',
+      resolved: false,
+      createdAt: '',
+      updatedAt: '',
+    },
+    {
+      id: '4',
+      courseId: 'c1',
+      studentId: 's1',
+      period: 'P2',
+      entryDate: '2026-11-18',
+      kind: 'plan_refuerzo',
+      visibility: 'todos',
+      title: 'Plan de refuerzo',
+      notes: 'Compartido',
+      resolved: true,
+      createdAt: '',
+      updatedAt: '',
+    },
+  ];
+  assert.equal(filterFollowupsForAudience(sampleFollowups, 'docente').length, 4);
+  assert.deepEqual(
+    filterFollowupsForAudience(sampleFollowups, 'padres').map((item) => item.id),
+    ['2', '4'],
+  );
+  assert.deepEqual(
+    filterFollowupsForAudience(sampleFollowups, 'direccion').map((item) => item.id),
+    ['3', '4'],
+  );
+});
+
+test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs funcionan de extremo a extremo', async () => {
+  const owner = 'student-profile-360-teacher';
+  const boot = await service.bootstrap(owner);
+  const course = await service.createCourse(owner, {
+    code: '6B',
+    name: 'Sexto B',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+  const [s1, s2] = await service.importRoster(owner, course.id, [
+    { externalId: 'e-1', number: 1, name: 'Ana Morales' },
+    { externalId: 'e-2', number: 2, name: 'Carlos Núñez' },
+  ]);
+
+  const savedPrivate = await service.saveStudentFollowup(owner, {
+    courseId: course.id,
+    studentId: s1!.id,
+    period: boot.plan.period,
+    entryDate: '2026-11-18',
+    kind: 'nota_docente',
+    visibility: 'docente',
+    title: 'Observación interna',
+    notes: 'Revisar cuaderno el lunes',
+  });
+  const savedFamily = await service.saveStudentFollowup(owner, {
+    courseId: course.id,
+    studentId: s1!.id,
+    period: boot.plan.period,
+    entryDate: '2026-11-19',
+    kind: 'reunion_padres',
+    visibility: 'todos',
+    title: 'Reunión con la familia',
+    notes: 'Acordamos práctica semanal de 20 minutos.',
+  });
+
+  const list = await service.studentFollowups(owner, course.id, s1!.id);
+  assert.equal(list.length, 2);
+  assert.equal(list[0]?.id, savedFamily.id);
+
+  const updated = await service.saveStudentFollowup(owner, {
+    id: savedPrivate.id,
+    courseId: course.id,
+    studentId: s1!.id,
+    period: boot.plan.period,
+    entryDate: '2026-11-18',
+    kind: 'nota_docente',
+    visibility: 'docente',
+    title: 'Observación interna actualizada',
+    notes: 'Ya revisado',
+    resolved: true,
+  });
+  assert.equal(updated.resolved, true);
+
+  const withBenchmark = await service.report(owner, course.id, s1!.id, boot.plan.period, {
+    includeBenchmark: true,
+  });
+  assert.equal(withBenchmark.courseBenchmark?.studentCount, 2);
+
+  const executive = await service.courseExecutiveReport(owner, course.id, boot.plan.period);
+  assert.equal(executive.course.code, '6B');
+  assert.equal(executive.summary.activeStudents, 2);
+  assert.equal(executive.students.length, 2);
+  const anaRow = executive.students.find((row) => row.student.id === s1!.id);
+  assert.equal(anaRow?.directionFollowups, 1);
+
+  const executiveAnnual = await service.courseExecutiveReport(owner, course.id, 'ANUAL');
+  assert.equal(executiveAnnual.period, 'ANUAL');
+  assert.equal(executiveAnnual.students.length, 2);
+
+  // Verify PDF generation produces valid PDF binaries
+  const familyPdf = await buildStudentFamilyPdf({
+    report: withBenchmark,
+    periodEvolution: [{ period: boot.plan.period, score: 86, attendance: 95 }],
+    followups: list,
+    teacherProfile: boot.teacherProfile,
+    useProfileGrade: false,
+    passingScore: 70,
+  });
+  assert.equal(new TextDecoder().decode(familyPdf.slice(0, 5)), '%PDF-');
+
+  const finalPdf = await buildCourseFinalPdf({
+    executive,
+    teacherProfile: boot.teacherProfile,
+  });
+  assert.equal(new TextDecoder().decode(finalPdf.slice(0, 5)), '%PDF-');
+
+  const removed = await service.deleteStudentFollowup(owner, savedPrivate.id);
+  assert.equal(removed.deleted, true);
+  assert.equal((await service.studentFollowups(owner, course.id, s1!.id)).length, 1);
+  assert.ok(s2);
 });
