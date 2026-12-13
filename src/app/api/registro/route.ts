@@ -48,6 +48,12 @@ function fail(e: unknown) {
     { status: 500, headers },
   );
 }
+/** The course (or quick-grade matrix) a quick-capture request works on, to apply its own rules. */
+function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unknown } | null {
+  if (!input || typeof input !== 'object') return null;
+  const { courseId, batchId } = input as { courseId?: unknown; batchId?: unknown };
+  return { courseId, batchId };
+}
 export async function GET(req: NextRequest) {
   try {
     const owner = await requireOwner();
@@ -151,13 +157,15 @@ export async function GET(req: NextRequest) {
         const period = q.get('period') || undefined;
         if (!courseId || !studentId)
           throw new AppError(400, 'Selecciona un curso y un estudiante para generar el PDF.');
-        const [report, followups, teacherProfile, boot] = await Promise.all([
+        const [report, followups, teacherProfile, boot, courseProfile] = await Promise.all([
           service.report(owner, courseId, studentId, period),
           service.studentFollowups(owner, courseId, studentId),
           service.teacherProfile(owner),
           service.bootstrap(owner),
+          service.courseEvaluationProfileConfig(owner, courseId),
         ]);
-        const useProfile = profileChangesGrade(boot.evaluationProfile.config);
+        // Same rules as the student profile and the report to the principal: those of the course.
+        const useProfile = profileChangesGrade(courseProfile);
         const orderedPlans = [...boot.plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
         const periodEvolution = [];
         for (const p of orderedPlans) {
@@ -177,7 +185,7 @@ export async function GET(req: NextRequest) {
           followups,
           teacherProfile,
           useProfileGrade: useProfile,
-          passingScore: boot.evaluationProfile.config.scale.passingScore,
+          passingScore: courseProfile.scale.passingScore,
           demo: demoMode,
         });
         const safeCode = report.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
@@ -237,7 +245,7 @@ export async function GET(req: NextRequest) {
         data = await service.periodSheet(owner, q.get('period') || 'P2', q.get('courseId') || '');
         break;
       case 'quick-grades':
-        await service.requireQuickCapture(owner, 'matrix');
+        await service.requireQuickCapture(owner, 'matrix', { courseId: q.get('courseId') });
         data = await getQuickGradeSheet(
           await getDatabase(),
           owner,
@@ -367,31 +375,31 @@ export async function POST(req: NextRequest) {
         data = await service.savePeriodSheetPlan(owner, body.input);
         break;
       case 'period-sheet-grades':
-        await service.requireQuickCapture(owner, 'categoryNotes');
+        await service.requireQuickCapture(owner, 'categoryNotes', quickCaptureTarget(body.input));
         data = await service.savePeriodSheetGrades(owner, body.input);
         break;
       case 'quick-grade-create':
-        await service.requireQuickCapture(owner, 'matrix');
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await createQuickGradeBatch(await getDatabase(), owner, body.input);
         break;
       case 'quick-grade-add-column':
-        await service.requireQuickCapture(owner, 'matrix');
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await addQuickGradeColumn(await getDatabase(), owner, body.input);
         break;
       case 'quick-grade-save':
-        await service.requireQuickCapture(owner, 'matrix');
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await saveQuickGradeScores(await getDatabase(), owner, body.input);
         break;
       case 'quick-grade-edit-column':
-        await service.requireQuickCapture(owner, 'matrix');
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await editQuickGradeColumn(await getDatabase(), owner, body.input);
         break;
       case 'quick-grade-assign':
-        await service.requireQuickCapture(owner, 'matrix');
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await resolveQuickGradeColumn(await getDatabase(), owner, body.input);
         break;
       case 'quick-grade-link-parts':
-        await service.requireQuickCapture(owner, 'matrix');
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await linkQuickGradeParts(await getDatabase(), owner, body.input);
         break;
       case 'curriculum-sequence':

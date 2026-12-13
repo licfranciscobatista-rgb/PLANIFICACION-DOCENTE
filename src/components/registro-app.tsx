@@ -711,7 +711,6 @@ export default function RegistroApp({
             </button>
             <button
               type="button"
-              aria-label="Reporte final a Dirección"
               title="Reporte final a Dirección"
               className={'nav-item' + (view === 'executive-report' ? ' active' : '')}
               onClick={() => go('executive-report')}
@@ -1647,6 +1646,9 @@ function HistoryPanel() {
                           grades: 'Calificaciones',
                           activity: 'Actividad',
                           roster: 'Lista de estudiantes',
+                          'student-followup.created': 'Anotación de seguimiento',
+                          'student-followup.updated': 'Anotación de seguimiento editada',
+                          'student-followup.deleted': 'Anotación de seguimiento eliminada',
                         } as Record<string, string>
                       )[a.operation] || a.operation}
                     </span>

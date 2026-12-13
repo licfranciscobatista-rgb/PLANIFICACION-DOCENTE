@@ -362,6 +362,8 @@ export default function CoursesPanel({
                 <input
                   required
                   maxLength={12}
+                  pattern="[A-Za-z0-9_\-]+"
+                  title="Solo letras sin tilde, números, guion y guion bajo."
                   value={code}
                   onChange={(event) => setCode(event.target.value.toUpperCase())}
                   placeholder="Ej.: 5A-P"
