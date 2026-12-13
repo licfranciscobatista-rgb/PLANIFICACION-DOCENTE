@@ -2330,9 +2330,7 @@ function GradeCapture({
                 {!visibleRows.length && (
                   <tr>
                     <td
-                      colSpan={
-                        activity.scoringMode !== 'points' ? activity.rubric.length + 5 : 5
-                      }
+                      colSpan={activity.scoringMode !== 'points' ? activity.rubric.length + 5 : 5}
                       className="empty-state"
                     >
                       {onlyPending

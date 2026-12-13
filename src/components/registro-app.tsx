@@ -654,7 +654,9 @@ export default function RegistroApp({
                 title="Calificaciones"
                 className={
                   'nav-item nav-group-button' +
-                  (['grades', 'quick-grades', 'general', 'recovery'].includes(view) ? ' active' : '')
+                  (['grades', 'quick-grades', 'general', 'recovery'].includes(view)
+                    ? ' active'
+                    : '')
                 }
                 aria-expanded={gradesOpen}
                 aria-controls="grades-nav-submenu"
