@@ -53,6 +53,7 @@ import TeacherTimetablePanel from './teacher-timetable';
 import TeacherProfilePanel from './teacher-profile';
 import AccountSettings from './account-settings';
 import StudentProfilePanel from './student-profile';
+import RecoveryPanel from './recovery-panel';
 
 // El informe trae la librería de gráficos: se descarga solo al abrir la sección.
 const ReportPanel = dynamic(() => import('./reports'), {
@@ -85,6 +86,7 @@ type View =
   | 'attendance-weekly'
   | 'grades'
   | 'quick-grades'
+  | 'recovery'
   | 'activities'
   | 'students'
   | 'reports'
@@ -145,7 +147,7 @@ export default function RegistroApp({
   );
   const [activitiesOpen, setActivitiesOpen] = useState(initialView === 'activities');
   const [gradesOpen, setGradesOpen] = useState(
-    ['grades', 'quick-grades', 'general'].includes(initialView),
+    ['grades', 'quick-grades', 'general', 'recovery'].includes(initialView),
   );
   const [navPopoverTop, setNavPopoverTop] = useState(120);
   const [activityPeriod, setActivityPeriod] = useState('P2');
@@ -188,6 +190,7 @@ export default function RegistroApp({
     'attendance-weekly': 'Resumen semanal',
     grades: 'Calificar · actividad preparada',
     'quick-grades': 'Calificar · captura directa',
+    recovery: 'Recuperación y cierre anual',
     activities: 'Actividades',
     students: 'Lista del curso',
     reports: 'Informe por estudiante',
@@ -243,7 +246,7 @@ export default function RegistroApp({
       !compact && ['attendance', 'attendance-summary', 'attendance-weekly'].includes(v),
     );
     setActivitiesOpen(!compact && v === 'activities');
-    setGradesOpen(!compact && ['grades', 'quick-grades', 'general'].includes(v));
+    setGradesOpen(!compact && ['grades', 'quick-grades', 'general', 'recovery'].includes(v));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function openStudentProfile(targetCourseId: string, studentId: string) {
@@ -648,7 +651,7 @@ export default function RegistroApp({
                 title="Calificaciones"
                 className={
                   'nav-item nav-group-button' +
-                  (['grades', 'quick-grades', 'general'].includes(view) ? ' active' : '')
+                  (['grades', 'quick-grades', 'general', 'recovery'].includes(view) ? ' active' : '')
                 }
                 aria-expanded={gradesOpen}
                 aria-controls="grades-nav-submenu"
@@ -671,6 +674,7 @@ export default function RegistroApp({
                     [
                       ['grades', 'Calificar'],
                       ['general', 'Libro de calificaciones'],
+                      ['recovery', 'Recuperación y cierre anual'],
                     ] as [View, string][]
                   ).map(([id, label]) => (
                     <button
@@ -953,6 +957,7 @@ export default function RegistroApp({
                 )}
                 {view === 'home' && course && <Home data={data} course={course} go={go} />}
                 {view === 'general' && <TeacherLedgerPanel />}
+                {view === 'recovery' && course && <RecoveryPanel course={course} />}
                 {view === 'attendance' && course && (
                   <AttendancePanel
                     course={course}

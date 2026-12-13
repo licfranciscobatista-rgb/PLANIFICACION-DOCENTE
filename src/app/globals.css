@@ -12869,3 +12869,21 @@ a.button {
   background: rgba(197, 48, 48, 0.14);
   color: #9b1c1c;
 }
+
+/* Recovery and annual summary sheet */
+.recovery-period-cell {
+  min-width: 7.5rem;
+}
+.recovery-pair {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.recovery-orig {
+  min-width: 2.2rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.recovery-orig.is-risk {
+  color: #b91c1c;
+}

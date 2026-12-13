@@ -10,6 +10,15 @@ import {
   type SchoolShiftKey,
 } from './minerd';
 import {
+  RECOVERY_PERIODS,
+  computeAnnualStudentRow,
+  emptyRecoveryRecord,
+  saveRecoveriesSchema,
+  type CourseAnnualRecoverySummary,
+  type RecoveryPeriodKey,
+  type StudentRecoveryRecord,
+} from './recovery';
+import {
   Activity,
   ActivityCategoryKey,
   ActivityIndicatorPoint,
@@ -7267,5 +7276,139 @@ export class RegistroService {
       })),
       note: 'La suma por fila reúne los puntos de evidencias asignadas a competencias. Las notas de categoría siguen calculándose con los pesos del período; pendientes no se convierten en cero.',
     };
+  }
+
+  async annualRecovery(ownerId: string, courseId: string): Promise<CourseAnnualRecoverySummary> {
+    await this.ensureOwner(ownerId);
+    const courseRow = (
+      await this.db.query(
+        'SELECT id,code,name,education_level,subject FROM courses WHERE owner_id=$1 AND id=$2',
+        [ownerId, courseId],
+      )
+    ).rows[0];
+    if (!courseRow) throw new AppError(404, 'No se encontró el curso.');
+    const parsedLevel = educationLevelKeySchema.safeParse(courseRow.education_level);
+    const educationLevel: EducationLevelKey | null = parsedLevel.success ? parsedLevel.data : null;
+    const spec = getEducationLevelSpec(educationLevel);
+    const profile = await this.courseEvaluationProfileConfig(ownerId, courseId);
+
+    const [students, plansRes, recRes, registerSummary] = await Promise.all([
+      this.roster(ownerId, courseId),
+      this.db.query('SELECT period FROM evaluation_plans WHERE owner_id=$1', [ownerId]),
+      this.db.query(
+        'SELECT student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes FROM student_recoveries WHERE owner_id=$1 AND course_id=$2',
+        [ownerId, courseId],
+      ),
+      this.registerSummary(ownerId, courseId),
+    ]);
+
+    const availablePlans = new Set(plansRes.rows.map((r) => str(r.period)));
+    const periodMaps = new Map<RecoveryPeriodKey, Map<string, number | null>>();
+    for (const period of RECOVERY_PERIODS) {
+      if (!availablePlans.has(period)) {
+        periodMaps.set(period, new Map());
+        continue;
+      }
+      const ledger = await this.teacherLedger(ownerId, period, courseId);
+      periodMaps.set(
+        period,
+        new Map(
+          ledger.rows.map((row) => [
+            row.student.id,
+            row.profileGrade?.score ?? row.weightedTotal ?? null,
+          ]),
+        ),
+      );
+    }
+
+    const recoveryByStudent = new Map<string, StudentRecoveryRecord>();
+    for (const row of recRes.rows) {
+      const sid = str(row.student_id);
+      recoveryByStudent.set(sid, {
+        studentId: sid,
+        rp1: num(row.rp1),
+        rp2: num(row.rp2),
+        rp3: num(row.rp3),
+        rp4: num(row.rp4),
+        completivoExam: num(row.completivo_exam),
+        extraordinarioExam: num(row.extraordinario_exam),
+        notes: str(row.notes),
+      });
+    }
+
+    const attendanceByStudent = new Map<string, number | null>(
+      registerSummary.rows.map((row) => [row.student.id, row.attendancePercent]),
+    );
+
+    const rows = students.map((studentItem) =>
+      computeAnnualStudentRow({
+        student: {
+          id: studentItem.id,
+          number: studentItem.number,
+          name: studentItem.name,
+          active: studentItem.active,
+        },
+        periodScores: {
+          P1: periodMaps.get('P1')?.get(studentItem.id) ?? null,
+          P2: periodMaps.get('P2')?.get(studentItem.id) ?? null,
+          P3: periodMaps.get('P3')?.get(studentItem.id) ?? null,
+          P4: periodMaps.get('P4')?.get(studentItem.id) ?? null,
+        },
+        recovery: recoveryByStudent.get(studentItem.id) ?? emptyRecoveryRecord(studentItem.id),
+        attendancePercent: attendanceByStudent.get(studentItem.id) ?? null,
+        profile,
+        educationLevel,
+      }),
+    );
+
+    return {
+      course: {
+        id: str(courseRow.id),
+        code: str(courseRow.code),
+        name: str(courseRow.name),
+        educationLevel,
+        subject: str(courseRow.subject),
+      },
+      passingScore: profile.scale.passingScore,
+      minAttendancePercent: spec?.minAttendancePercent ?? 80,
+      scaleType: profile.scale.type,
+      hasCompletivoExtraordinario: spec?.hasCompletivoExtraordinario ?? false,
+      qualitativeOnly: spec?.qualitativeOnly ?? profile.scale.type === 'minerd_lpi',
+      rows,
+    };
+  }
+
+  async saveRecoveries(ownerId: string, input: unknown): Promise<CourseAnnualRecoverySummary> {
+    const value = parse(saveRecoveriesSchema, input);
+    await this.ensureOwner(ownerId);
+    await this.requireCourse(ownerId, value.courseId);
+    await this.db.transaction(async (tx) => {
+      for (const row of value.rows) {
+        await tx.query(
+          `INSERT INTO student_recoveries(owner_id,course_id,student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes,updated_at)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
+           ON CONFLICT(owner_id,course_id,student_id) DO UPDATE SET
+             rp1=EXCLUDED.rp1, rp2=EXCLUDED.rp2, rp3=EXCLUDED.rp3, rp4=EXCLUDED.rp4,
+             completivo_exam=EXCLUDED.completivo_exam, extraordinario_exam=EXCLUDED.extraordinario_exam,
+             notes=EXCLUDED.notes, updated_at=now()`,
+          [
+            ownerId,
+            value.courseId,
+            row.studentId,
+            row.rp1,
+            row.rp2,
+            row.rp3,
+            row.rp4,
+            row.completivoExam,
+            row.extraordinarioExam,
+            row.notes.trim(),
+          ],
+        );
+      }
+      await this.log(tx, ownerId, 'course.recoveries.saved', value.courseId, null, {
+        savedRows: value.rows.length,
+      });
+    });
+    return this.annualRecovery(ownerId, value.courseId);
   }
 }

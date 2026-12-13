@@ -392,3 +392,19 @@ ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS regional text NOT NULL DEF
 ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS district text NOT NULL DEFAULT '';
 ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS school_code text NOT NULL DEFAULT '';
 ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS shift text NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS student_recoveries (
+ owner_id text NOT NULL,
+ course_id uuid NOT NULL,
+ student_id uuid NOT NULL,
+ rp1 numeric CHECK(rp1 IS NULL OR (rp1 >= 0 AND rp1 <= 100)),
+ rp2 numeric CHECK(rp2 IS NULL OR (rp2 >= 0 AND rp2 <= 100)),
+ rp3 numeric CHECK(rp3 IS NULL OR (rp3 >= 0 AND rp3 <= 100)),
+ rp4 numeric CHECK(rp4 IS NULL OR (rp4 >= 0 AND rp4 <= 100)),
+ completivo_exam numeric CHECK(completivo_exam IS NULL OR (completivo_exam >= 0 AND completivo_exam <= 100)),
+ extraordinario_exam numeric CHECK(extraordinario_exam IS NULL OR (extraordinario_exam >= 0 AND extraordinario_exam <= 100)),
+ notes text NOT NULL DEFAULT '',
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,course_id,student_id),
+ FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
+);

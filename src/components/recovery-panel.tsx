@@ -1,0 +1,482 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Download, LoaderCircle, Save, Search } from 'lucide-react';
+import { apiPost, errorText, useRemote } from '@/lib/client';
+import type { Course } from '@/lib/model';
+import { getEducationLevelSpec } from '@/lib/minerd';
+import {
+  RECOVERY_PERIODS,
+  buildAnnualRecoveryCsv,
+  computeAnnualStudentRow,
+  emptyRecoveryRecord,
+  type CourseAnnualRecoverySummary,
+  type RecoveryPeriodKey,
+  type StudentRecoveryRecord,
+} from '@/lib/recovery';
+import { lpiCodeFromScore, lpiScoreFor, type LpiCode } from '@/lib/grade-capture-helpers';
+import { useEvaluationProfile } from './evaluation-profile-context';
+
+const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
+
+type RpField = 'rp1' | 'rp2' | 'rp3' | 'rp4';
+const PERIOD_TO_FIELD: Record<RecoveryPeriodKey, RpField> = {
+  P1: 'rp1',
+  P2: 'rp2',
+  P3: 'rp3',
+  P4: 'rp4',
+};
+
+export default function RecoveryPanel({ course }: { course: Course }) {
+  const profile = useEvaluationProfile();
+  const remote = useRemote<CourseAnnualRecoverySummary>('annual-recovery', {
+    courseId: course.id,
+  });
+  const [drafts, setDrafts] = useState<Record<string, StudentRecoveryRecord>>({});
+  const [savedSnapshot, setSavedSnapshot] = useState('');
+  const [search, setSearch] = useState('');
+  const [onlyRisk, setOnlyRisk] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!remote.data) return;
+    const map: Record<string, StudentRecoveryRecord> = {};
+    for (const row of remote.data.rows) map[row.student.id] = { ...row.recovery };
+    setDrafts(map);
+    setSavedSnapshot(JSON.stringify(map));
+  }, [remote.data]);
+
+  const dirty = Boolean(remote.data) && JSON.stringify(drafts) !== savedSnapshot;
+
+  const liveSummary = useMemo<CourseAnnualRecoverySummary | null>(() => {
+    if (!remote.data) return null;
+    const rows = remote.data.rows.map((row) => {
+      const recovery = drafts[row.student.id] ?? row.recovery ?? emptyRecoveryRecord(row.student.id);
+      const periodScores: Record<RecoveryPeriodKey, number | null> = {
+        P1: row.periods[0]?.original ?? null,
+        P2: row.periods[1]?.original ?? null,
+        P3: row.periods[2]?.original ?? null,
+        P4: row.periods[3]?.original ?? null,
+      };
+      return computeAnnualStudentRow({
+        student: row.student,
+        periodScores,
+        recovery,
+        attendancePercent: row.attendancePercent,
+        profile,
+        educationLevel: remote.data!.course.educationLevel,
+      });
+    });
+    return { ...remote.data, rows };
+  }, [remote.data, drafts, profile]);
+
+  const visibleRows = useMemo(() => {
+    if (!liveSummary) return [];
+    const q = search.trim().toLowerCase();
+    return liveSummary.rows.filter((row) => {
+      if (onlyRisk && !row.needsAttention) return false;
+      if (!q) return true;
+      return `${row.student.number} ${row.student.name}`.toLowerCase().includes(q);
+    });
+  }, [liveSummary, search, onlyRisk]);
+
+  function patchRow(studentId: string, patch: Partial<StudentRecoveryRecord>) {
+    setDrafts((current) => {
+      const prev = current[studentId] ?? emptyRecoveryRecord(studentId);
+      return { ...current, [studentId]: { ...prev, ...patch } };
+    });
+    setMessage('');
+    setError('');
+  }
+
+  function parseInputNumber(value: string): number | null {
+    if (value.trim() === '') return null;
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return null;
+    return Math.min(100, Math.max(0, Math.round((parsed + Number.EPSILON) * 100) / 100));
+  }
+
+  async function save() {
+    if (!liveSummary) return;
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const rows = liveSummary.rows.map(
+        (row) => drafts[row.student.id] ?? emptyRecoveryRecord(row.student.id),
+      );
+      await apiPost<CourseAnnualRecoverySummary>('save-recoveries', {
+        courseId: course.id,
+        rows,
+      });
+      setMessage('Recuperaciones y calificaciones de cierre guardadas correctamente.');
+      remote.reload();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const levelSpec = getEducationLevelSpec(course.educationLevel);
+  const riskCount = liveSummary?.rows.filter((row) => row.needsAttention).length ?? 0;
+  const promotedCount =
+    liveSummary?.rows.filter(
+      (row) =>
+        row.status === 'promovido' ||
+        row.status === 'promovido_completivo' ||
+        row.status === 'promovido_extraordinario',
+    ).length ?? 0;
+  const attendanceAlertCount =
+    liveSummary?.rows.filter((row) => row.attendanceWarning).length ?? 0;
+
+  return (
+    <section aria-labelledby="recovery-panel-title">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">
+            RECUPERACIÓN PEDAGÓGICA Y CIERRE ANUAL · {course.code}
+            {levelSpec ? ` · ${levelSpec.shortLabel.toUpperCase()}` : ''}
+          </p>
+          <h1 id="recovery-panel-title">Recuperación y sábana anual (P1–P4 · CF)</h1>
+          <p className="muted">
+            {liveSummary?.hasCompletivoExtraordinario
+              ? 'Registra RP1–RP4, Completivo (50% CF + 50% examen) y Extraordinario (30% CF + 70% examen). La nota recuperada nunca baja la calificación original.'
+              : liveSummary?.qualitativeOnly
+                ? 'Seguimiento cualitativo por período (L · P · I) y recuperación pedagógica sin nota numérica.'
+                : 'Registra la Recuperación Pedagógica (RP1–RP4) de los estudiantes por debajo del mínimo para actualizar automáticamente su Calificación Final (CF).'}
+          </p>
+        </div>
+        <div className="toolbar">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={!liveSummary || !liveSummary.rows.length}
+            onClick={() => {
+              if (!liveSummary) return;
+              const csv = buildAnnualRecoveryCsv(liveSummary);
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `sabana-anual-${course.code.toLowerCase()}.csv`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            <Download size={16} /> Exportar Sábana (Excel CSV)
+          </button>
+          <button
+            type="button"
+            className="button primary"
+            disabled={saving || !dirty}
+            onClick={() => void save()}
+          >
+            {saving ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}{' '}
+            {saving ? 'Guardando…' : 'Guardar recuperaciones'}
+          </button>
+        </div>
+      </div>
+
+      {remote.loading && !liveSummary && (
+        <div className="loading-state">
+          <LoaderCircle className="spin" /> Calculando sábana anual de {course.code}…
+        </div>
+      )}
+      {remote.error && (
+        <div className="notice warning" role="alert">
+          {remote.error}
+        </div>
+      )}
+      {error && (
+        <div className="notice warning" role="alert">
+          {error}
+        </div>
+      )}
+      {message && (
+        <div className="notice success" role="status">
+          <Check size={16} /> {message}
+        </div>
+      )}
+
+      {liveSummary && (
+        <>
+          <div className="metrics compact">
+            <div className="metric">
+              <span>Estudiantes</span>
+              <strong>{liveSummary.rows.length}</strong>
+              <small>Mínimo aprobatorio: {liveSummary.passingScore}</small>
+            </div>
+            <div className="metric">
+              <span>En recuperación / riesgo</span>
+              <strong>{riskCount}</strong>
+              <small>Algún período &lt; {liveSummary.passingScore} o alerta</small>
+            </div>
+            <div className="metric">
+              <span>Promovidos</span>
+              <strong>{promotedCount}</strong>
+              <small>Con cierre anual aprobado</small>
+            </div>
+            <div className="metric">
+              <span>Alerta de asistencia</span>
+              <strong>{attendanceAlertCount}</strong>
+              <small>Por debajo de {liveSummary.minAttendancePercent} %</small>
+            </div>
+          </div>
+
+          <section className="panel">
+            <div className="table-toolbar grade-quick-toolbar">
+              <div className="search-field">
+                <Search size={17} />
+                <input
+                  aria-label="Buscar estudiante en recuperación"
+                  placeholder="Buscar estudiante…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <div className="toolbar">
+                <button
+                  type="button"
+                  className={'button ' + (onlyRisk ? 'primary' : 'secondary')}
+                  aria-pressed={onlyRisk}
+                  onClick={() => setOnlyRisk((v) => !v)}
+                >
+                  Solo en recuperación / riesgo ({riskCount})
+                </button>
+              </div>
+            </div>
+
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Sábana anual y recuperación">
+              <table className="data-table recovery-table">
+                <thead>
+                  <tr>
+                    <th>N.º</th>
+                    <th>Estudiante</th>
+                    {RECOVERY_PERIODS.map((p) => (
+                      <th key={p} colSpan={2}>
+                        {p} · R{p}
+                      </th>
+                    ))}
+                    <th>CF</th>
+                    {liveSummary.hasCompletivoExtraordinario && (
+                      <>
+                        <th>
+                          Completivo<small>50% CF + 50% Ex.</small>
+                        </th>
+                        <th>
+                          Extraordinario<small>30% CF + 70% Ex.</small>
+                        </th>
+                      </>
+                    )}
+                    <th>Asistencia</th>
+                    <th>Situación</th>
+                    <th>Observación</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((row) => {
+                    const rec = drafts[row.student.id] ?? row.recovery;
+                    return (
+                      <tr key={row.student.id}>
+                        <td className="row-number">{String(row.student.number).padStart(2, '0')}</td>
+                        <td className="student-name">{row.student.name}</td>
+                        {row.periods.map((cell) => {
+                          const field = PERIOD_TO_FIELD[cell.period];
+                          const val = rec[field];
+                          const activeLpi = lpiCodeFromScore(val, 100);
+                          return (
+                            <td key={cell.period} colSpan={2} className="recovery-period-cell">
+                              <div className="recovery-pair">
+                                <span
+                                  className={
+                                    'recovery-orig ' +
+                                    (cell.original !== null &&
+                                    cell.original < liveSummary.passingScore
+                                      ? 'is-risk'
+                                      : '')
+                                  }
+                                  title={`Nota original de ${cell.period}`}
+                                >
+                                  {cell.original === null
+                                    ? '—'
+                                    : liveSummary.qualitativeOnly
+                                      ? (lpiCodeFromScore(cell.original, 100) ?? '—')
+                                      : fmt.format(cell.original)}
+                                </span>
+                                {liveSummary.qualitativeOnly ? (
+                                  <div
+                                    className="lpi-pill-group"
+                                    role="group"
+                                    aria-label={`Recuperación ${cell.period} de ${row.student.name}`}
+                                  >
+                                    {(['L', 'P', 'I'] as LpiCode[]).map((code) => {
+                                      const selected = activeLpi === code;
+                                      return (
+                                        <button
+                                          key={code}
+                                          type="button"
+                                          aria-pressed={selected}
+                                          className={`lpi-pill lpi-${code.toLowerCase()}${selected ? ' selected' : ''}`}
+                                          onClick={() =>
+                                            patchRow(row.student.id, {
+                                              [field]: selected ? null : lpiScoreFor(code, 100),
+                                            })
+                                          }
+                                        >
+                                          {code}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <input
+                                    className="score-input score-input-compact"
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step={0.5}
+                                    placeholder={`R${cell.period}`}
+                                    aria-label={`Recuperación ${cell.period} de ${row.student.name}`}
+                                    value={val ?? ''}
+                                    onChange={(e) =>
+                                      patchRow(row.student.id, {
+                                        [field]: parseInputNumber(e.target.value),
+                                      })
+                                    }
+                                  />
+                                )}
+                              </div>
+                            </td>
+                          );
+                        })}
+                        <td>
+                          {row.annualAverage === null ? (
+                            <span className="pending-label">—</span>
+                          ) : (
+                            <div className="grade-result-cell">
+                              <strong>
+                                {liveSummary.qualitativeOnly
+                                  ? row.finalLabel
+                                  : fmt.format(row.annualAverage)}
+                              </strong>
+                              {row.annualProvisional && <small className="muted">provisional</small>}
+                            </div>
+                          )}
+                        </td>
+                        {liveSummary.hasCompletivoExtraordinario && (
+                          <>
+                            <td>
+                              <div className="grade-result-cell">
+                                <input
+                                  className="score-input score-input-compact"
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  step={0.5}
+                                  placeholder="Ex."
+                                  aria-label={`Examen completivo de ${row.student.name}`}
+                                  value={rec.completivoExam ?? ''}
+                                  onChange={(e) =>
+                                    patchRow(row.student.id, {
+                                      completivoExam: parseInputNumber(e.target.value),
+                                    })
+                                  }
+                                />
+                                {row.completivoFinal !== null && (
+                                  <small className="muted">
+                                    CC: <strong>{fmt.format(row.completivoFinal)}</strong>
+                                  </small>
+                                )}
+                              </div>
+                            </td>
+                            <td>
+                              <div className="grade-result-cell">
+                                <input
+                                  className="score-input score-input-compact"
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  step={0.5}
+                                  placeholder="Ex."
+                                  aria-label={`Examen extraordinario de ${row.student.name}`}
+                                  value={rec.extraordinarioExam ?? ''}
+                                  onChange={(e) =>
+                                    patchRow(row.student.id, {
+                                      extraordinarioExam: parseInputNumber(e.target.value),
+                                    })
+                                  }
+                                />
+                                {row.extraordinarioFinal !== null && (
+                                  <small className="muted">
+                                    CE: <strong>{fmt.format(row.extraordinarioFinal)}</strong>
+                                  </small>
+                                )}
+                              </div>
+                            </td>
+                          </>
+                        )}
+                        <td>
+                          {row.attendancePercent === null ? (
+                            <span className="muted">—</span>
+                          ) : (
+                            <span
+                              className={
+                                'pill ' + (row.attendanceWarning ? 'grade-risk-pill' : 'grade-pass-pill')
+                              }
+                            >
+                              {fmt.format(row.attendancePercent)} %
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              'pill ' +
+                              (row.status === 'promovido' ||
+                              row.status === 'promovido_completivo' ||
+                              row.status === 'promovido_extraordinario'
+                                ? 'grade-pass-pill'
+                                : row.needsAttention
+                                  ? 'grade-risk-pill'
+                                  : 'provisional')
+                            }
+                          >
+                            {row.statusLabel}
+                          </span>
+                        </td>
+                        <td>
+                          <input
+                            aria-label={`Observación de recuperación de ${row.student.name}`}
+                            maxLength={500}
+                            placeholder="Opcional"
+                            value={rec.notes}
+                            onChange={(e) => patchRow(row.student.id, { notes: e.target.value })}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!visibleRows.length && (
+                    <tr>
+                      <td
+                        colSpan={liveSummary.hasCompletivoExtraordinario ? 16 : 14}
+                        className="empty-state"
+                      >
+                        {onlyRisk
+                          ? 'No hay estudiantes en recuperación o riesgo en este curso.'
+                          : 'No hay estudiantes en este curso todavía.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+    </section>
+  );
+}
