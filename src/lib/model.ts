@@ -116,6 +116,31 @@ export interface TeacherTimetable {
   blockTimes: TeacherTimetableBlockTime[];
   entries: TeacherTimetableEntry[];
 }
+export interface HomePlannedClass {
+  sequenceActivityId: string;
+  source: 'secuencia' | 'evaluacion';
+  sequenceCode: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  assessmentPeriod: EvaluationPeriodKey | null;
+  evaluationTitle: string | null;
+}
+export interface HomeLastClass {
+  date: string;
+  block: number;
+  lessonType: ClassLessonType;
+  topic: string;
+}
+export interface HomeCourseOverview {
+  courseId: string;
+  plannedClasses: HomePlannedClass[];
+  lastClass: HomeLastClass | null;
+}
+export interface HomeScheduleOverview {
+  date: string;
+  courses: HomeCourseOverview[];
+}
 export interface TeacherTimetableInput {
   revision: number;
   blockTimes?: TeacherTimetableBlockTime[];

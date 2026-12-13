@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BookOpenCheck,
   CalendarCheck2,
+  Clock3,
   ChartNoAxesCombined,
   Check,
   ChevronDown,
@@ -35,6 +36,8 @@ import type {
   CompetencyKey,
   Course,
   EvaluationPlan,
+  HomeScheduleOverview,
+  TeacherTimetable,
 } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
@@ -1169,41 +1172,194 @@ function Home({
   course: Course;
   go: (v: View, id?: string) => void;
 }) {
+  const timetable = useRemote<TeacherTimetable>('teacher-timetable');
+  const overview = useRemote<HomeScheduleOverview>('home-schedule-overview');
+  const [schoolClock, setSchoolClock] = useState<{ date: string; time: string } | null>(null);
+  useEffect(() => {
+    const updateClock = () => {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Santo_Domingo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(new Date());
+      const value = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+      setSchoolClock({
+        date: `${value('year')}-${value('month')}-${value('day')}`,
+        time: `${value('hour')}:${value('minute')}`,
+      });
+    };
+    updateClock();
+    const timer = window.setInterval(updateClock, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const scheduleDate = schoolClock?.date ?? data.today;
+  const weekday = new Date(`${scheduleDate}T12:00:00Z`).getUTCDay() || 7;
+  const dayEntries = (timetable.data?.entries ?? [])
+    .filter((entry) => entry.weekday === weekday)
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  let nextEntryId: string | null = null;
+  const todaySchedule = dayEntries.map((entry) => {
+    const time = schoolClock?.time;
+    let status: 'current' | 'next' | 'later' | 'past' = 'later';
+    if (time && entry.startTime <= time && time < entry.endTime) status = 'current';
+    else if (time && entry.startTime > time && nextEntryId === null) {
+      status = 'next';
+      nextEntryId = entry.id;
+    } else if (time && entry.startTime <= time) status = 'past';
+    return { entry, status };
+  });
+  const scheduleConfigured = Boolean(timetable.data?.entries.length);
+  const featuredSlot =
+    todaySchedule.find((item) => item.status === 'current') ??
+    todaySchedule.find((item) => item.status === 'next') ??
+    todaySchedule.find((item) => item.status === 'later') ??
+    todaySchedule[todaySchedule.length - 1];
+  const featuredCourse =
+    data.courses.find((item) => item.id === featuredSlot?.entry.courseId) ?? course;
+  const weekdayLabel = new Intl.DateTimeFormat('es-DO', {
+    weekday: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(`${scheduleDate}T12:00:00Z`));
   const total = data.courses.reduce((n, c) => n + c.students.length, 0);
   const preparedActivities = new Set(
     data.activities.map((activity) => activity.sharedId ?? activity.id),
   ).size;
+  const courseOverview = overview.data?.courses.find((item) => item.courseId === featuredCourse.id);
+  const plannedClass = courseOverview?.plannedClasses[0];
+  const lessonTypeLabel: Record<string, string> = {
+    teoria: 'Teórica',
+    practica: 'Práctica',
+    ejercicios: 'Ejercicios',
+    repaso: 'Repaso',
+    correcciones: 'Correcciones',
+    actividad_escolar: 'Actividad escolar',
+    importada: 'Clase importada',
+  };
+  const heroHeading = !scheduleConfigured
+    ? 'Tu clase comienza aquí.'
+    : featuredSlot
+      ? featuredSlot.status === 'current'
+        ? `Ahora vas a ${featuredCourse.code}.`
+        : featuredSlot.status === 'next'
+          ? `Tu próximo curso es ${featuredCourse.code}.`
+          : featuredSlot.status === 'later'
+            ? `Más tarde vas a ${featuredCourse.code}.`
+            : `Hoy tenías clase en ${featuredCourse.code}.`
+      : 'Hoy no tienes clases asignadas.';
   return (
     <>
       <section className="home-hero">
         <div>
-          <p className="eyebrow">UN NUEVO DÍA, TODO EN SU LUGAR</p>
-          <h1>Tu clase comienza aquí.</h1>
-          <p>
-            Registra la asistencia del día y captura las calificaciones de cada actividad desde la
-            lista correcta.
+          <p className="eyebrow">
+            {scheduleConfigured ? `MI JORNADA · ${weekdayLabel}` : 'UN NUEVO DÍA, TODO EN SU LUGAR'}
           </p>
+          <h1>{heroHeading}</h1>
+          {scheduleConfigured && featuredSlot ? (
+            <p>
+              Bloque {featuredSlot.entry.block} · {featuredSlot.entry.startTime}–
+              {featuredSlot.entry.endTime}
+              {featuredCourse.subject ? ` · ${featuredCourse.subject}` : ''}
+            </p>
+          ) : (
+            <p>
+              {scheduleConfigured
+                ? 'Revisa tu horario o cambia un bloque si hoy hubo algún ajuste.'
+                : 'Registra la asistencia del día y captura las calificaciones de cada actividad desde la lista correcta.'}
+            </p>
+          )}
+          {scheduleConfigured && featuredSlot && (
+            <div className="home-hero-context">
+              <div>
+                <span>Clase preparada</span>
+                <strong>
+                  {overview.loading
+                    ? 'Consultando planificación…'
+                    : overview.error
+                      ? 'No se pudo cargar la planificación'
+                      : plannedClass?.title ?? 'Sin planificación asignada para hoy'}
+                </strong>
+                {plannedClass?.assessmentPeriod && (
+                  <small>
+                    {plannedClass.assessmentPeriod}
+                    {plannedClass.evaluationTitle ? ` · ${plannedClass.evaluationTitle}` : ''}
+                  </small>
+                )}
+              </div>
+              <div>
+                <span>Última clase registrada en {featuredCourse.code}</span>
+                <strong>
+                  {overview.loading
+                    ? 'Consultando historial…'
+                    : courseOverview?.lastClass
+                      ? `${lessonTypeLabel[courseOverview.lastClass.lessonType] ?? 'Clase'} · ${formatDate(courseOverview.lastClass.date)}`
+                      : 'Aún no hay clases registradas'}
+                </strong>
+                {courseOverview?.lastClass?.topic && <small>{courseOverview.lastClass.topic}</small>}
+              </div>
+            </div>
+          )}
+          {timetable.error && (
+            <div className="home-hero-error" role="status">
+              No pude leer tu horario.{' '}
+              <button type="button" className="text-button" onClick={timetable.reload}>
+                Reintentar
+              </button>
+            </div>
+          )}
           <div className="hero-actions">
-            <button className="button primary" onClick={() => go('attendance')}>
-              <CalendarCheck2 size={18} /> Registrar {course.code}
-              <ArrowRight size={17} />
-            </button>
-            <button className="button hero-secondary" onClick={() => go('grades')}>
-              Calificar
-            </button>
+            {scheduleConfigured && featuredSlot ? (
+              <>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => go('attendance', featuredCourse.id)}
+                >
+                  <CalendarCheck2 size={18} /> Registrar {featuredCourse.code}
+                  <ArrowRight size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="button hero-secondary"
+                  onClick={() => go('grades', featuredCourse.id)}
+                >
+                  Calificar {featuredCourse.code}
+                </button>
+              </>
+            ) : scheduleConfigured ? (
+              <button type="button" className="button primary" onClick={() => go('timetable')}>
+                <Clock3 size={17} /> Ver mi horario
+              </button>
+            ) : (
+              <>
+                <button className="button primary" onClick={() => go('attendance')}>
+                  <CalendarCheck2 size={18} /> Registrar {course.code}
+                  <ArrowRight size={17} />
+                </button>
+                <button className="button hero-secondary" onClick={() => go('grades')}>
+                  Calificar
+                </button>
+              </>
+            )}
           </div>
         </div>
         <div className="hero-date">
           <span>
-            {new Intl.DateTimeFormat('es-DO', { weekday: 'long' }).format(
-              new Date(data.today + 'T12:00:00'),
-            )}
+            {new Intl.DateTimeFormat('es-DO', {
+              weekday: 'long',
+              timeZone: 'America/Santo_Domingo',
+            }).format(new Date(`${scheduleDate}T12:00:00Z`))}
           </span>
-          <strong>{Number(data.today.slice(8, 10))}</strong>
+          <strong>{Number(scheduleDate.slice(8, 10))}</strong>
           <span>
-            {new Intl.DateTimeFormat('es-DO', { month: 'long', year: 'numeric' }).format(
-              new Date(data.today + 'T12:00:00'),
-            )}
+            {new Intl.DateTimeFormat('es-DO', {
+              month: 'long',
+              year: 'numeric',
+              timeZone: 'America/Santo_Domingo',
+            }).format(new Date(`${scheduleDate}T12:00:00Z`))}
           </span>
         </div>
       </section>

@@ -293,6 +293,20 @@ html[data-theme='dark'] .home-hero {
   background: linear-gradient(110deg, #1c312c, #20362f 65%, #1b332c);
   border-color: #315149;
 }
+html[data-theme='dark'] .home-hero-context > div {
+  border-color: #ffffff2b;
+  background: #ffffff0d;
+}
+html[data-theme='dark'] .home-hero-context span {
+  color: #70c7b8;
+}
+html[data-theme='dark'] .home-hero-context strong {
+  color: #f5fbf8;
+}
+html[data-theme='dark'] .home-hero-context small,
+html[data-theme='dark'] .home-hero-error {
+  color: #bfd0ca;
+}
 html[data-theme='dark'] .home-hero p:not(.eyebrow),
 html[data-theme='dark'] .home-hero .hero-secondary,
 html[data-theme='dark'] .hero-date {

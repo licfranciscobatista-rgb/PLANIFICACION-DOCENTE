@@ -41,6 +41,7 @@ import {
   CourseExecutiveReport,
   CourseRegisterSummary,
   CourseSequencePlanView,
+  ClassLessonType,
   DailyAssessmentInput,
   EvaluationCriterion,
   EvaluationPlan,
@@ -49,6 +50,7 @@ import {
   GradeRow,
   GradesInput,
   GradesView,
+  HomeScheduleOverview,
   IndicatorUsageRecord,
   PERIOD_START,
   RubricCriterion,
@@ -2147,6 +2149,114 @@ export class RegistroService {
       blockTimes: normalizeTeacherBlockTimes(stored, entries),
       entries,
     };
+  }
+
+  async homeScheduleOverview(ownerId: string): Promise<HomeScheduleOverview> {
+    await this.ensureOwner(ownerId);
+    const today = this.today();
+    const [sequence, plans, datedActivities, sessions] = await Promise.all([
+      this.curriculumSequence(ownerId),
+      this.db.query(
+        `SELECT p.course_id,p.sequence_activity_id,p.start_date::text AS start_date,p.end_date::text AS end_date,p.assessment_period,a.title AS evaluation_title
+         FROM course_sequence_plans p
+         LEFT JOIN activities a ON a.owner_id=p.owner_id AND a.course_id=p.course_id AND a.id=p.activity_id
+         WHERE p.owner_id=$1 AND p.active=true AND p.start_date<=$2 AND p.end_date>=$2
+         ORDER BY p.course_id,p.start_date,p.created_at,p.id`,
+        [ownerId, today],
+      ),
+      this.db.query(
+        `SELECT course_id,id,sequence_activity_id,activity_date::text AS activity_date,period,title
+         FROM activities
+         WHERE owner_id=$1 AND activity_date=$2 AND active_for_grading=true
+         ORDER BY block,title,id`,
+        [ownerId, today],
+      ),
+      this.db.query(
+        `SELECT DISTINCT ON (s.course_id) s.course_id,s.session_date::text AS date,s.block,s.lesson_type,s.topic
+         FROM class_sessions s
+         WHERE s.owner_id=$1 AND s.session_date<=$2
+           AND EXISTS (
+             SELECT 1 FROM attendance a
+             WHERE a.owner_id=s.owner_id AND a.session_id=s.id
+               AND a.status IS NOT NULL AND a.status<>'R'
+           )
+         ORDER BY s.course_id,s.session_date DESC,s.block DESC`,
+        [ownerId, today],
+      ),
+    ]);
+    const sequenceActivities = new Map(
+      (sequence?.activities ?? []).map((activity) => [activity.id, activity]),
+    );
+    const byCourse = new Map<string, HomeScheduleOverview['courses'][number]>();
+    const getCourseOverview = (courseId: string) => {
+      const existing = byCourse.get(courseId);
+      if (existing) return existing;
+      const created: HomeScheduleOverview['courses'][number] = {
+        courseId,
+        plannedClasses: [],
+        lastClass: null,
+      };
+      byCourse.set(courseId, created);
+      return created;
+    };
+    for (const row of plans.rows) {
+      const courseId = str(row.course_id);
+      const sequenceActivityId = str(row.sequence_activity_id);
+      const sequenceActivity = sequenceActivities.get(sequenceActivityId);
+      const courseOverview = getCourseOverview(courseId);
+      if (
+        courseOverview.plannedClasses.some(
+          (item) => item.sequenceActivityId === sequenceActivityId,
+        )
+      )
+        continue;
+      const period = str(row.assessment_period);
+      courseOverview.plannedClasses.push({
+        sequenceActivityId,
+        source: 'secuencia',
+        sequenceCode: sequenceActivity?.code ?? '',
+        title: sequenceActivity?.title ?? (str(row.evaluation_title) || 'Plan de clase'),
+        startDate: str(row.start_date),
+        endDate: str(row.end_date),
+        assessmentPeriod: ['P1', 'P2', 'P3', 'P4'].includes(period)
+          ? (period as HomeScheduleOverview['courses'][number]['plannedClasses'][number]['assessmentPeriod'])
+          : null,
+        evaluationTitle: row.evaluation_title ? str(row.evaluation_title) : null,
+      });
+    }
+    for (const row of datedActivities.rows) {
+      const courseId = str(row.course_id);
+      const sequenceActivityId = str(row.sequence_activity_id) || str(row.id);
+      const courseOverview = getCourseOverview(courseId);
+      if (
+        courseOverview.plannedClasses.some(
+          (item) => item.sequenceActivityId === sequenceActivityId,
+        )
+      )
+        continue;
+      const period = str(row.period);
+      courseOverview.plannedClasses.push({
+        sequenceActivityId,
+        source: 'evaluacion',
+        sequenceCode: '',
+        title: str(row.title),
+        startDate: str(row.activity_date),
+        endDate: str(row.activity_date),
+        assessmentPeriod: ['P1', 'P2', 'P3', 'P4'].includes(period)
+          ? (period as HomeScheduleOverview['courses'][number]['plannedClasses'][number]['assessmentPeriod'])
+          : null,
+        evaluationTitle: null,
+      });
+    }
+    for (const row of sessions.rows) {
+      getCourseOverview(str(row.course_id)).lastClass = {
+        date: str(row.date),
+        block: Number(row.block),
+        lessonType: str(row.lesson_type) as ClassLessonType,
+        topic: str(row.topic),
+      };
+    }
+    return { date: today, courses: [...byCourse.values()] };
   }
 
   async saveTeacherTimetable(ownerId: string, input: unknown): Promise<TeacherTimetable> {

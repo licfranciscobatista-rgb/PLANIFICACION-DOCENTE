@@ -79,6 +79,9 @@ export async function GET(req: NextRequest) {
       case 'teacher-timetable':
         data = await service.teacherTimetable(owner);
         break;
+      case 'home-schedule-overview':
+        data = await service.homeScheduleOverview(owner);
+        break;
       case 'teacher-profile':
         data = await service.teacherProfile(owner);
         break;
