@@ -296,6 +296,26 @@ export function profileChangesGrade(config: EvaluationProfileConfig): boolean {
   return config.periodGrade !== 'weighted_categories' || config.scale.type !== 'number_100';
 }
 
+/**
+ * The period grade to compare with the passing score, or null while it is only a partial sum.
+ * Category and point totals grow as activities are graded, so before the period is complete a
+ * low total means "not graded yet", not "failing". Competency grades average what was already
+ * assessed, so they can be compared at any time.
+ */
+export function comparablePeriodScore(row: {
+  weightedTotal: number | null;
+  finalized: boolean;
+  profileGrade?: Pick<ProfileGrade, 'method' | 'score' | 'provisional'> | null;
+}): number | null {
+  const grade = row.profileGrade;
+  if (grade) {
+    if (grade.method === 'specific_competencies' || grade.method === 'by_competency')
+      return grade.score;
+    return grade.provisional ? null : grade.score;
+  }
+  return row.finalized ? row.weightedTotal : null;
+}
+
 export const PERIOD_GRADE_LABELS: Record<ProfileGradeMethod, string> = {
   points_sum: 'Suma de puntos',
   weighted_categories: 'Por categorías con pesos',

@@ -4,7 +4,11 @@ import { useMemo, useState } from 'react';
 import { Download, LoaderCircle, Search, Table2 } from 'lucide-react';
 import { downloadJson, useRemote } from '@/lib/client';
 import type { TeacherLedgerColumn, TeacherLedgerSummary } from '@/lib/model';
-import { PERIOD_GRADE_LABELS, profileChangesGrade } from '@/lib/profile-grade';
+import {
+  PERIOD_GRADE_LABELS,
+  comparablePeriodScore,
+  profileChangesGrade,
+} from '@/lib/profile-grade';
 import { buildLedgerCsv } from '@/lib/grade-capture-helpers';
 import { useEvaluationProfile } from './evaluation-profile-context';
 
@@ -504,9 +508,10 @@ export default function TeacherLedgerPanel({
                             )}
                             <td>
                               {(() => {
-                                const effective = row.profileGrade?.score ?? row.weightedTotal;
+                                // A partial sum while the period runs is not a low grade.
+                                const comparable = comparablePeriodScore(row);
                                 const belowMin =
-                                  effective !== null && effective < profile.scale.passingScore;
+                                  comparable !== null && comparable < profile.scale.passingScore;
                                 return (
                                   <div className="grade-result-cell">
                                     <span

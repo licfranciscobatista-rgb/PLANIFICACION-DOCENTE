@@ -33,6 +33,10 @@ export interface AnnualPeriodCell {
   effective: number | null;
   label: string;
   needsRecovery: boolean;
+  /** El período sigue abierto y su nota es una suma parcial, haya o no RP. */
+  partial: boolean;
+  /** Suma parcial sin RP: no se compara con el mínimo ni entra en la CF. */
+  inProgress: boolean;
 }
 
 export interface AnnualStudentRow {
@@ -112,6 +116,7 @@ export function emptyRecoveryRecord(studentId: string): StudentRecoveryRecord {
  * - CF = promedio de los 4 períodos efectivos (provisional si faltan períodos).
  * - En Secundaria: Completivo = 50% CF + 50% Examen Completivo; Extraordinario = 30% CF + 70% Examen Extraordinario.
  * - Asistencia mínima requerida: 80 %.
+ * - Un período en curso (suma parcial) no pide RP ni entra en la CF hasta completarse.
  */
 export function computeAnnualStudentRow(input: {
   student: { id: string; number: number; name: string; active: boolean };
@@ -120,6 +125,8 @@ export function computeAnnualStudentRow(input: {
   attendancePercent: number | null;
   profile: EvaluationProfileConfig;
   educationLevel: EducationLevelKey | null;
+  /** Períodos cuya nota todavía es una suma parcial. */
+  periodsInProgress?: Partial<Record<RecoveryPeriodKey, boolean>>;
 }): AnnualStudentRow {
   const { student, periodScores, recovery, attendancePercent, profile, educationLevel } = input;
   const spec = getEducationLevelSpec(educationLevel);
@@ -140,17 +147,22 @@ export function computeAnnualStudentRow(input: {
     const effective =
       rec !== null ? (original !== null ? round2(Math.max(original, rec)) : round2(rec)) : original;
     const formatted = scaleLabel(profile.scale, effective);
+    // Una RP ya es una evaluación terminada; sin ella, una suma parcial aún no es una nota baja.
+    const partial = Boolean(input.periodsInProgress?.[period]) && original !== null;
+    const inProgress = partial && rec === null;
     return {
       period,
       original,
       recovery: rec,
       effective,
-      label: formatted.label,
-      needsRecovery: effective !== null && effective < passingScore,
+      label: inProgress ? 'En curso' : formatted.label,
+      needsRecovery: !inProgress && effective !== null && effective < passingScore,
+      partial,
+      inProgress,
     };
   });
 
-  const graded = periods.filter((item) => item.effective !== null);
+  const graded = periods.filter((item) => item.effective !== null && !item.inProgress);
   const annualAverage = graded.length
     ? round2(graded.reduce((sum, item) => sum + item.effective!, 0) / graded.length)
     : null;
@@ -176,7 +188,7 @@ export function computeAnnualStudentRow(input: {
 
   if (annualAverage === null) {
     status = 'pendiente';
-    statusLabel = 'Sin notas';
+    statusLabel = periods.some((item) => item.inProgress) ? 'En progreso' : 'Sin notas';
   } else if (attendanceWarning && !annualProvisional) {
     status = 'reprobado_asistencia';
     statusLabel = `Asistencia < ${minAttendance}%`;
