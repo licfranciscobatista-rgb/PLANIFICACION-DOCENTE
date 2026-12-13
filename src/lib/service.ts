@@ -2286,9 +2286,7 @@ export class RegistroService {
       const sequenceActivity = sequenceActivities.get(sequenceActivityId);
       const courseOverview = getCourseOverview(courseId);
       if (
-        courseOverview.plannedClasses.some(
-          (item) => item.sequenceActivityId === sequenceActivityId,
-        )
+        courseOverview.plannedClasses.some((item) => item.sequenceActivityId === sequenceActivityId)
       )
         continue;
       const period = str(row.assessment_period);
@@ -2310,9 +2308,7 @@ export class RegistroService {
       const sequenceActivityId = str(row.sequence_activity_id) || str(row.id);
       const courseOverview = getCourseOverview(courseId);
       if (
-        courseOverview.plannedClasses.some(
-          (item) => item.sequenceActivityId === sequenceActivityId,
-        )
+        courseOverview.plannedClasses.some((item) => item.sequenceActivityId === sequenceActivityId)
       )
         continue;
       const period = str(row.period);
