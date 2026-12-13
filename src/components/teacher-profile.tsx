@@ -138,7 +138,9 @@ export default function TeacherProfilePanel({
             <input
               maxLength={60}
               value={draft.regional ?? ''}
-              onChange={(event) => setDraft((value) => ({ ...value, regional: event.target.value }))}
+              onChange={(event) =>
+                setDraft((value) => ({ ...value, regional: event.target.value }))
+              }
               placeholder="Ej.: 15 · Santo Domingo III"
             />
           </label>
@@ -147,7 +149,9 @@ export default function TeacherProfilePanel({
             <input
               maxLength={60}
               value={draft.district ?? ''}
-              onChange={(event) => setDraft((value) => ({ ...value, district: event.target.value }))}
+              onChange={(event) =>
+                setDraft((value) => ({ ...value, district: event.target.value }))
+              }
               placeholder="Ej.: 15-03"
             />
           </label>

@@ -302,7 +302,11 @@ test('alerta temprana explica motivos, fortalezas, focos de mejora y respeta pri
   assert.ok(assessment.strengths.some((s) => s.includes('Competencia comunicativa')));
   assert.ok(assessment.focusAreas.some((f) => f.includes('Resolución de problemas')));
 
-  const radar = studentRadarData(atRiskReport, false, computeCourseBenchmark([atRiskReport], false));
+  const radar = studentRadarData(
+    atRiskReport,
+    false,
+    computeCourseBenchmark([atRiskReport], false),
+  );
   assert.equal(radar.length, 6);
   assert.equal(radar[0]?.axis, 'Rendimiento');
   assert.equal(radar[0]?.student, 62);

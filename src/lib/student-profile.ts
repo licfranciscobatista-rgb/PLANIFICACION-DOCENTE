@@ -108,10 +108,7 @@ export function periodGrade(report: StudentReport, useProfileGrade: boolean): Pe
 }
 
 /** Devuelve el valor numérico 0–100 coherente con `periodGrade`, o null si está pendiente. */
-export function numericPeriodScore(
-  report: StudentReport,
-  useProfileGrade: boolean,
-): number | null {
+export function numericPeriodScore(report: StudentReport, useProfileGrade: boolean): number | null {
   if (useProfileGrade && report.profileGrade) return report.profileGrade.score;
   if (report.parts?.length) return report.provisionalTotal;
   if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
@@ -211,8 +208,7 @@ export function dailyDimensionPercentages(report: StudentReport): {
   discipline: number | null;
 } {
   const dailyCat = report.categories.find((cat) => cat.key === 'participation');
-  const max =
-    report.plan.categories.find((cat) => cat.key === 'participation')?.dailyMax ?? 10;
+  const max = report.plan.categories.find((cat) => cat.key === 'participation')?.dailyMax ?? 10;
   if (dailyCat?.dailyBreakdown) {
     const pct = (earned: number, possible: number) =>
       possible > 0 ? round2((earned / possible) * 100) : null;
@@ -237,7 +233,7 @@ export function dailyDimensionPercentages(report: StudentReport): {
       .map((entry) => entry[key])
       .filter((value): value is number => value !== null);
     if (!vals.length || max <= 0) return null;
-    return round2(((vals.reduce((sum, item) => sum + item, 0) / vals.length) / max) * 100);
+    return round2((vals.reduce((sum, item) => sum + item, 0) / vals.length / max) * 100);
   };
   return {
     participation: avgPct('participation'),
@@ -382,7 +378,9 @@ export function studentRiskAssessment(
   if (attendance !== null) {
     if (attendance < 80) {
       elevate('apoyo_prioritario');
-      reasons.push(`Asistencia crítica (${formatNumber(attendance)} %; umbral mínimo recomendado 80 %).`);
+      reasons.push(
+        `Asistencia crítica (${formatNumber(attendance)} %; umbral mínimo recomendado 80 %).`,
+      );
       focusAreas.push('Regularizar la asistencia a clases impartidas.');
     } else if (attendance < 85) {
       elevate('atencion');
@@ -486,7 +484,10 @@ export function computeCourseBenchmark(
     .map((item) => completionPercent(item))
     .filter((value): value is number => value !== null);
 
-  const compMap = new Map<string, { key: StudentReport['competencies'][number]['key']; label: string; values: number[] }>();
+  const compMap = new Map<
+    string,
+    { key: StudentReport['competencies'][number]['key']; label: string; values: number[] }
+  >();
   for (const rep of pool) {
     for (const comp of rep.competencies) {
       const bucket = compMap.get(comp.key) ?? { key: comp.key, label: comp.label, values: [] };
@@ -497,7 +498,12 @@ export function computeCourseBenchmark(
 
   const catMap = new Map<
     string,
-    { key: StudentReport['categories'][number]['key']; label: string; weight: number; values: number[] }
+    {
+      key: StudentReport['categories'][number]['key'];
+      label: string;
+      weight: number;
+      values: number[];
+    }
   >();
   for (const rep of pool) {
     for (const cat of rep.categories) {

@@ -268,8 +268,7 @@ export async function buildStudentFamilyPdf(input: {
   // Status banner
   const statusColor =
     risk.level === 'en_ruta' ? C_TEAL : risk.level === 'atencion' ? C_AMBER : C_RED;
-  const statusLabel =
-    risk.level === 'apoyo_prioritario' ? 'Requiere apoyo conjunto' : risk.label;
+  const statusLabel = risk.level === 'apoyo_prioritario' ? 'Requiere apoyo conjunto' : risk.label;
   page.drawRectangle({
     x: M,
     y: y - 34,
@@ -301,7 +300,8 @@ export async function buildStudentFamilyPdf(input: {
     { label: `Nota ${report.plan.period}`, value: grade.value, note: grade.detail, accent: C_TEAL },
     {
       label: 'Asistencia',
-      value: report.attendance.percent === null ? 'Sin clases' : `${fmt(report.attendance.percent)} %`,
+      value:
+        report.attendance.percent === null ? 'Sin clases' : `${fmt(report.attendance.percent)} %`,
       note: `${report.attendance.present} presentes de ${report.attendance.sessions} clases`,
       accent: C_BLUE,
     },
@@ -372,7 +372,15 @@ export async function buildStudentFamilyPdf(input: {
     color: C_RED,
     dashArray: [3, 2],
   });
-  const periods = periodEvolution.length ? periodEvolution : [{ period: report.plan.period, score: numericPeriodScore(report, useProfileGrade), attendance: report.attendance.percent }];
+  const periods = periodEvolution.length
+    ? periodEvolution
+    : [
+        {
+          period: report.plan.period,
+          score: numericPeriodScore(report, useProfileGrade),
+          attendance: report.attendance.percent,
+        },
+      ];
   const slotW = plotW / Math.max(1, periods.length);
   periods.forEach((item, idx) => {
     const bx = plotX + idx * slotW + slotW * 0.24;
@@ -493,10 +501,26 @@ export async function buildStudentFamilyPdf(input: {
   if (totalAtt > 0) {
     let ax = M;
     const segments = [
-      { count: report.attendance.present, color: C_TEAL, label: `Presente (${report.attendance.present})` },
-      { count: report.attendance.late, color: C_AMBER, label: `Tardanza (${report.attendance.late})` },
-      { count: report.attendance.excused, color: C_BLUE, label: `Excusa (${report.attendance.excused})` },
-      { count: report.attendance.absent, color: C_RED, label: `Ausente (${report.attendance.absent})` },
+      {
+        count: report.attendance.present,
+        color: C_TEAL,
+        label: `Presente (${report.attendance.present})`,
+      },
+      {
+        count: report.attendance.late,
+        color: C_AMBER,
+        label: `Tardanza (${report.attendance.late})`,
+      },
+      {
+        count: report.attendance.excused,
+        color: C_BLUE,
+        label: `Excusa (${report.attendance.excused})`,
+      },
+      {
+        count: report.attendance.absent,
+        color: C_RED,
+        label: `Ausente (${report.attendance.absent})`,
+      },
     ];
     for (const seg of segments) {
       if (seg.count <= 0) continue;
@@ -505,10 +529,13 @@ export async function buildStudentFamilyPdf(input: {
       ax += w;
     }
     y -= 16;
-    page.drawText(
-      pdfSafe(segments.map((s) => s.label).join('   ·   ')),
-      { x: M, y, size: 7.5, font: regular, color: C_MUTED },
-    );
+    page.drawText(pdfSafe(segments.map((s) => s.label).join('   ·   ')), {
+      x: M,
+      y,
+      size: 7.5,
+      font: regular,
+      color: C_MUTED,
+    });
   } else {
     page.drawText('Todavía no se han registrado clases impartidas en este período.', {
       x: M,
@@ -539,7 +566,13 @@ export async function buildStudentFamilyPdf(input: {
       borderWidth: 0.7,
     });
     page.drawRectangle({ x, y: y - 3, width: halfW, height: 3, color: accent });
-    page.drawText(pdfSafe(titleText), { x: x + 10, y: y - 16, size: 8.8, font: bold, color: C_INK });
+    page.drawText(pdfSafe(titleText), {
+      x: x + 10,
+      y: y - 16,
+      size: 8.8,
+      font: bold,
+      color: C_INK,
+    });
     let ty = y - 30;
     if (bullets.length === 0) {
       page.drawText(fitText(emptyText, regular, 7.8, halfW - 20), {
@@ -636,9 +669,7 @@ export async function buildCourseFinalPdf(input: {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
   const periodLabel =
-    executive.period === 'ANUAL'
-      ? 'Consolidado anual (P1-P4)'
-      : `Período ${executive.period}`;
+    executive.period === 'ANUAL' ? 'Consolidado anual (P1-P4)' : `Período ${executive.period}`;
 
   // PAGE 1: Executive Dashboard + Charts + Priority Students
   const p1 = doc.addPage([PAGE_W, PAGE_H]);
@@ -659,7 +690,11 @@ export async function buildCourseFinalPdf(input: {
 
   const s = executive.summary;
   y = drawKpiRow(p1, regular, bold, y, [
-    { label: 'Matrícula activa', value: String(s.activeStudents), note: `${s.totalStudents} total` },
+    {
+      label: 'Matrícula activa',
+      value: String(s.activeStudents),
+      note: `${s.totalStudents} total`,
+    },
     {
       label: 'Promedio curso',
       value: s.averageGrade === null ? 'Pend.' : `${fmt(s.averageGrade)}`,
@@ -774,7 +809,13 @@ export async function buildCourseFinalPdf(input: {
         font: regular,
         color: C_INK,
       });
-      p1.drawRectangle({ x: rightX + labelW + 8, y: cy - 1, width: barMaxW, height: 8, color: C_BG });
+      p1.drawRectangle({
+        x: rightX + labelW + 8,
+        y: cy - 1,
+        width: barMaxW,
+        height: 8,
+        color: C_BG,
+      });
       if (item.averagePercentage !== null) {
         const w = (Math.min(100, item.averagePercentage) / 100) * barMaxW;
         p1.drawRectangle({
@@ -827,20 +868,26 @@ export async function buildCourseFinalPdf(input: {
       borderWidth: 0.6,
     });
     p1.drawText(tr.period, { x: tx + 8, y: y - 12, size: 8.5, font: bold, color: C_TEAL });
-    p1.drawText(`Prom: ${fmt(tr.averageGrade)}  ·  Aprob: ${tr.passingRate === null ? '—' : `${fmt(tr.passingRate)}%`}`, {
-      x: tx + 8,
-      y: y - 22,
-      size: 7,
-      font: regular,
-      color: C_INK,
-    });
-    p1.drawText(`Asistencia media: ${tr.averageAttendance === null ? '—' : `${fmt(tr.averageAttendance)}%`}`, {
-      x: tx + 8,
-      y: y - 31,
-      size: 6.8,
-      font: regular,
-      color: C_MUTED,
-    });
+    p1.drawText(
+      `Prom: ${fmt(tr.averageGrade)}  ·  Aprob: ${tr.passingRate === null ? '—' : `${fmt(tr.passingRate)}%`}`,
+      {
+        x: tx + 8,
+        y: y - 22,
+        size: 7,
+        font: regular,
+        color: C_INK,
+      },
+    );
+    p1.drawText(
+      `Asistencia media: ${tr.averageAttendance === null ? '—' : `${fmt(tr.averageAttendance)}%`}`,
+      {
+        x: tx + 8,
+        y: y - 31,
+        size: 6.8,
+        font: regular,
+        color: C_MUTED,
+      },
+    );
   });
   y -= 48;
 
@@ -857,13 +904,16 @@ export async function buildCourseFinalPdf(input: {
   });
   y -= 14;
   if (priority.length === 0) {
-    p1.drawText('Todos los estudiantes activos se encuentran en ruta según los indicadores actuales.', {
-      x: M,
-      y,
-      size: 8,
-      font: regular,
-      color: C_TEAL,
-    });
+    p1.drawText(
+      'Todos los estudiantes activos se encuentran en ruta según los indicadores actuales.',
+      {
+        x: M,
+        y,
+        size: 8,
+        font: regular,
+        color: C_TEAL,
+      },
+    );
   } else {
     for (const row of priority.slice(0, 12)) {
       if (y < 60) break;

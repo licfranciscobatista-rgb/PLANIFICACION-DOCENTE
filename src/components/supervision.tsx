@@ -566,7 +566,7 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
     setError('');
     setLoading(true);
     const query: Record<string, string> = { id: access.id, courseId, view };
-    if (view === 'grades') query.period = period === 'ANUAL' ? (meta.periods[0] || 'P2') : period;
+    if (view === 'grades') query.period = period === 'ANUAL' ? meta.periods[0] || 'P2' : period;
     else if (view === 'executive') query.period = period;
     else if (month) query.month = month;
 
