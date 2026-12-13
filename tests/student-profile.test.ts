@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { createTestDatabase } from '../src/lib/db';
+import { RegistroService } from '../src/lib/service';
+import type { StudentReport } from '../src/lib/model';
+import {
+  attendanceEvents,
+  gradedActivities,
+  neighbours,
+  periodGrade,
+} from '../src/lib/student-profile';
+
+type Timeline = StudentReport['timeline'][number];
+type Grade = StudentReport['grades'][number];
+
+const baseReport = (over: Partial<StudentReport> = {}): StudentReport =>
+  ({
+    student: {
+      id: 's1',
+      courseId: 'c1',
+      externalId: 'E-1',
+      number: 1,
+      name: 'Estudiante Uno',
+      active: true,
+    },
+    course: { id: 'c1', code: '5A', name: 'Quinto A' },
+    plan: {
+      period: 'P2',
+      startDate: '2026-11-01',
+      endDate: '2027-01-20',
+      status: 'provisional',
+      categories: [],
+      note: '',
+    },
+    attendance: {
+      present: 0,
+      absent: 0,
+      late: 0,
+      excused: 0,
+      pending: 0,
+      sessions: 0,
+      percent: null,
+    },
+    categories: [],
+    competencies: [],
+    bonusPoints: 0,
+    bonusPossible: 0,
+    total: null,
+    provisionalTotal: null,
+    grades: [],
+    timeline: [],
+    notices: [],
+    ...over,
+  }) as StudentReport;
+
+const entry = (over: Partial<Timeline>): Timeline => ({
+  date: '2026-11-10',
+  block: 1,
+  status: 'P',
+  behavior: null,
+  discipline: null,
+  participation: null,
+  dailyAssessmentRequired: false,
+  comment: '',
+  sessionStatus: 'impartida',
+  ...over,
+});
+
+const grade = (over: Partial<Grade>): Grade =>
+  ({
+    studentId: 's1',
+    number: 1,
+    name: 'Estudiante Uno',
+    score: null,
+    criterionLevels: null,
+    comment: '',
+    activityId: randomUUID(),
+    title: 'Actividad',
+    date: '2026-11-10',
+    category: 'exam',
+    maxPoints: 10,
+    included: true,
+    rubric: [],
+    indicatorPoints: [],
+    scoringMode: 'points',
+    competency: null,
+    sequenceCode: '',
+    evidence: '',
+    instrument: '',
+    purpose: '',
+    ...over,
+  }) as Grade;
+
+test('la nota del perfil usa el acumulado del plan y distingue en proceso de completo', () => {
+  assert.deepEqual(periodGrade(baseReport(), false), {
+    value: 'Pendiente',
+    detail: 'Todavía no hay notas en este período.',
+    inProgress: true,
+  });
+  const inProgress = periodGrade(baseReport({ provisionalTotal: 42.5, total: null }), false);
+  assert.equal(inProgress.value, '42.5 / 100');
+  assert.equal(inProgress.inProgress, true);
+  assert.match(inProgress.detail, /en proceso/);
+  const done = periodGrade(baseReport({ provisionalTotal: 88, total: 88 }), false);
+  assert.equal(done.value, '88 / 100');
+  assert.equal(done.inProgress, false);
+  assert.match(done.detail, /completo/);
+});
+
+test('la nota del perfil respeta el perfil de evaluación, el libro en cuatro partes y la captura directa', () => {
+  const withProfile = baseReport({
+    provisionalTotal: 50,
+    profileGrade: {
+      method: 'points_sum',
+      score: 91,
+      provisional: true,
+      label: 'A',
+      passing: true,
+    },
+  });
+  assert.equal(periodGrade(withProfile, true).value, 'A');
+  assert.match(periodGrade(withProfile, true).detail, /91 \/ 100 · provisional/);
+  // Si el perfil no cambia la nota, se muestra el acumulado del plan.
+  assert.equal(periodGrade(withProfile, false).value, '50 / 100');
+
+  const parts = baseReport({
+    parts: [{ number: 1, label: 'Parte 1', points: 20 }] as StudentReport['parts'],
+    provisionalTotal: 20,
+    total: null,
+  });
+  assert.match(periodGrade(parts, false).detail, /cuatro partes · en proceso/);
+
+  const direct = baseReport({
+    directEvaluationMode: 'exclusive',
+    directEvaluation: {
+      columns: [],
+      scores: {},
+      plannedPoints: 100,
+      pending: 0,
+      accumulated: 77,
+      total: 77,
+    },
+    provisionalTotal: 10,
+  });
+  assert.equal(periodGrade(direct, false).value, '77 / 100');
+  assert.match(periodGrade(direct, false).detail, /directa del período · completo/);
+});
+
+test('las anotaciones muestran faltas, tardanzas y comentarios de clases impartidas, recientes primero', () => {
+  const events = attendanceEvents([
+    entry({ date: '2026-11-03', status: 'A' }),
+    entry({ date: '2026-11-04', status: 'P' }),
+    entry({ date: '2026-11-05', status: 'P', comment: 'Trajo la tarea corregida' }),
+    entry({ date: '2026-11-06', status: 'T', block: 2 }),
+    entry({ date: '2026-11-06', status: 'E', block: 1 }),
+    entry({ date: '2026-11-07', status: 'A', sessionStatus: 'no_impartida' }),
+    entry({ date: '2026-11-08', status: null, comment: '   ' }),
+  ]);
+  assert.deepEqual(
+    events.map((event) => `${event.date} B${event.block} ${event.statusLabel ?? '-'}`),
+    [
+      '2026-11-06 B2 Tardanza',
+      '2026-11-06 B1 Excusa',
+      '2026-11-05 B1 Presente',
+      '2026-11-03 B1 Ausente',
+    ],
+  );
+});
+
+test('las actividades calificadas excluyen las pendientes y van de la más reciente a la más antigua', () => {
+  const list = gradedActivities([
+    grade({ title: 'Examen', date: '2026-11-02', score: 8 }),
+    grade({ title: 'Práctica', date: '2026-11-09', score: null }),
+    grade({ title: 'Proyecto', date: '2026-11-12', score: 0 }),
+  ]);
+  assert.deepEqual(
+    list.map((item) => item.title),
+    ['Proyecto', 'Examen'],
+  );
+});
+
+test('anterior y siguiente siguen el número de lista', () => {
+  const students = [
+    { id: 'c', number: 3 },
+    { id: 'a', number: 1 },
+    { id: 'b', number: 2 },
+  ];
+  assert.deepEqual(neighbours(students, 'a'), {
+    previous: null,
+    next: { id: 'b', number: 2 },
+    position: 1,
+    total: 3,
+  });
+  assert.deepEqual(neighbours(students, 'c').previous, { id: 'b', number: 2 });
+  assert.equal(neighbours(students, 'c').next, null);
+});
+
+const root = path.resolve('.local'),
+  directory = path.join(root, `student-profile-${randomUUID()}`);
+let db: Awaited<ReturnType<typeof createTestDatabase>>;
+let service: RegistroService;
+before(async () => {
+  await mkdir(directory, { recursive: true });
+  db = await createTestDatabase(path.join(directory, 'postgres'));
+  service = new RegistroService(db, { today: () => '2026-11-20' });
+});
+after(async () => {
+  await db?.close();
+  const resolved = path.resolve(directory);
+  assert.ok(resolved.startsWith(root + path.sep));
+  assert.ok(path.basename(resolved).startsWith('student-profile-'));
+  await rm(resolved, { recursive: true, force: true });
+});
+
+test('el informe del perfil se puede pedir por período sin cambiar el período activo', async () => {
+  const owner = 'student-profile-teacher';
+  const boot = await service.bootstrap(owner);
+  const course = await service.createCourse(owner, {
+    code: '7P',
+    name: 'Perfil',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+  const [student] = await service.importRoster(owner, course.id, [
+    { externalId: 'perfil-1', number: 1, name: 'Estudiante Perfil' },
+  ]);
+  assert.ok(boot.plans.length >= 1);
+  for (const plan of boot.plans) {
+    const report = await service.report(owner, course.id, student!.id, plan.period);
+    assert.equal(report.plan.period, plan.period);
+    assert.equal(report.student.id, student!.id);
+  }
+  const current = await service.report(owner, course.id, student!.id);
+  assert.equal(current.plan.period, boot.plan.period);
+  assert.equal((await service.bootstrap(owner)).plan.period, boot.plan.period);
+  await assert.rejects(
+    service.report(owner, course.id, student!.id, 'P9'),
+    (error: Error & { status?: number }) => error.status === 404,
+  );
+});

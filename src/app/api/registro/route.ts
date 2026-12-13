@@ -117,7 +117,12 @@ export async function GET(req: NextRequest) {
         data = await service.indicatorUsage(owner);
         break;
       case 'report':
-        data = await service.report(owner, q.get('courseId') || '', q.get('studentId') || '');
+        data = await service.report(
+          owner,
+          q.get('courseId') || '',
+          q.get('studentId') || '',
+          q.get('period') || undefined,
+        );
         break;
       case 'competency-summary':
         data = await service.competencySummary(owner, q.get('courseId') || '');

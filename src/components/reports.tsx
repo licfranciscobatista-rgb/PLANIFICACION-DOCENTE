@@ -26,7 +26,15 @@ const formatDate = (value: string) => {
   return day && month && year ? `${day}/${month}/${year}` : value;
 };
 
-export default function ReportPanel({ course, plan }: { course: Course; plan: EvaluationPlan }) {
+export default function ReportPanel({
+  course,
+  plan,
+  initialStudentId = '',
+}: {
+  course: Course;
+  plan: EvaluationPlan;
+  initialStudentId?: string;
+}) {
   const summary = useRemote<CourseCompetencySummary>('competency-summary', { courseId: course.id });
   if (!course.students.length) {
     return (
@@ -42,7 +50,12 @@ export default function ReportPanel({ course, plan }: { course: Course; plan: Ev
   return (
     <>
       <CompetencySummary summary={summary.data} error={summary.error} loading={summary.loading} />
-      <StudentReportPanel key={course.id} course={course} plan={plan} />
+      <StudentReportPanel
+        key={course.id}
+        course={course}
+        plan={plan}
+        initialStudentId={initialStudentId}
+      />
     </>
   );
 }
@@ -155,13 +168,25 @@ function CompetencySummary({
   );
 }
 
-function StudentReportPanel({ course, plan }: { course: Course; plan: EvaluationPlan }) {
+function StudentReportPanel({
+  course,
+  plan,
+  initialStudentId,
+}: {
+  course: Course;
+  plan: EvaluationPlan;
+  initialStudentId: string;
+}) {
   const profile = useEvaluationProfile();
   const students = useMemo(
     () => [...course.students].sort((a, b) => a.number - b.number || a.id.localeCompare(b.id)),
     [course.students],
   );
-  const [selectedId, setSelectedId] = useState(students[0]?.id ?? '');
+  const [selectedId, setSelectedId] = useState(
+    students.some((student) => student.id === initialStudentId)
+      ? initialStudentId
+      : (students[0]?.id ?? ''),
+  );
   const studentId = students.some((student) => student.id === selectedId)
     ? selectedId
     : (students[0]?.id ?? '');

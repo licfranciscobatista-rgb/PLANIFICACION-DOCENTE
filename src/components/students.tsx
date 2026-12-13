@@ -418,10 +418,12 @@ export default function StudentPanel({
   course,
   onChange,
   onOpenAttendance,
+  onOpenProfile,
 }: {
   course: Course;
   onChange: () => void;
   onOpenAttendance: () => void;
+  onOpenProfile?: (studentId: string) => void;
 }) {
   const [parsed, setParsed] = useState<ParsedRoster | null>(null);
   const [error, setError] = useState('');
@@ -437,7 +439,8 @@ export default function StudentPanel({
   const fileId = useId(),
     externalIdInput = useId(),
     numberInput = useId(),
-    nameInput = useId();
+    nameInput = useId(),
+    profilesTitle = useId();
   const students = useMemo(
     () => [...course.students].sort((a, b) => a.number - b.number || a.id.localeCompare(b.id)),
     [course.students],
@@ -575,6 +578,35 @@ export default function StudentPanel({
           <strong>{students.filter((student) => !student.active).length}</strong>
         </div>
       </div>
+      {onOpenProfile && students.length > 0 && (
+        <section className="panel student-profile-directory" aria-labelledby={profilesTitle}>
+          <h3 id={profilesTitle}>Perfiles de {course.code}</h3>
+          <p className="muted">
+            Abre la ficha de cada estudiante: asistencia, notas por período, competencias y
+            observaciones.
+          </p>
+          <ul className="student-profile-chips">
+            {students.map((student) => (
+              <li key={student.id}>
+                <button
+                  type="button"
+                  className="student-profile-chip"
+                  onClick={() => onOpenProfile(student.id)}
+                >
+                  <span className="student-profile-chip-number" aria-hidden="true">
+                    {student.number}
+                  </span>
+                  <span>
+                    <span className="sr-only">N.º {student.number}: </span>
+                    {student.name}
+                    {!student.active && <small> · Inactivo</small>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {error && (
         <div className="notice error" role="alert">
           {error}
@@ -781,7 +813,20 @@ export default function StudentPanel({
                   students.map((student) => (
                     <tr key={student.id}>
                       <td>{student.number}</td>
-                      <td>{student.name}</td>
+                      <td>
+                        {onOpenProfile ? (
+                          <button
+                            type="button"
+                            className="text-button student-profile-link"
+                            onClick={() => onOpenProfile(student.id)}
+                            title={`Ver el perfil de ${student.name}`}
+                          >
+                            {student.name}
+                          </button>
+                        ) : (
+                          student.name
+                        )}
+                      </td>
                       <td>{student.externalId}</td>
                       <td>
                         <span className="pill">{student.active ? 'Activo' : 'Inactivo'}</span>

@@ -4,13 +4,40 @@ import { expect, test, type Page } from '@playwright/test';
 // Recorre cada pantalla de la demo: guarda una captura para detectar cambios visuales
 // y revisa la accesibilidad (WCAG 2.2 AA) en el tema oscuro y en el claro.
 
-type Pantalla = { archivo: string; boton: string | RegExp; grupo?: string };
+type Pantalla = {
+  archivo: string;
+  boton: string | RegExp;
+  grupo?: string;
+  /** Paso extra dentro de la pantalla, por ejemplo abrir un perfil desde una lista. */
+  despues?: (page: Page) => Promise<void>;
+};
 
 const PANTALLAS: Pantalla[] = [
   { archivo: 'inicio', boton: 'Inicio' },
   { archivo: 'cursos-administrar', grupo: 'Cursos', boton: 'Administrar cursos' },
   { archivo: 'cursos-configurar', grupo: 'Cursos', boton: 'Configurar cursos' },
   { archivo: 'estudiantes-lista', grupo: 'Estudiantes', boton: 'Lista general' },
+  {
+    archivo: 'estudiantes-curso',
+    grupo: 'Estudiantes',
+    boton: 'Lista general',
+    despues: async (page) => {
+      await page
+        .getByRole('button', { name: /^Abrir / })
+        .first()
+        .click();
+      await expect(page.locator('.student-profile-chip').first()).toBeVisible();
+    },
+  },
+  {
+    archivo: 'perfil-estudiante',
+    grupo: 'Estudiantes',
+    boton: 'Lista general',
+    despues: async (page) => {
+      await page.locator('.student-profile-link').first().click();
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    },
+  },
   { archivo: 'perfil-docente', grupo: 'Docente', boton: 'Perfil docente' },
   { archivo: 'mi-jornada', grupo: 'Docente', boton: 'Mi jornada' },
   { archivo: 'actividades-secuencia', grupo: 'Actividades', boton: 'Secuencia y revisión' },
@@ -78,6 +105,10 @@ async function irA(page: Page, pantalla: Pantalla): Promise<boolean> {
   if (await boton.isDisabled()) return false;
   await boton.click();
   await esperarContenido(page);
+  if (pantalla.despues) {
+    await pantalla.despues(page);
+    await esperarContenido(page);
+  }
   return true;
 }
 

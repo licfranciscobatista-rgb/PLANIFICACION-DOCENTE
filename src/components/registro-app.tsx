@@ -51,6 +51,7 @@ import CourseConfigurationPanel from './course-configuration';
 import TeacherTimetablePanel from './teacher-timetable';
 import TeacherProfilePanel from './teacher-profile';
 import AccountSettings from './account-settings';
+import StudentProfilePanel from './student-profile';
 
 // El informe trae la librería de gráficos: se descarga solo al abrir la sección.
 const ReportPanel = dynamic(() => import('./reports'), {
@@ -69,6 +70,7 @@ type View =
   | 'timetable'
   | 'teacher-profile'
   | 'students-general'
+  | 'student-profile'
   | 'attendance'
   | 'behavior'
   | 'attendance-summary'
@@ -111,6 +113,9 @@ export default function RegistroApp({
   const [courseMessage, setCourseMessage] = useState('');
   const [view, setView] = useState<View>(initialView === 'behavior' ? 'attendance' : initialView);
   const [courseId, setCourseId] = useState('');
+  const [profileStudentId, setProfileStudentId] = useState('');
+  const [profileReturnView, setProfileReturnView] = useState<View>('students-general');
+  const [reportStudentId, setReportStudentId] = useState('');
   const [gradeActivityId, setGradeActivityId] = useState('');
   const [configureActivityId, setConfigureActivityId] = useState<string | null>(null);
   const [courseConfigActivityId, setCourseConfigActivityId] = useState<string | null>(null);
@@ -127,7 +132,7 @@ export default function RegistroApp({
     ['attendance', 'attendance-summary', 'attendance-weekly'].includes(initialView),
   );
   const [studentsOpen, setStudentsOpen] = useState(
-    ['students-general', 'students'].includes(initialView),
+    ['students-general', 'students', 'student-profile'].includes(initialView),
   );
   const [activitiesOpen, setActivitiesOpen] = useState(initialView === 'activities');
   const [gradesOpen, setGradesOpen] = useState(
@@ -155,6 +160,7 @@ export default function RegistroApp({
     view === 'timetable' ||
     view === 'teacher-profile' ||
     view === 'students-general' ||
+    view === 'student-profile' ||
     view === 'account';
   const effectiveTeacherName = data?.teacherProfile.fullName || teacherName;
   const viewLabel: Record<View, string> = {
@@ -165,6 +171,7 @@ export default function RegistroApp({
     timetable: 'Mi jornada',
     'teacher-profile': 'Perfil docente',
     'students-general': 'Lista general',
+    'student-profile': 'Perfil del estudiante',
     attendance: 'Registro diario',
     behavior: 'Registro diario',
     'attendance-summary': 'Registro oficial mensual',
@@ -215,17 +222,23 @@ export default function RegistroApp({
   }, []);
   function go(v: View, id?: string) {
     if (id) setCourseId(id);
+    setReportStudentId('');
     setView(v);
     const compact = window.matchMedia('(max-width: 800px)').matches;
     setCoursesOpen(!compact && ['courses', 'course-config'].includes(v));
     setTeacherOpen(!compact && ['teacher-profile', 'timetable'].includes(v));
-    setStudentsOpen(!compact && ['students-general', 'students'].includes(v));
+    setStudentsOpen(!compact && ['students-general', 'students', 'student-profile'].includes(v));
     setAttendanceOpen(
       !compact && ['attendance', 'attendance-summary', 'attendance-weekly'].includes(v),
     );
     setActivitiesOpen(!compact && v === 'activities');
     setGradesOpen(!compact && ['grades', 'quick-grades', 'general'].includes(v));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function openStudentProfile(targetCourseId: string, studentId: string) {
+    setProfileReturnView(view === 'students' ? 'students' : 'students-general');
+    setProfileStudentId(studentId);
+    go('student-profile', targetCourseId);
   }
   function toggleNavGroup(
     group: 'courses' | 'teacher' | 'students' | 'attendance' | 'activities' | 'grades',
@@ -406,7 +419,9 @@ export default function RegistroApp({
                 title="Estudiantes"
                 className={
                   'nav-item nav-group-button' +
-                  (['students-general', 'students'].includes(view) ? ' active' : '')
+                  (['students-general', 'students', 'student-profile'].includes(view)
+                    ? ' active'
+                    : '')
                 }
                 aria-expanded={studentsOpen}
                 aria-controls="students-nav-submenu"
@@ -903,6 +918,7 @@ export default function RegistroApp({
                     <StudentDirectory
                       courses={data.courses}
                       onOpenCourse={(id) => go('students', id)}
+                      onOpenProfile={openStudentProfile}
                     />
                     <RosterWorkbookImportPanel courses={data.courses} onChange={boot.reload} />
                   </>
@@ -1024,9 +1040,30 @@ export default function RegistroApp({
                     course={course}
                     onChange={boot.reload}
                     onOpenAttendance={() => go('attendance', course.id)}
+                    onOpenProfile={(studentId) => openStudentProfile(course.id, studentId)}
                   />
                 )}
-                {view === 'reports' && course && <ReportPanel course={course} plan={data.plan} />}
+                {view === 'student-profile' && course && (
+                  <StudentProfilePanel
+                    course={course}
+                    studentId={profileStudentId}
+                    plans={data.plans}
+                    onBack={() => go(profileReturnView)}
+                    onSelectStudent={setProfileStudentId}
+                    onOpenReport={() => {
+                      go('reports', course.id);
+                      setReportStudentId(profileStudentId);
+                    }}
+                  />
+                )}
+                {view === 'reports' && course && (
+                  <ReportPanel
+                    key={`${course.id}:${reportStudentId}`}
+                    course={course}
+                    plan={data.plan}
+                    initialStudentId={reportStudentId}
+                  />
+                )}
                 {view === 'history' && <HistoryPanel />}
                 {view === 'settings' && (
                   <EvaluationProfilePanel
@@ -1218,9 +1255,11 @@ function Home({
 function StudentDirectory({
   courses,
   onOpenCourse,
+  onOpenProfile,
 }: {
   courses: Course[];
   onOpenCourse: (courseId: string) => void;
+  onOpenProfile: (courseId: string, studentId: string) => void;
 }) {
   const [query, setQuery] = useState('');
   const [courseFilter, setCourseFilter] = useState('all');
@@ -1325,7 +1364,16 @@ function StudentDirectory({
                     <strong>{course.code}</strong>
                   </td>
                   <td>{student.number}</td>
-                  <td>{student.name}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="text-button student-profile-link"
+                      onClick={() => onOpenProfile(course.id, student.id)}
+                      title={`Ver el perfil de ${student.name}`}
+                    >
+                      {student.name}
+                    </button>
+                  </td>
                   <td className="mono">{student.externalId}</td>
                   <td>
                     <span className={'pill ' + (student.active ? '' : 'provisional')}>

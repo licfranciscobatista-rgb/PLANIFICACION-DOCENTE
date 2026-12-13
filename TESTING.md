@@ -65,5 +65,5 @@ npm run test:ui
 
 - `npm run lint` usa Oxlint con reglas de React, Next.js y accesibilidad (jsx-a11y). Se eligió Oxlint porque ESLint con TypeScript todavía no admite TypeScript 7. Los avisos de dependencias de `useEffect` se dejan como advertencias.
 - `npm run knip` busca archivos, exportaciones y dependencias sin usar.
-- `npm run test:ui` compila la app y recorre 18 pantallas de la demo en Microsoft Edge con una base nueva y la fecha fija 18 de noviembre de 2026 (`DEMO_TODAY`). En cada pantalla compara una captura con `tests/ui/capturas`, revisa la accesibilidad con axe (WCAG 2.2 AA) en el tema oscuro y en el claro, y falla si hay errores en la consola o respuestas HTTP con error.
+- `npm run test:ui` compila la app y recorre 20 pantallas de la demo en Microsoft Edge con una base nueva y la fecha fija 18 de noviembre de 2026 (`DEMO_TODAY`). En cada pantalla compara una captura con `tests/ui/capturas`, revisa la accesibilidad con axe (WCAG 2.2 AA) en el tema oscuro y en el claro, y falla si hay errores en la consola o respuestas HTTP con error.
 - Si un cambio visual es intencional, se regeneran las capturas con `npm run test:ui:actualizar` y se revisan antes de guardarlas. Las capturas dependen del sistema operativo (sufijo `-win32`).
