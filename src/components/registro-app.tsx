@@ -1202,15 +1202,16 @@ function Home({
   const dayEntries = (timetable.data?.entries ?? [])
     .filter((entry) => entry.weekday === weekday)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
-  let nextEntryId: string | null = null;
+  const time = schoolClock?.time;
+  // The first block that has not started yet; entries are already sorted by start time.
+  const nextEntryId = time
+    ? (dayEntries.find((entry) => entry.startTime > time)?.id ?? null)
+    : null;
   const todaySchedule = dayEntries.map((entry) => {
-    const time = schoolClock?.time;
     let status: 'current' | 'next' | 'later' | 'past' = 'later';
     if (time && entry.startTime <= time && time < entry.endTime) status = 'current';
-    else if (time && entry.startTime > time && nextEntryId === null) {
-      status = 'next';
-      nextEntryId = entry.id;
-    } else if (time && entry.startTime <= time) status = 'past';
+    else if (entry.id === nextEntryId) status = 'next';
+    else if (time && entry.startTime <= time) status = 'past';
     return { entry, status };
   });
   const scheduleConfigured = Boolean(timetable.data?.entries.length);
@@ -1281,7 +1282,7 @@ function Home({
                     ? 'Consultando planificación…'
                     : overview.error
                       ? 'No se pudo cargar la planificación'
-                      : plannedClass?.title ?? 'Sin planificación asignada para hoy'}
+                      : (plannedClass?.title ?? 'Sin planificación asignada para hoy')}
                 </strong>
                 {plannedClass?.assessmentPeriod && (
                   <small>
@@ -1299,7 +1300,9 @@ function Home({
                       ? `${lessonTypeLabel[courseOverview.lastClass.lessonType] ?? 'Clase'} · ${formatDate(courseOverview.lastClass.date)}`
                       : 'Aún no hay clases registradas'}
                 </strong>
-                {courseOverview?.lastClass?.topic && <small>{courseOverview.lastClass.topic}</small>}
+                {courseOverview?.lastClass?.topic && (
+                  <small>{courseOverview.lastClass.topic}</small>
+                )}
               </div>
             </div>
           )}
