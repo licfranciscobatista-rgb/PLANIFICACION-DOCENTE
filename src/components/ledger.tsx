@@ -5,6 +5,7 @@ import { Download, LoaderCircle, Search, Table2 } from 'lucide-react';
 import { downloadJson, useRemote } from '@/lib/client';
 import type { TeacherLedgerColumn, TeacherLedgerSummary } from '@/lib/model';
 import { PERIOD_GRADE_LABELS, profileChangesGrade } from '@/lib/profile-grade';
+import { buildLedgerCsv } from '@/lib/grade-capture-helpers';
 import { useEvaluationProfile } from './evaluation-profile-context';
 
 const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
@@ -108,20 +109,41 @@ export default function TeacherLedgerPanel({
             final de cada fila.
           </p>
         </div>
-        <button
-          className="button secondary"
-          disabled={!remote.data}
-          onClick={() =>
-            remote.data &&
-            downloadJson(`libro-${selectedCourse}-${remote.data.period}.json`, {
-              ...remote.data,
-              groups,
-              rows,
-            })
-          }
-        >
-          <Download size={17} /> Descargar vista
-        </button>
+        <div className="toolbar">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={!remote.data || !rows.length}
+            onClick={() => {
+              if (!remote.data) return;
+              const csv = buildLedgerCsv(remote.data, rows, profile.scale.passingScore);
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `libro-${selectedCourse}-${remote.data.period}.csv`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            <Download size={17} /> Exportar Excel (CSV)
+          </button>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={!remote.data}
+            onClick={() =>
+              remote.data &&
+              downloadJson(`libro-${selectedCourse}-${remote.data.period}.json`, {
+                ...remote.data,
+                groups,
+                rows,
+              })
+            }
+          >
+            <Download size={17} /> Descargar JSON
+          </button>
+        </div>
       </div>
       <div className="notice">
         {remote.data?.directPlan?.enabled && !legacyDirectPlan
@@ -481,9 +503,23 @@ export default function TeacherLedgerPanel({
                               </td>
                             )}
                             <td>
-                              <span className={'pill ' + (row.finalized ? '' : 'provisional')}>
-                                {row.finalized ? 'Completo' : 'En proceso'}
-                              </span>
+                              {(() => {
+                                const effective = row.profileGrade?.score ?? row.weightedTotal;
+                                const belowMin =
+                                  effective !== null && effective < profile.scale.passingScore;
+                                return (
+                                  <div className="grade-result-cell">
+                                    <span className={'pill ' + (row.finalized ? '' : 'provisional')}>
+                                      {row.finalized ? 'Completo' : 'En proceso'}
+                                    </span>
+                                    {belowMin && (
+                                      <span className="pill grade-risk-pill">
+                                        En riesgo (&lt; {profile.scale.passingScore})
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
                           </tr>
                         ))}

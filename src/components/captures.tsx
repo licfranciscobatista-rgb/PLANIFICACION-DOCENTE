@@ -24,6 +24,13 @@ import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { activityDateLabel, activityMethodLabel } from '@/lib/activity-labels';
 import { quickCaptureEnabled } from '@/lib/evaluation-profile';
 import { getEducationLevelSpec } from '@/lib/minerd';
+import { scaleLabel } from '@/lib/profile-grade';
+import {
+  lpiCodeFromScore,
+  lpiScoreFor,
+  parseScoreColumnPaste,
+  type LpiCode,
+} from '@/lib/grade-capture-helpers';
 import { useEvaluationProfile } from './evaluation-profile-context';
 
 const marks: [AttendanceMark, string][] = [
@@ -1769,19 +1776,18 @@ function GradeCapture({
   onChange?: () => void;
 }) {
   const activity = initial.activity;
+  const profile = useEvaluationProfile();
+  const isLpiMode = profile.scale.type === 'minerd_lpi';
   const draft = useDraft('grades:' + activity.id, initial.rows, activity.revision);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  function row(id: string, patch: Partial<GradesView['rows'][number]>) {
-    draft.set(draft.value.map((r) => (r.studentId === id ? { ...r, ...patch } : r)));
-  }
-  function level(id: string, criterionId: string, value: string) {
-    const current = draft.value.find((r) => r.studentId === id)!;
-    const levels = { ...current.criterionLevels };
-    if (value === '') delete levels[criterionId];
-    else levels[criterionId] = Number(value);
+  const [onlyPending, setOnlyPending] = useState(false);
+  const [bulkScore, setBulkScore] = useState(String(activity.maxPoints));
+  const scoreInputs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  function computeRubricRow(levels: Record<string, number>) {
     const complete = activity.rubric.every((c) => levels[c.id] !== undefined);
     const max = activity.rubric.reduce(
       (n, c) => n + Math.max(...c.levels.map((l) => l.points)) * (c.weight ?? 1),
@@ -1810,15 +1816,110 @@ function GradeCapture({
         : complete
           ? activity.rubric.reduce((n, c) => n + c.levels[levels[c.id]].points * (c.weight ?? 1), 0)
           : 0;
-    row(id, {
+    return {
       criterionLevels: Object.keys(levels).length ? levels : null,
       score: complete
         ? Math.round(
             (activity.indicatorPoints.length ? raw : (raw / max) * activity.maxPoints) * 100,
           ) / 100
         : null,
-    });
+    };
   }
+
+  function row(id: string, patch: Partial<GradesView['rows'][number]>) {
+    draft.set(draft.value.map((r) => (r.studentId === id ? { ...r, ...patch } : r)));
+  }
+  function level(id: string, criterionId: string, value: string) {
+    const current = draft.value.find((r) => r.studentId === id)!;
+    const levels = { ...current.criterionLevels };
+    if (value === '') delete levels[criterionId];
+    else levels[criterionId] = Number(value);
+    row(id, computeRubricRow(levels));
+  }
+  function applyCriterionToPending(criterionId: string, levelIndex: number) {
+    let changed = 0;
+    const next = draft.value.map((r) => {
+      if (r.criterionLevels?.[criterionId] !== undefined) return r;
+      changed++;
+      const levels = { ...r.criterionLevels, [criterionId]: levelIndex };
+      return { ...r, ...computeRubricRow(levels) };
+    });
+    if (!changed) {
+      setMessage('Todos los estudiantes ya tienen una opción marcada en este criterio.');
+      return;
+    }
+    draft.set(next);
+    setError('');
+    setMessage(`Nivel aplicado a ${changed} estudiante(s) pendiente(s). Recuerda guardar.`);
+  }
+  function applyBulkPointsToPending(scoreValue: number) {
+    if (!Number.isFinite(scoreValue) || scoreValue < 0 || scoreValue > activity.maxPoints) {
+      setError(`La nota rápida debe estar entre 0 y ${activity.maxPoints}.`);
+      return;
+    }
+    let changed = 0;
+    const next = draft.value.map((r) => {
+      if (r.score !== null) return r;
+      changed++;
+      return { ...r, score: Math.round((scoreValue + Number.EPSILON) * 100) / 100 };
+    });
+    if (!changed) {
+      setMessage('No hay estudiantes pendientes por rellenar.');
+      return;
+    }
+    draft.set(next);
+    setError('');
+    setMessage(`Nota aplicada a ${changed} estudiante(s) pendiente(s). Recuerda guardar.`);
+  }
+
+  const visibleRows = draft.value.filter((r) => {
+    const matchesSearch = (r.name + ' ' + r.number).toLowerCase().includes(search.toLowerCase());
+    if (!matchesSearch) return false;
+    return onlyPending ? r.score === null : true;
+  });
+  const pendingCount = draft.value.filter((r) => r.score === null).length;
+
+  function handleScoreKeyDown(event: React.KeyboardEvent<HTMLInputElement>, visibleIndex: number) {
+    if (event.key !== 'Enter' && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const targetIndex = event.key === 'ArrowUp' ? visibleIndex - 1 : visibleIndex + 1;
+    const targetRow = visibleRows[targetIndex];
+    if (!targetRow) return;
+    const input = scoreInputs.current[targetRow.studentId];
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function handleScorePaste(event: React.ClipboardEvent<HTMLInputElement>, visibleIndex: number) {
+    const text = event.clipboardData.getData('text/plain');
+    if (!text.includes('\n') && !text.includes('\r') && !text.includes('\t')) return;
+    event.preventDefault();
+    const result = parseScoreColumnPaste(
+      text,
+      visibleIndex,
+      visibleRows,
+      activity.maxPoints,
+      isLpiMode,
+    );
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    if (!result.updates.length) return;
+    const updateMap = new Map(result.updates.map((item) => [item.studentId, item.score]));
+    draft.set(
+      draft.value.map((r) =>
+        updateMap.has(r.studentId) ? { ...r, score: updateMap.get(r.studentId)! } : r,
+      ),
+    );
+    setError('');
+    setMessage(
+      `Se pegaron ${result.updates.length} calificaciones desde el portapapeles. Guarda para confirmar.`,
+    );
+  }
+
   async function save() {
     setSaving(true);
     setError('');
@@ -1868,7 +1969,7 @@ function GradeCapture({
         </div>
         <div className="metric">
           <span>Pendientes</span>
-          <strong>{draft.value.filter((r) => r.score === null).length}</strong>
+          <strong>{pendingCount}</strong>
         </div>
         <div className="metric">
           <span>Valor de la actividad</span>
@@ -1879,15 +1980,21 @@ function GradeCapture({
         </div>
         <div className="metric">
           <span>Instrumento</span>
-          <strong className="small-value">{activityMethodLabel(activity)}</strong>
+          <strong className="small-value">
+            {activity.scoringMode === 'points' && isLpiMode
+              ? 'Escala L / P / I'
+              : activityMethodLabel(activity)}
+          </strong>
         </div>
       </div>
       {activity.scoringMode === 'points' && (
         <div className="notice grade-direct-mode-note">
           <span>
             {activity.gradingStarted
-              ? 'La actividad ya comenzó a calificarse; su instrumento quedó bloqueado.'
-              : 'Esta actividad está configurada con puntos directos; por eso aquí no aparecen criterios ni niveles de logro.'}
+              ? 'La actividad ya comenzó a calificarse; su instrumento quedó bloqueado. '
+              : ''}
+            Atajos: pulsa <strong>Enter</strong> o <strong>↓ / ↑</strong> para moverte entre
+            estudiantes, o pega una columna directa desde Excel (<strong>Ctrl+V</strong>).
           </span>
           {!activity.gradingStarted && (
             <button
@@ -1908,7 +2015,7 @@ function GradeCapture({
       />
       {activity.scoringMode === 'rubric' && <RubricReference activity={activity} course={course} />}
       <section className="panel">
-        <div className="table-toolbar">
+        <div className="table-toolbar grade-quick-toolbar">
           <div className="search-field">
             <Search size={17} />
             <input
@@ -1918,7 +2025,57 @@ function GradeCapture({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <span className="pill">0 es una nota válida</span>
+          <div className="toolbar grade-quick-actions">
+            <button
+              type="button"
+              className={'button ' + (onlyPending ? 'primary' : 'secondary')}
+              aria-pressed={onlyPending}
+              onClick={() => setOnlyPending((value) => !value)}
+            >
+              Solo pendientes ({pendingCount})
+            </button>
+            {activity.scoringMode === 'points' && isLpiMode && pendingCount > 0 && (
+              <div
+                className="lpi-bulk-group"
+                role="group"
+                aria-label="Rellenar pendientes con L, P o I"
+              >
+                <span className="muted">Pendientes:</span>
+                {(['L', 'P', 'I'] as LpiCode[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    className={`lpi-pill lpi-${code.toLowerCase()}`}
+                    onClick={() => applyBulkPointsToPending(lpiScoreFor(code, activity.maxPoints))}
+                  >
+                    Todos {code}
+                  </button>
+                ))}
+              </div>
+            )}
+            {activity.scoringMode === 'points' && !isLpiMode && pendingCount > 0 && (
+              <div className="bulk-score-control">
+                <input
+                  className="score-input bulk-score-input"
+                  type="number"
+                  min={0}
+                  max={activity.maxPoints}
+                  step={0.5}
+                  aria-label="Nota para rellenar pendientes"
+                  value={bulkScore}
+                  onChange={(e) => setBulkScore(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => applyBulkPointsToPending(Number(bulkScore))}
+                >
+                  Aplicar a pendientes
+                </button>
+              </div>
+            )}
+            <span className="pill">0 es una nota válida</span>
+          </div>
         </div>
         <fieldset disabled={saving} className="bare-fieldset">
           <div className="table-wrap">
@@ -1949,6 +2106,26 @@ function GradeCapture({
                             </small>
                           </>
                         )}
+                        <select
+                          className="rubric-column-fill"
+                          aria-label={`Aplicar nivel a pendientes en ${c.label}`}
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value !== '')
+                              applyCriterionToPending(c.id, Number(e.target.value));
+                          }}
+                        >
+                          <option value="">Rellenar pendientes…</option>
+                          {c.levels.map((l, idx) => (
+                            <option key={idx} value={idx}>
+                              {l.label} (
+                              {activity.scoringMode === 'rubric'
+                                ? l.points
+                                : l.points * (c.weight ?? 1)}
+                              )
+                            </option>
+                          ))}
+                        </select>
                         <details className="grade-criterion-help">
                           <summary>
                             {activity.scoringMode === 'checklist' ? 'Ver opciones' : 'Ver niveles'}
@@ -1969,17 +2146,24 @@ function GradeCapture({
                         </details>
                       </th>
                     ))}
-                  <th>Nota final / {activity.maxPoints}</th>
-                  <th>Porcentaje</th>
+                  <th>
+                    {isLpiMode && activity.scoringMode === 'points'
+                      ? 'Valoración (L / P / I)'
+                      : `Nota final / ${activity.maxPoints}`}
+                  </th>
+                  <th>Porcentaje / Nivel</th>
                   <th>Comentario</th>
                 </tr>
               </thead>
               <tbody>
-                {draft.value
-                  .filter((r) =>
-                    (r.name + ' ' + r.number).toLowerCase().includes(search.toLowerCase()),
-                  )
-                  .map((r) => (
+                {visibleRows.map((r, visibleIndex) => {
+                  const pct =
+                    r.score === null || activity.maxPoints <= 0
+                      ? null
+                      : Math.round((r.score / activity.maxPoints) * 100);
+                  const badge = scaleLabel(profile.scale, pct);
+                  const activeLpi = lpiCodeFromScore(r.score, activity.maxPoints);
+                  return (
                     <tr key={r.studentId}>
                       <td className="row-number">{String(r.number).padStart(2, '0')}</td>
                       <td className="student-name">{r.name}</td>
@@ -1987,24 +2171,41 @@ function GradeCapture({
                         activity.rubric.map((c) => {
                           const selected = r.criterionLevels?.[c.id];
                           return (
-                            <td key={c.id}>
-                              <select
+                            <td key={c.id} className="rubric-pills-cell">
+                              <div
+                                className="rubric-pill-group"
+                                role="group"
                                 aria-label={c.label + ' ' + r.name}
-                                value={selected ?? ''}
-                                onChange={(e) => level(r.studentId, c.id, e.target.value)}
                               >
-                                <option value="">Pendiente</option>
-                                {c.levels.map((l, i) => (
-                                  <option key={i} value={i}>
-                                    {l.label +
-                                      ' (' +
-                                      (activity.scoringMode === 'rubric'
-                                        ? l.points
-                                        : l.points * (c.weight ?? 1)) +
-                                      ')'}
-                                  </option>
-                                ))}
-                              </select>
+                                {c.levels.map((l, i) => {
+                                  const isSelected = selected === i;
+                                  const pts =
+                                    activity.scoringMode === 'rubric'
+                                      ? l.points
+                                      : l.points * (c.weight ?? 1);
+                                  return (
+                                    <button
+                                      key={i}
+                                      type="button"
+                                      aria-pressed={isSelected}
+                                      title={
+                                        l.description
+                                          ? `${l.label} (${pts} pts): ${l.description}`
+                                          : `${l.label} (${pts} pts)`
+                                      }
+                                      className={
+                                        'rubric-level-pill' + (isSelected ? ' selected' : '')
+                                      }
+                                      onClick={() =>
+                                        level(r.studentId, c.id, isSelected ? '' : String(i))
+                                      }
+                                    >
+                                      <span>{l.label}</span>
+                                      <small>{pts}</small>
+                                    </button>
+                                  );
+                                })}
+                              </div>
                               {selected !== undefined && c.levels[selected]?.description && (
                                 <small className="selected-level-descriptor">
                                   {c.levels[selected].description}
@@ -2015,29 +2216,103 @@ function GradeCapture({
                         })}
                       <td>
                         {activity.scoringMode === 'points' ? (
-                          <input
-                            className="score-input"
-                            type="number"
-                            min={0}
-                            max={activity.maxPoints}
-                            step={0.01}
-                            value={r.score ?? ''}
-                            aria-label={'Nota ' + r.name}
-                            onChange={(e) =>
-                              row(r.studentId, {
-                                score: e.target.value === '' ? null : Number(e.target.value),
-                              })
-                            }
-                          />
+                          isLpiMode ? (
+                            <div className="lpi-cell-controls">
+                              <div
+                                className="lpi-pill-group"
+                                role="group"
+                                aria-label={`Nivel L/P/I de ${r.name}`}
+                              >
+                                {(
+                                  [
+                                    ['L', 'Logrado'],
+                                    ['P', 'En proceso'],
+                                    ['I', 'Iniciado'],
+                                  ] as [LpiCode, string][]
+                                ).map(([code, title]) => {
+                                  const isSelected = activeLpi === code;
+                                  return (
+                                    <button
+                                      key={code}
+                                      type="button"
+                                      title={title}
+                                      aria-pressed={isSelected}
+                                      className={`lpi-pill lpi-${code.toLowerCase()}${isSelected ? ' selected' : ''}`}
+                                      onClick={() =>
+                                        row(r.studentId, {
+                                          score: isSelected
+                                            ? null
+                                            : lpiScoreFor(code, activity.maxPoints),
+                                        })
+                                      }
+                                    >
+                                      {code}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <input
+                                ref={(el) => {
+                                  scoreInputs.current[r.studentId] = el;
+                                }}
+                                className="score-input score-input-compact"
+                                type="number"
+                                min={0}
+                                max={activity.maxPoints}
+                                step={0.01}
+                                value={r.score ?? ''}
+                                aria-label={'Nota ' + r.name}
+                                onKeyDown={(e) => handleScoreKeyDown(e, visibleIndex)}
+                                onPaste={(e) => handleScorePaste(e, visibleIndex)}
+                                onChange={(e) =>
+                                  row(r.studentId, {
+                                    score: e.target.value === '' ? null : Number(e.target.value),
+                                  })
+                                }
+                              />
+                            </div>
+                          ) : (
+                            <input
+                              ref={(el) => {
+                                scoreInputs.current[r.studentId] = el;
+                              }}
+                              className="score-input"
+                              type="number"
+                              min={0}
+                              max={activity.maxPoints}
+                              step={0.01}
+                              value={r.score ?? ''}
+                              aria-label={'Nota ' + r.name}
+                              onKeyDown={(e) => handleScoreKeyDown(e, visibleIndex)}
+                              onPaste={(e) => handleScorePaste(e, visibleIndex)}
+                              onChange={(e) =>
+                                row(r.studentId, {
+                                  score: e.target.value === '' ? null : Number(e.target.value),
+                                })
+                              }
+                            />
+                          )
                         ) : (
                           <strong>{r.score === null ? 'Pendiente' : r.score.toFixed(2)}</strong>
                         )}
                       </td>
                       <td>
-                        {r.score === null ? (
+                        {pct === null ? (
                           <span className="pending-label">Pendiente</span>
                         ) : (
-                          Math.round((r.score / activity.maxPoints) * 100) + '%'
+                          <div className="grade-result-cell">
+                            <span
+                              className={
+                                'pill ' +
+                                (badge.passing === false ? 'grade-risk-pill' : 'grade-pass-pill')
+                              }
+                            >
+                              {profile.scale.type === 'number_100' ? `${pct}%` : badge.label}
+                            </span>
+                            {profile.scale.type !== 'number_100' && (
+                              <small className="muted">{pct}%</small>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td>
@@ -2050,7 +2325,22 @@ function GradeCapture({
                         />
                       </td>
                     </tr>
-                  ))}
+                  );
+                })}
+                {!visibleRows.length && (
+                  <tr>
+                    <td
+                      colSpan={
+                        activity.scoringMode !== 'points' ? activity.rubric.length + 5 : 5
+                      }
+                      className="empty-state"
+                    >
+                      {onlyPending
+                        ? 'Todos los estudiantes ya tienen calificación registrada.'
+                        : 'No hay estudiantes que coincidan con la búsqueda.'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

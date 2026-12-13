@@ -12749,3 +12749,123 @@ a.button {
     width: 100%;
   }
 }
+
+/* Fast grading controls: 1-click rubric pills, L/P/I buttons, bulk fill and risk indicators */
+.grade-quick-toolbar {
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.grade-quick-actions {
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.bulk-score-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.bulk-score-input {
+  width: 4.5rem;
+}
+.rubric-column-fill {
+  display: block;
+  width: 100%;
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  padding: 0.25rem 0.4rem;
+}
+.rubric-pills-cell {
+  min-width: 12rem;
+}
+.rubric-pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.rubric-level-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d4d9dd);
+  background: var(--surface-alt, #f6f8f9);
+  color: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.rubric-level-pill small {
+  opacity: 0.75;
+  font-weight: 600;
+}
+.rubric-level-pill:hover {
+  border-color: var(--accent, #1f6f78);
+}
+.rubric-level-pill.selected {
+  background: var(--accent, #1f6f78);
+  border-color: var(--accent, #1f6f78);
+  color: #fff;
+}
+.rubric-level-pill.selected small {
+  opacity: 0.95;
+}
+.lpi-cell-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.lpi-pill-group,
+.lpi-bulk-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.lpi-pill {
+  min-width: 2rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d4d9dd);
+  background: var(--surface-alt, #f6f8f9);
+  color: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lpi-pill.lpi-l.selected,
+.lpi-pill.lpi-l:hover {
+  background: #1d7a46;
+  border-color: #1d7a46;
+  color: #fff;
+}
+.lpi-pill.lpi-p.selected,
+.lpi-pill.lpi-p:hover {
+  background: #b7791f;
+  border-color: #b7791f;
+  color: #fff;
+}
+.lpi-pill.lpi-i.selected,
+.lpi-pill.lpi-i:hover {
+  background: #c53030;
+  border-color: #c53030;
+  color: #fff;
+}
+.score-input-compact {
+  width: 4.2rem;
+}
+.grade-result-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+}
+.grade-pass-pill {
+  background: rgba(29, 122, 70, 0.14);
+  color: #166534;
+}
+.grade-risk-pill {
+  background: rgba(197, 48, 48, 0.14);
+  color: #9b1c1c;
+}
