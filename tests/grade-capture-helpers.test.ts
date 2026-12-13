@@ -51,7 +51,14 @@ test('genera CSV con BOM UTF-8 y marca situación aprobatoria o en riesgo', () =
     rows: [
       {
         course: { id: 'c1', code: '5A', name: 'Quinto A' },
-        student: { id: 's1', courseId: 'c1', externalId: '1', number: 1, name: 'Ana, López', active: true },
+        student: {
+          id: 's1',
+          courseId: 'c1',
+          externalId: '1',
+          number: 1,
+          name: 'Ana, López',
+          active: true,
+        },
         categories: [
           {
             key: 'exam',
@@ -81,7 +88,14 @@ test('genera CSV con BOM UTF-8 y marca situación aprobatoria o en riesgo', () =
       },
       {
         course: { id: 'c1', code: '5A', name: 'Quinto A' },
-        student: { id: 's2', courseId: 'c1', externalId: '2', number: 2, name: 'Luis Pérez', active: true },
+        student: {
+          id: 's2',
+          courseId: 'c1',
+          externalId: '2',
+          number: 2,
+          name: 'Luis Pérez',
+          active: true,
+        },
         categories: [],
         scores: [],
         rawTotal: 62,

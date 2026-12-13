@@ -53,7 +53,8 @@ export default function RecoveryPanel({ course }: { course: Course }) {
   const liveSummary = useMemo<CourseAnnualRecoverySummary | null>(() => {
     if (!remote.data) return null;
     const rows = remote.data.rows.map((row) => {
-      const recovery = drafts[row.student.id] ?? row.recovery ?? emptyRecoveryRecord(row.student.id);
+      const recovery =
+        drafts[row.student.id] ?? row.recovery ?? emptyRecoveryRecord(row.student.id);
       const periodScores: Record<RecoveryPeriodKey, number | null> = {
         P1: row.periods[0]?.original ?? null,
         P2: row.periods[1]?.original ?? null,
@@ -129,8 +130,7 @@ export default function RecoveryPanel({ course }: { course: Course }) {
         row.status === 'promovido_completivo' ||
         row.status === 'promovido_extraordinario',
     ).length ?? 0;
-  const attendanceAlertCount =
-    liveSummary?.rows.filter((row) => row.attendanceWarning).length ?? 0;
+  const attendanceAlertCount = liveSummary?.rows.filter((row) => row.attendanceWarning).length ?? 0;
 
   return (
     <section aria-labelledby="recovery-panel-title">
@@ -249,7 +249,12 @@ export default function RecoveryPanel({ course }: { course: Course }) {
               </div>
             </div>
 
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Sábana anual y recuperación">
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Sábana anual y recuperación"
+            >
               <table className="data-table recovery-table">
                 <thead>
                   <tr>
@@ -281,7 +286,9 @@ export default function RecoveryPanel({ course }: { course: Course }) {
                     const rec = drafts[row.student.id] ?? row.recovery;
                     return (
                       <tr key={row.student.id}>
-                        <td className="row-number">{String(row.student.number).padStart(2, '0')}</td>
+                        <td className="row-number">
+                          {String(row.student.number).padStart(2, '0')}
+                        </td>
                         <td className="student-name">{row.student.name}</td>
                         {row.periods.map((cell) => {
                           const field = PERIOD_TO_FIELD[cell.period];
@@ -362,7 +369,9 @@ export default function RecoveryPanel({ course }: { course: Course }) {
                                   ? row.finalLabel
                                   : fmt.format(row.annualAverage)}
                               </strong>
-                              {row.annualProvisional && <small className="muted">provisional</small>}
+                              {row.annualProvisional && (
+                                <small className="muted">provisional</small>
+                              )}
                             </div>
                           )}
                         </td>
@@ -424,7 +433,8 @@ export default function RecoveryPanel({ course }: { course: Course }) {
                           ) : (
                             <span
                               className={
-                                'pill ' + (row.attendanceWarning ? 'grade-risk-pill' : 'grade-pass-pill')
+                                'pill ' +
+                                (row.attendanceWarning ? 'grade-risk-pill' : 'grade-pass-pill')
                               }
                             >
                               {fmt.format(row.attendancePercent)} %

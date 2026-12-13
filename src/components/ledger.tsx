@@ -509,7 +509,9 @@ export default function TeacherLedgerPanel({
                                   effective !== null && effective < profile.scale.passingScore;
                                 return (
                                   <div className="grade-result-cell">
-                                    <span className={'pill ' + (row.finalized ? '' : 'provisional')}>
+                                    <span
+                                      className={'pill ' + (row.finalized ? '' : 'provisional')}
+                                    >
                                       {row.finalized ? 'Completo' : 'En proceso'}
                                     </span>
                                     {belowMin && (
