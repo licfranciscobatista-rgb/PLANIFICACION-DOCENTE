@@ -24,6 +24,10 @@ export function defaultTeacherProfile(fullName = ''): TeacherProfile {
     schoolName: '',
     subject: '',
     educationLevel: '',
+    regional: '',
+    district: '',
+    schoolCode: '',
+    shift: '',
     schoolYear: SCHOOL_YEAR,
     revision: 0,
     updatedAt: null,
@@ -61,11 +65,15 @@ export function normalizeTeacherBlockTimes(
   return [...periods.values()].sort((a, b) => a.block - b.block);
 }
 
-export function profileFields(value: TeacherProfileFields): TeacherProfileFields {
+export function profileFields(value: TeacherProfileFields): Required<TeacherProfileFields> {
   return {
     fullName: value.fullName.trim(),
     schoolName: value.schoolName.trim(),
     subject: value.subject.trim(),
     educationLevel: value.educationLevel.trim(),
+    regional: (value.regional ?? '').trim(),
+    district: (value.district ?? '').trim(),
+    schoolCode: (value.schoolCode ?? '').trim(),
+    shift: (value.shift ?? '').trim(),
   };
 }

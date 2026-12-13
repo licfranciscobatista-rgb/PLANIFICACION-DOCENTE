@@ -43,6 +43,7 @@ import StudentPanel, { RosterWorkbookImportPanel } from './students';
 import { ActivityWorkspace } from './activity-workspace';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { defaultEvaluationProfile, quickCaptureEnabled } from '@/lib/evaluation-profile';
+import { defaultProfileForLevel } from '@/lib/minerd';
 import { EvaluationProfileContext } from './evaluation-profile-context';
 import { EvaluationProfilePanel } from './evaluation-profile-panel';
 import { SpecificCompetenciesPanel } from './specific-competencies-panel';
@@ -343,7 +344,13 @@ export default function RegistroApp({
     setActivitiesOpen(true);
     go('activities');
   }
-  const profileConfig = data?.evaluationProfile?.config ?? defaultEvaluationProfile().config;
+  const globalProfileConfig = data?.evaluationProfile?.config ?? defaultEvaluationProfile().config;
+  const profileConfig =
+    view !== 'settings' && course
+      ? (course.evaluationProfile ??
+        (course.educationLevel ? defaultProfileForLevel(course.educationLevel) : null) ??
+        globalProfileConfig)
+      : globalProfileConfig;
   return (
     <EvaluationProfileContext.Provider value={profileConfig}>
       <div className="app-shell">

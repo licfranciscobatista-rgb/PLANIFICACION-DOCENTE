@@ -82,6 +82,12 @@ export interface Course {
   id: string;
   code: string;
   name: string;
+  educationLevel?: import('./minerd').EducationLevelKey | null;
+  gradeLevel?: string;
+  section?: string;
+  subject?: string;
+  shift?: import('./minerd').SchoolShiftKey | null;
+  evaluationProfile?: import('./evaluation-profile').EvaluationProfileConfig | null;
   students: Student[];
 }
 /** A specific competency of the subject a course studies (CE1, CE2…), as the official report card lists them. */
@@ -120,6 +126,10 @@ export interface TeacherProfileFields {
   schoolName: string;
   subject: string;
   educationLevel: string;
+  regional?: string;
+  district?: string;
+  schoolCode?: string;
+  shift?: string;
 }
 export interface TeacherProfile extends TeacherProfileFields {
   revision: number;

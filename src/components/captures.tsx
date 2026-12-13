@@ -23,6 +23,7 @@ import { suggestTeacherBlock } from '@/lib/timetable';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { activityDateLabel, activityMethodLabel } from '@/lib/activity-labels';
 import { quickCaptureEnabled } from '@/lib/evaluation-profile';
+import { getEducationLevelSpec } from '@/lib/minerd';
 import { useEvaluationProfile } from './evaluation-profile-context';
 
 const marks: [AttendanceMark, string][] = [
@@ -381,11 +382,15 @@ export function AttendanceSummaryPanel({
             )}
             <p className="monthly-register-ministry">REGISTRO DE ASISTENCIA Y PUNTUALIDAD</p>
             <h2 id="monthly-register-title">
-              {teacherProfile.subject || 'Materia'} · {data.course.code}
+              {course.subject || teacherProfile.subject || 'Materia'} · {data.course.code}
             </h2>
             <div className="monthly-register-meta">
               <span>{data.course.name}</span>
-              <span>{teacherProfile.educationLevel || 'Nivel sin especificar'}</span>
+              <span>
+                {getEducationLevelSpec(course.educationLevel)?.label ||
+                  teacherProfile.educationLevel ||
+                  'Nivel sin especificar'}
+              </span>
               <span>{teacherProfile.schoolYear.replace('-', '–')}</span>
               <span>Mes: {selectedMonth?.label ?? 'Sin sesiones impartidas'}</span>
             </div>
@@ -2110,7 +2115,7 @@ function RubricReference({ activity, course }: { activity: Activity; course: Cou
           <div className="rubric-metadata">
             <div>
               <span>Área</span>
-              <strong>Matemática</strong>
+              <strong>{course.subject || 'General'}</strong>
             </div>
             <div>
               <span>Curso</span>

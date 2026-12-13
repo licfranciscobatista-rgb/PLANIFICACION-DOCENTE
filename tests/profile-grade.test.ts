@@ -229,15 +229,47 @@ test('el informe calcula la nota según el perfil y la vista previa no guarda na
     60,
     'el libro muestra la misma nota del perfil',
   );
-  await assert.rejects(
-    service.saveEvaluationProfile(owner, {
-      version: 1,
-      config: {
-        ...structuredClone(EVALUATION_PROFILE_PRESETS.simple),
-        preset: 'custom',
-        scale: { type: 'minerd_lpi', passingScore: 70 },
-      },
-    }),
-    /perfiles MINERD/,
-  );
+  const lpiSaved = await service.saveEvaluationProfile(owner, {
+    version: 1,
+    config: {
+      ...structuredClone(EVALUATION_PROFILE_PRESETS.simple),
+      preset: 'custom',
+      scale: { type: 'minerd_lpi', passingScore: 70 },
+    },
+  });
+  assert.equal(lpiSaved.config.scale.type, 'minerd_lpi');
+  const lpiReport = await service.report(owner, course.id, student!.id, period);
+  assert.equal(lpiReport.profileGrade?.label, 'P · En proceso');
+  assert.deepEqual(scaleLabel({ type: 'minerd_lpi', passingScore: 70 }, 85), {
+    label: 'L · Logrado',
+    passing: true,
+  });
+  assert.deepEqual(scaleLabel({ type: 'minerd_lpi', passingScore: 70 }, 40), {
+    label: 'I · Iniciado',
+    passing: false,
+  });
+  assert.deepEqual(scaleLabel({ type: 'minerd_desempeno', passingScore: 70 }, 92), {
+    label: 'Destacado',
+    passing: true,
+  });
+  assert.deepEqual(scaleLabel({ type: 'minerd_desempeno', passingScore: 70 }, 84), {
+    label: 'Logrado',
+    passing: true,
+  });
+  assert.deepEqual(scaleLabel({ type: 'minerd_desempeno', passingScore: 70 }, 74), {
+    label: 'En proceso',
+    passing: true,
+  });
+  assert.deepEqual(scaleLabel({ type: 'minerd_desempeno', passingScore: 70 }, 65), {
+    label: 'Insuficiente',
+    passing: false,
+  });
+  assert.deepEqual(scaleLabel({ type: 'letters_abc', passingScore: 70 }, 91), {
+    label: 'A',
+    passing: true,
+  });
+  assert.deepEqual(scaleLabel({ type: 'letters_abc', passingScore: 70 }, 60), {
+    label: 'D',
+    passing: false,
+  });
 });

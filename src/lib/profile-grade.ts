@@ -212,6 +212,11 @@ export const LEVEL_BANDS = [
   { min: 80, label: 'Alto' },
 ] as const;
 
+export const MINERD_DESEMPENO_BANDS = [
+  { min: 90, label: 'Destacado' },
+  { min: 80, label: 'Logrado' },
+] as const;
+
 /** Expresses a 0–100 grade with the profile's scale. */
 export function scaleLabel(
   scale: EvaluationProfileConfig['scale'],
@@ -219,6 +224,20 @@ export function scaleLabel(
 ): { label: string; passing: boolean | null } {
   if (score === null) return { label: 'Pendiente', passing: null };
   const passing = score >= scale.passingScore;
+  if (scale.type === 'minerd_lpi') {
+    const label = score >= 80 ? 'L · Logrado' : score >= 50 ? 'P · En proceso' : 'I · Iniciado';
+    return { label, passing };
+  }
+  if (scale.type === 'minerd_desempeno') {
+    const band = MINERD_DESEMPENO_BANDS.find(
+      (item) => score >= item.min && item.min >= scale.passingScore,
+    );
+    return { label: band ? band.label : passing ? 'En proceso' : 'Insuficiente', passing };
+  }
+  if (scale.type === 'letters_abc') {
+    const label = score >= 90 ? 'A' : score >= 80 ? 'B' : passing ? 'C' : 'D';
+    return { label, passing };
+  }
   if (scale.type === 'levels') {
     const band = LEVEL_BANDS.find((item) => score >= item.min && item.min >= scale.passingScore);
     return { label: band ? band.label : passing ? 'Básico' : 'Bajo', passing };

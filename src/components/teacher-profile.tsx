@@ -26,7 +26,11 @@ export default function TeacherProfilePanel({
     draft.fullName !== profile.fullName ||
     draft.schoolName !== profile.schoolName ||
     draft.subject !== profile.subject ||
-    draft.educationLevel !== profile.educationLevel;
+    draft.educationLevel !== profile.educationLevel ||
+    (draft.regional ?? '') !== (profile.regional ?? '') ||
+    (draft.district ?? '') !== (profile.district ?? '') ||
+    (draft.schoolCode ?? '') !== (profile.schoolCode ?? '') ||
+    (draft.shift ?? '') !== (profile.shift ?? '');
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,6 +45,10 @@ export default function TeacherProfilePanel({
           schoolName: draft.schoolName,
           subject: draft.subject,
           educationLevel: draft.educationLevel,
+          regional: draft.regional ?? '',
+          district: draft.district ?? '',
+          schoolCode: draft.schoolCode ?? '',
+          shift: draft.shift ?? '',
         },
       });
       setDraft(saved);
@@ -115,14 +123,52 @@ export default function TeacherProfilePanel({
             />
           </label>
           <label>
-            Nivel o grado
+            Nivel o grado por defecto
             <input
               maxLength={120}
               value={draft.educationLevel}
               onChange={(event) =>
                 setDraft((value) => ({ ...value, educationLevel: event.target.value }))
               }
-              placeholder="Ej.: Secundaria, 5.º grado"
+              placeholder="Ej.: Primaria y Secundaria (cada curso define su nivel)"
+            />
+          </label>
+          <label>
+            Regional Educativa
+            <input
+              maxLength={60}
+              value={draft.regional ?? ''}
+              onChange={(event) => setDraft((value) => ({ ...value, regional: event.target.value }))}
+              placeholder="Ej.: 15 · Santo Domingo III"
+            />
+          </label>
+          <label>
+            Distrito Educativo
+            <input
+              maxLength={60}
+              value={draft.district ?? ''}
+              onChange={(event) => setDraft((value) => ({ ...value, district: event.target.value }))}
+              placeholder="Ej.: 15-03"
+            />
+          </label>
+          <label>
+            Código del centro
+            <input
+              maxLength={60}
+              value={draft.schoolCode ?? ''}
+              onChange={(event) =>
+                setDraft((value) => ({ ...value, schoolCode: event.target.value }))
+              }
+              placeholder="Ej.: 01234567"
+            />
+          </label>
+          <label>
+            Tanda habitual
+            <input
+              maxLength={60}
+              value={draft.shift ?? ''}
+              onChange={(event) => setDraft((value) => ({ ...value, shift: event.target.value }))}
+              placeholder="Ej.: Jornada Escolar Extendida"
             />
           </label>
         </div>

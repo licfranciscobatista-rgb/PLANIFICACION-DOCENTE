@@ -41,7 +41,7 @@ export const evaluationProfileConfigSchema = z.object({
   ]),
   competencyEvidence: z.enum(['average', 'latest', 'highest', 'decaying_average']),
   scale: z.object({
-    type: z.enum(['number_100', 'letters_abc', 'levels', 'minerd_lpi']),
+    type: z.enum(['number_100', 'minerd_desempeno', 'minerd_lpi', 'letters_abc', 'levels']),
     passingScore: z.number().finite().min(0).max(100),
   }),
 });
@@ -170,8 +170,14 @@ export function describeEvaluationProfile(config: EvaluationProfileConfig): stri
           ? 'la nota del período sale de las competencias específicas (CE) de cada curso'
           : 'la nota del período sale de las categorías del plan';
   const scale =
-    config.scale.type === 'levels'
-      ? `se expresa en niveles (aprueba desde ${config.scale.passingScore})`
-      : `se expresa sobre 100 (aprueba desde ${config.scale.passingScore})`;
+    config.scale.type === 'minerd_lpi'
+      ? 'se expresa en escala cualitativa MINERD (L · Logrado, P · En proceso, I · Iniciado)'
+      : config.scale.type === 'minerd_desempeno'
+        ? `se expresa en niveles MINERD (Destacado, Logrado, En proceso, Insuficiente · aprueba desde ${config.scale.passingScore})`
+        : config.scale.type === 'letters_abc'
+          ? `se expresa en letras A/B/C/D (aprueba desde ${config.scale.passingScore})`
+          : config.scale.type === 'levels'
+            ? `se expresa en niveles (aprueba desde ${config.scale.passingScore})`
+            : `se expresa sobre 100 (aprueba desde ${config.scale.passingScore})`;
   return `${methods}; ${quick}. ${grade[0]!.toUpperCase()}${grade.slice(1)} y ${scale}.`;
 }

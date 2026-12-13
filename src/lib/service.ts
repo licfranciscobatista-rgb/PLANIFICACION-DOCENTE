@@ -2,6 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DBAdapter } from './db';
 import {
+  defaultProfileForLevel,
+  educationLevelKeySchema,
+  getEducationLevelSpec,
+  schoolShiftKeySchema,
+  type EducationLevelKey,
+  type SchoolShiftKey,
+} from './minerd';
+import {
   Activity,
   ActivityCategoryKey,
   ActivityIndicatorPoint,
@@ -452,6 +460,14 @@ const courseSchema = z.object({
   name: z.string().trim().min(1).max(120),
   startDate: z.string(),
   endDate: z.string(),
+  educationLevel: educationLevelKeySchema.nullable().optional(),
+  gradeLevel: z.string().trim().max(40).optional().default(''),
+  section: z.string().trim().max(20).optional().default(''),
+  subject: z.string().trim().max(120).optional().default(''),
+  shift: schoolShiftKeySchema.nullable().optional(),
+  evaluationProfile: evaluationProfileConfigSchema.nullable().optional(),
+  preloadCompetencies: z.boolean().optional(),
+  copyRosterFromCourseId: uid.nullable().optional(),
   weekly: z
     .array(
       z.object({
@@ -464,6 +480,17 @@ const courseSchema = z.object({
     .optional(),
   noClassDates: z.array(z.string()).max(100).default([]),
 });
+const courseUpdateSchema = z.object({
+  courseId: uid,
+  name: z.string().trim().min(1).max(120),
+  educationLevel: educationLevelKeySchema.nullable().optional(),
+  gradeLevel: z.string().trim().max(40).optional().default(''),
+  section: z.string().trim().max(20).optional().default(''),
+  subject: z.string().trim().max(120).optional().default(''),
+  shift: schoolShiftKeySchema.nullable().optional(),
+  evaluationProfile: evaluationProfileConfigSchema.nullable().optional(),
+  preloadCompetencies: z.boolean().optional(),
+});
 const teacherProfileSchema = z.object({
   revision: z.number().int().min(0),
   profile: z.object({
@@ -471,6 +498,10 @@ const teacherProfileSchema = z.object({
     schoolName: z.string().trim().max(180),
     subject: z.string().trim().max(120),
     educationLevel: z.string().trim().max(120),
+    regional: z.string().trim().max(60).optional().default(''),
+    district: z.string().trim().max(60).optional().default(''),
+    schoolCode: z.string().trim().max(60).optional().default(''),
+    shift: z.string().trim().max(60).optional().default(''),
   }),
 });
 const blockTimeSchema = z.object({
@@ -1129,7 +1160,10 @@ export class RegistroService {
       activityResult,
       teacherProfile,
     ] = await Promise.all([
-      this.db.query('SELECT id,code,name FROM courses WHERE owner_id=$1 ORDER BY code', [ownerId]),
+      this.db.query(
+        'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile FROM courses WHERE owner_id=$1 ORDER BY code',
+        [ownerId],
+      ),
       this.db.query(
         'SELECT id,course_id,external_id,number,name,active FROM students WHERE owner_id=$1 ORDER BY course_id,number,id',
         [ownerId],
@@ -1155,10 +1189,22 @@ export class RegistroService {
     }
     const courses: Course[] = courseResult.rows.map((row) => {
       const id = str(row.id);
+      const parsedLevel = educationLevelKeySchema.safeParse(row.education_level);
+      const parsedShift = schoolShiftKeySchema.safeParse(row.shift);
+      const rawProfile = json(row.evaluation_profile, null);
+      const parsedProfile = rawProfile
+        ? evaluationProfileConfigSchema.safeParse(rawProfile)
+        : null;
       return {
         id,
         code: str(row.code),
         name: str(row.name),
+        educationLevel: parsedLevel.success ? parsedLevel.data : null,
+        gradeLevel: str(row.grade_level),
+        section: str(row.section),
+        subject: str(row.subject),
+        shift: parsedShift.success ? parsedShift.data : null,
+        evaluationProfile: parsedProfile?.success ? parsedProfile.data : null,
         students: studentsByCourse.get(id) ?? [],
       };
     });
@@ -1187,7 +1233,7 @@ export class RegistroService {
     await this.ensureOwner(ownerId);
     const row = (
       await tx.query(
-        'SELECT revision,full_name,school_name,subject,education_level,updated_at::text AS updated_at FROM teacher_profiles WHERE owner_id=$1',
+        'SELECT revision,full_name,school_name,subject,education_level,regional,district,school_code,shift,updated_at::text AS updated_at FROM teacher_profiles WHERE owner_id=$1',
         [ownerId],
       )
     ).rows[0];
@@ -1197,6 +1243,10 @@ export class RegistroService {
       schoolName: str(row.school_name),
       subject: str(row.subject),
       educationLevel: str(row.education_level),
+      regional: str(row.regional),
+      district: str(row.district),
+      schoolCode: str(row.school_code),
+      shift: str(row.shift),
       schoolYear: SCHOOL_YEAR,
       revision: Number(row.revision),
       updatedAt: str(row.updated_at) || null,
@@ -1210,7 +1260,7 @@ export class RegistroService {
     await this.db.transaction(async (tx) => {
       const existing = (
         await tx.query(
-          'SELECT revision,full_name,school_name,subject,education_level FROM teacher_profiles WHERE owner_id=$1 FOR UPDATE',
+          'SELECT revision,full_name,school_name,subject,education_level,regional,district,school_code,shift FROM teacher_profiles WHERE owner_id=$1 FOR UPDATE',
           [ownerId],
         )
       ).rows[0];
@@ -1227,11 +1277,15 @@ export class RegistroService {
             schoolName: str(existing.school_name),
             subject: str(existing.subject),
             educationLevel: str(existing.education_level),
+            regional: str(existing.regional),
+            district: str(existing.district),
+            schoolCode: str(existing.school_code),
+            shift: str(existing.shift),
           }
         : null;
       const revision = currentRevision + 1;
       await tx.query(
-        'INSERT INTO teacher_profiles(owner_id,revision,full_name,school_name,subject,education_level,updated_at) VALUES($1,$2,$3,$4,$5,$6,now()) ON CONFLICT(owner_id) DO UPDATE SET revision=EXCLUDED.revision,full_name=EXCLUDED.full_name,school_name=EXCLUDED.school_name,subject=EXCLUDED.subject,education_level=EXCLUDED.education_level,updated_at=now()',
+        'INSERT INTO teacher_profiles(owner_id,revision,full_name,school_name,subject,education_level,regional,district,school_code,shift,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()) ON CONFLICT(owner_id) DO UPDATE SET revision=EXCLUDED.revision,full_name=EXCLUDED.full_name,school_name=EXCLUDED.school_name,subject=EXCLUDED.subject,education_level=EXCLUDED.education_level,regional=EXCLUDED.regional,district=EXCLUDED.district,school_code=EXCLUDED.school_code,shift=EXCLUDED.shift,updated_at=now()',
         [
           ownerId,
           revision,
@@ -1239,6 +1293,10 @@ export class RegistroService {
           fields.schoolName,
           fields.subject,
           fields.educationLevel,
+          fields.regional,
+          fields.district,
+          fields.schoolCode,
+          fields.shift,
         ],
       );
       await this.log(tx, ownerId, 'teacher-profile.saved', 'profile', before, {
@@ -1284,15 +1342,33 @@ export class RegistroService {
     };
   }
 
+  async courseEvaluationProfileConfig(
+    ownerId: string,
+    courseId: string,
+    tx: DBAdapter = this.db,
+  ): Promise<EvaluationProfileConfig> {
+    const row = (
+      await tx.query(
+        'SELECT education_level,evaluation_profile FROM courses WHERE owner_id=$1 AND id=$2',
+        [ownerId, courseId],
+      )
+    ).rows[0];
+    if (row) {
+      const rawProfile = json(row.evaluation_profile, null);
+      if (rawProfile) {
+        const parsed = evaluationProfileConfigSchema.safeParse(rawProfile);
+        if (parsed.success) return parsed.data;
+      }
+      const parsedLevel = educationLevelKeySchema.safeParse(row.education_level);
+      if (parsedLevel.success) return defaultProfileForLevel(parsedLevel.data);
+    }
+    return (await this.evaluationProfile(ownerId, tx)).config;
+  }
+
   async saveEvaluationProfile(ownerId: string, input: unknown): Promise<EvaluationProfile> {
     const value = parse(evaluationProfileSaveSchema, input);
     await this.ensureOwner(ownerId);
     const config = classifyPreset(value.config);
-    if (config.scale.type === 'letters_abc' || config.scale.type === 'minerd_lpi')
-      throw new AppError(
-        400,
-        'Las escalas A/B/C y L/P/I llegarán con los perfiles MINERD. Por ahora usa número sobre 100 o niveles.',
-      );
     await this.db.transaction(async (tx) => {
       const current = await this.evaluationProfile(ownerId, tx);
       if (current.version !== value.version)
@@ -1809,12 +1885,74 @@ export class RegistroService {
       )
         throw new AppError(409, 'Ya existe un curso con ese código.');
       const id = randomUUID();
-      await tx.query('INSERT INTO courses(id,owner_id,code,name) VALUES($1,$2,$3,$4)', [
-        id,
-        ownerId,
-        code,
-        value.name.trim(),
-      ]);
+      const educationLevel: EducationLevelKey | null = value.educationLevel ?? null;
+      const shift: SchoolShiftKey | null = value.shift ?? null;
+      const gradeLevel = value.gradeLevel.trim();
+      const section = value.section.trim().toUpperCase();
+      const subject = value.subject.trim();
+      const courseProfile = value.evaluationProfile
+        ? classifyPreset(value.evaluationProfile)
+        : educationLevel
+          ? defaultProfileForLevel(educationLevel)
+          : null;
+      await tx.query(
+        'INSERT INTO courses(id,owner_id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)',
+        [
+          id,
+          ownerId,
+          code,
+          value.name.trim(),
+          educationLevel,
+          gradeLevel,
+          section,
+          subject,
+          shift,
+          courseProfile ? JSON.stringify(courseProfile) : null,
+        ],
+      );
+      const levelSpec = getEducationLevelSpec(educationLevel);
+      if (levelSpec && value.preloadCompetencies !== false) {
+        for (let index = 0; index < levelSpec.defaultCompetencies.length; index++) {
+          const item = levelSpec.defaultCompetencies[index]!;
+          await tx.query(
+            'INSERT INTO specific_competencies(id,owner_id,course_id,position,code,label) VALUES($1,$2,$3,$4,$5,$6)',
+            [randomUUID(), ownerId, id, index + 1, item.code, item.label],
+          );
+        }
+      }
+      const copiedStudents: Student[] = [];
+      if (value.copyRosterFromCourseId) {
+        const sourceCourse = (
+          await tx.query('SELECT id FROM courses WHERE owner_id=$1 AND id=$2', [
+            ownerId,
+            value.copyRosterFromCourseId,
+          ])
+        ).rows[0];
+        if (!sourceCourse)
+          throw new AppError(404, 'No se encontró el curso origen para copiar la lista.');
+        const sourceStudents = (
+          await tx.query(
+            'SELECT external_id,number,name,active FROM students WHERE owner_id=$1 AND course_id=$2 ORDER BY number,id',
+            [ownerId, value.copyRosterFromCourseId],
+          )
+        ).rows;
+        for (const row of sourceStudents) {
+          const studentId = randomUUID();
+          const item: Student = {
+            id: studentId,
+            courseId: id,
+            externalId: str(row.external_id),
+            number: Number(row.number),
+            name: str(row.name),
+            active: Boolean(row.active),
+          };
+          await tx.query(
+            'INSERT INTO students(id,owner_id,course_id,external_id,number,name,active) VALUES($1,$2,$3,$4,$5,$6,$7)',
+            [item.id, ownerId, id, item.externalId, item.number, item.name, item.active],
+          );
+          copiedStudents.push(item);
+        }
+      }
       const hasLoadedCourseCalendar = classCalendar.sessions.some(
         (slot) =>
           slot.courseCode === code && slot.date >= value.startDate && slot.date <= value.endDate,
@@ -1859,7 +1997,18 @@ export class RegistroService {
           `INSERT INTO scheduled_sessions(owner_id,course_id,session_date,block) VALUES ${values.join(',')} ON CONFLICT DO NOTHING`,
           params,
         );
-      const after = { id, code, name: value.name.trim(), students: [] };
+      const after: Course = {
+        id,
+        code,
+        name: value.name.trim(),
+        educationLevel,
+        gradeLevel,
+        section,
+        subject,
+        shift,
+        evaluationProfile: courseProfile,
+        students: copiedStudents,
+      };
       await this.log(tx, ownerId, 'course.created', id, null, {
         ...after,
         startDate: value.startDate,
@@ -1871,7 +2020,105 @@ export class RegistroService {
             : 'none',
         noClassDates: [...noClassDates],
         scheduledSlots: slots.length,
+        copiedRosterFrom: value.copyRosterFromCourseId ?? null,
       });
+      return after;
+    });
+  }
+
+  async updateCourse(ownerId: string, input: unknown): Promise<Course> {
+    const value = parse(courseUpdateSchema, input);
+    await this.ensureOwner(ownerId);
+    return this.db.transaction(async (tx) => {
+      const existing = (
+        await tx.query(
+          'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile FROM courses WHERE owner_id=$1 AND id=$2 FOR UPDATE',
+          [ownerId, value.courseId],
+        )
+      ).rows[0];
+      if (!existing) throw new AppError(404, 'No se encontró el curso.');
+      const educationLevel: EducationLevelKey | null = value.educationLevel ?? null;
+      const shift: SchoolShiftKey | null = value.shift ?? null;
+      const gradeLevel = value.gradeLevel.trim();
+      const section = value.section.trim().toUpperCase();
+      const subject = value.subject.trim();
+      const courseProfile = value.evaluationProfile
+        ? classifyPreset(value.evaluationProfile)
+        : educationLevel
+          ? defaultProfileForLevel(educationLevel)
+          : null;
+      await tx.query(
+        'UPDATE courses SET name=$3,education_level=$4,grade_level=$5,section=$6,subject=$7,shift=$8,evaluation_profile=$9::jsonb WHERE owner_id=$1 AND id=$2',
+        [
+          ownerId,
+          value.courseId,
+          value.name.trim(),
+          educationLevel,
+          gradeLevel,
+          section,
+          subject,
+          shift,
+          courseProfile ? JSON.stringify(courseProfile) : null,
+        ],
+      );
+      const levelSpec = getEducationLevelSpec(educationLevel);
+      if (levelSpec && value.preloadCompetencies) {
+        const currentCompetencies = (
+          await tx.query(
+            'SELECT 1 FROM specific_competencies WHERE owner_id=$1 AND course_id=$2 LIMIT 1',
+            [ownerId, value.courseId],
+          )
+        ).rows;
+        if (!currentCompetencies.length) {
+          for (let index = 0; index < levelSpec.defaultCompetencies.length; index++) {
+            const item = levelSpec.defaultCompetencies[index]!;
+            await tx.query(
+              'INSERT INTO specific_competencies(id,owner_id,course_id,position,code,label) VALUES($1,$2,$3,$4,$5,$6)',
+              [randomUUID(), ownerId, value.courseId, index + 1, item.code, item.label],
+            );
+          }
+        }
+      }
+      const students = (
+        await tx.query(
+          'SELECT id,course_id,external_id,number,name,active FROM students WHERE owner_id=$1 AND course_id=$2 ORDER BY number,id',
+          [ownerId, value.courseId],
+        )
+      ).rows.map(student);
+      const after: Course = {
+        id: str(existing.id),
+        code: str(existing.code),
+        name: value.name.trim(),
+        educationLevel,
+        gradeLevel,
+        section,
+        subject,
+        shift,
+        evaluationProfile: courseProfile,
+        students,
+      };
+      await this.log(
+        tx,
+        ownerId,
+        'course.updated',
+        value.courseId,
+        {
+          name: str(existing.name),
+          educationLevel: existing.education_level,
+          gradeLevel: str(existing.grade_level),
+          section: str(existing.section),
+          subject: str(existing.subject),
+          shift: existing.shift,
+        },
+        {
+          name: after.name,
+          educationLevel: after.educationLevel,
+          gradeLevel: after.gradeLevel,
+          section: after.section,
+          subject: after.subject,
+          shift: after.shift,
+        },
+      );
       return after;
     });
   }
@@ -6518,7 +6765,7 @@ export class RegistroService {
           ]
         : notices,
     };
-    const evalProfile = (await this.evaluationProfile(ownerId)).config;
+    const evalProfile = await this.courseEvaluationProfileConfig(ownerId, courseId);
     const finalReport: StudentReport = {
       ...result,
       profileGrade: profileGrade(

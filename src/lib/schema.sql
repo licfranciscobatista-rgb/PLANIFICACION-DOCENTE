@@ -381,3 +381,14 @@ CREATE TABLE IF NOT EXISTS student_followups (
  FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_student_followups_student ON student_followups(owner_id,course_id,student_id,entry_date DESC,created_at DESC);
+-- Per-course MINERD level/cycle/modality & evaluation configuration, plus official center metadata.
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS education_level text;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS grade_level text NOT NULL DEFAULT '';
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS section text NOT NULL DEFAULT '';
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS subject text NOT NULL DEFAULT '';
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS shift text;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS evaluation_profile jsonb;
+ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS regional text NOT NULL DEFAULT '';
+ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS district text NOT NULL DEFAULT '';
+ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS school_code text NOT NULL DEFAULT '';
+ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS shift text NOT NULL DEFAULT '';
