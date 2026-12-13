@@ -1203,9 +1203,7 @@ export class RegistroService {
       const parsedLevel = educationLevelKeySchema.safeParse(row.education_level);
       const parsedShift = schoolShiftKeySchema.safeParse(row.shift);
       const rawProfile = json(row.evaluation_profile, null);
-      const parsedProfile = rawProfile
-        ? evaluationProfileConfigSchema.safeParse(rawProfile)
-        : null;
+      const parsedProfile = rawProfile ? evaluationProfileConfigSchema.safeParse(rawProfile) : null;
       return {
         id,
         code: str(row.code),

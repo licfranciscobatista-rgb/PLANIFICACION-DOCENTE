@@ -297,7 +297,10 @@ export function suggestCourseCode(
   level: EducationLevelKey | null,
 ): string {
   const cleanGrade = gradeLevel.trim();
-  const cleanSection = section.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const cleanSection = section
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
   if (!cleanGrade) return '';
   const digit = cleanGrade.match(/\d+/)?.[0];
   const base = digit ? digit : cleanGrade.slice(0, 3).toUpperCase();

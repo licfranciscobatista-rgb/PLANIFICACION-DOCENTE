@@ -74,10 +74,7 @@ export default function ExecutiveReportPanel({
   onOpenStudentProfile?: (courseId: string, studentId: string) => void;
 }) {
   const [period, setPeriod] = useState<string>(activePeriod || 'ANUAL');
-  const params = useMemo(
-    () => ({ courseId: course.id, period }),
-    [course.id, period],
-  );
+  const params = useMemo(() => ({ courseId: course.id, period }), [course.id, period]);
   const { data, error, loading, reload } = useRemote<CourseExecutiveReport>(
     'course-executive-report',
     params,
@@ -127,10 +124,7 @@ export default function ExecutiveReportPanel({
         <div className="form-grid">
           <label className="field">
             Curso
-            <select
-              value={course.id}
-              onChange={(event) => onSelectCourse(event.target.value)}
-            >
+            <select value={course.id} onChange={(event) => onSelectCourse(event.target.value)}>
               {courses.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.code} · {item.name} ({item.students.length} est.)
@@ -222,7 +216,11 @@ export function ExecutiveReportView({
       <header className="profile-formal-header">
         <div>
           <p className="eyebrow">
-            <Building2 size={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 5 }} />
+            <Building2
+              size={13}
+              aria-hidden="true"
+              style={{ verticalAlign: '-2px', marginRight: 5 }}
+            />
             REPORTE FINAL PARA DIRECCIÓN Y SUPERVISIÓN
           </p>
           <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
@@ -257,7 +255,9 @@ export function ExecutiveReportView({
         <div className="metric">
           <span>Promedio del curso</span>
           <strong>
-            {summary.averageGrade === null ? 'Pendiente' : `${formatNum(summary.averageGrade)} / 100`}
+            {summary.averageGrade === null
+              ? 'Pendiente'
+              : `${formatNum(summary.averageGrade)} / 100`}
           </strong>
           <small>
             {summary.passingCount} aprueban · {summary.failingCount} bajo mínimo
@@ -302,9 +302,16 @@ export function ExecutiveReportView({
             </div>
           </div>
           {report.gradeDistribution.some((item) => item.count > 0) ? (
-            <div className="chart-box student-chart-box" role="img" aria-label="Distribución de calificaciones del curso">
+            <div
+              className="chart-box student-chart-box"
+              role="img"
+              aria-label="Distribución de calificaciones del curso"
+            >
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={report.gradeDistribution} margin={{ top: 10, right: 16, left: -12, bottom: 4 }}>
+                <BarChart
+                  data={report.gradeDistribution}
+                  margin={{ top: 10, right: 16, left: -12, bottom: 4 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
@@ -332,9 +339,16 @@ export function ExecutiveReportView({
             </div>
           </div>
           {hasTrends ? (
-            <div className="chart-box student-chart-box" role="img" aria-label="Evolución del curso por períodos">
+            <div
+              className="chart-box student-chart-box"
+              role="img"
+              aria-label="Evolución del curso por períodos"
+            >
               <ResponsiveContainer width="100%" height={240}>
-                <ComposedChart data={report.periodTrends} margin={{ top: 10, right: 16, left: -12, bottom: 4 }}>
+                <ComposedChart
+                  data={report.periodTrends}
+                  margin={{ top: 10, right: 16, left: -12, bottom: 4 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="period" tick={{ fontSize: 12 }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
@@ -382,11 +396,17 @@ export function ExecutiveReportView({
           <div className="student-chart-header">
             <div>
               <h2 id="exec-comp-title">Logro promedio por competencia</h2>
-              <p className="muted">Porcentaje alcanzado por el curso en cada competencia evaluada.</p>
+              <p className="muted">
+                Porcentaje alcanzado por el curso en cada competencia evaluada.
+              </p>
             </div>
           </div>
           {report.competencyAverages.length > 0 ? (
-            <div className="chart-box student-chart-box" role="img" aria-label="Logro promedio por competencia">
+            <div
+              className="chart-box student-chart-box"
+              role="img"
+              aria-label="Logro promedio por competencia"
+            >
               <ResponsiveContainer
                 width="100%"
                 height={Math.max(220, report.competencyAverages.length * 42)}
@@ -402,9 +422,17 @@ export function ExecutiveReportView({
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11 }} />
                   <YAxis type="category" dataKey="name" width={132} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(value) => [`${formatNum(Number(value))} %`, 'Promedio curso']} />
+                  <Tooltip
+                    formatter={(value) => [`${formatNum(Number(value))} %`, 'Promedio curso']}
+                  />
                   <ReferenceLine x={report.passingScore} stroke="#c9564b" strokeDasharray="3 3" />
-                  <Bar dataKey="promedio" name="Promedio (%)" fill="#17776d" radius={[0, 5, 5, 0]} barSize={18} />
+                  <Bar
+                    dataKey="promedio"
+                    name="Promedio (%)"
+                    fill="#17776d"
+                    radius={[0, 5, 5, 0]}
+                    barSize={18}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -426,7 +454,11 @@ export function ExecutiveReportView({
             </div>
           </div>
           {scatterData.total > 0 ? (
-            <div className="chart-box student-chart-box" role="img" aria-label="Mapa de dispersión asistencia versus rendimiento">
+            <div
+              className="chart-box student-chart-box"
+              role="img"
+              aria-label="Mapa de dispersión asistencia versus rendimiento"
+            >
               <ResponsiveContainer width="100%" height={240}>
                 <ScatterChart margin={{ top: 12, right: 16, left: -10, bottom: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -536,7 +568,12 @@ export function ExecutiveReportView({
           Resumen por estudiante de los períodos {report.availablePeriods.join(', ')}, promedio
           anual, asistencia y estado de seguimiento.
         </p>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Sábana consolidada final">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="Sábana consolidada final"
+        >
           <table className="data-table">
             <thead>
               <tr>
@@ -577,9 +614,7 @@ export function ExecutiveReportView({
                     <strong>{formatNum(row.finalAverage)}</strong>
                   </td>
                   <td>
-                    {row.attendancePercent === null
-                      ? '—'
-                      : `${formatNum(row.attendancePercent)} %`}
+                    {row.attendancePercent === null ? '—' : `${formatNum(row.attendancePercent)} %`}
                   </td>
                   <td>
                     {row.absences} / {row.tardies}

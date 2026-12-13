@@ -29,7 +29,8 @@ type Preview = {
 };
 const SCALE_LABELS = {
   number_100: 'Número sobre 100 (Secundaria / general)',
-  minerd_desempeno: 'MINERD Primaria 2.º ciclo: Destacado (90+), Logrado (80+), En proceso, Insuficiente',
+  minerd_desempeno:
+    'MINERD Primaria 2.º ciclo: Destacado (90+), Logrado (80+), En proceso, Insuficiente',
   minerd_lpi: 'MINERD Inicial y Primaria 1.er ciclo: L (Logrado), P (En proceso), I (Iniciado)',
   letters_abc: 'Letras: A (90+), B (80+), C (aprobado), D (insuficiente)',
   levels: `Niveles: Superior (${LEVEL_BANDS[0].min}+), Alto (${LEVEL_BANDS[1].min}+), Básico y Bajo`,

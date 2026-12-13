@@ -18,7 +18,9 @@ export function isActivityEvaluationReady(
   }
 
   if (activity.scoringMode === 'points')
-    return activity.instrument.trim() === 'Puntaje directo' || activity.evaluationConfigured === true;
+    return (
+      activity.instrument.trim() === 'Puntaje directo' || activity.evaluationConfigured === true
+    );
 
   return activity.rubric.length > 0 && activity.evaluationConfigured === true;
 }

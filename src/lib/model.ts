@@ -797,11 +797,7 @@ export interface ServiceOptions {
   readOnly?: boolean;
 }
 export type FollowupKind =
-  | 'nota_docente'
-  | 'reunion_padres'
-  | 'acuerdo'
-  | 'plan_refuerzo'
-  | 'orientacion';
+  'nota_docente' | 'reunion_padres' | 'acuerdo' | 'plan_refuerzo' | 'orientacion';
 export type FollowupVisibility = 'docente' | 'padres' | 'direccion' | 'todos';
 export interface StudentFollowup {
   id: string;
