@@ -481,4 +481,31 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
   assert.equal(removed.deleted, true);
   assert.equal((await service.studentFollowups(owner, course.id, s1!.id)).length, 1);
   assert.ok(s2);
+
+  // Every change to the follow-up log stays in the history, like the rest of the register.
+  const history = (await service.audit(owner)).filter((entry) =>
+    entry.operation.startsWith('student-followup.'),
+  );
+  assert.deepEqual(history.map((entry) => entry.operation).sort(), [
+    'student-followup.created',
+    'student-followup.created',
+    'student-followup.deleted',
+    'student-followup.updated',
+  ]);
+  const updateEntry = history.find((entry) => entry.operation === 'student-followup.updated');
+  assert.equal((updateEntry?.before as { title?: string } | null)?.title, 'Observación interna');
+  assert.equal(
+    (updateEntry?.after as { title?: string } | null)?.title,
+    'Observación interna actualizada',
+  );
+  const deleteEntry = history.find((entry) => entry.operation === 'student-followup.deleted');
+  assert.equal(deleteEntry?.entityId, savedPrivate.id);
+  assert.equal(deleteEntry?.after, null);
+
+  // The downloadable backup keeps the follow-up log too.
+  const exported = await service.exportData(owner);
+  assert.deepEqual(
+    exported.studentFollowups.map((row) => row.id),
+    [savedFamily.id],
+  );
 });

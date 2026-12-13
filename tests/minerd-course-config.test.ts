@@ -6,6 +6,11 @@ import path from 'node:path';
 import { createTestDatabase } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
 import { defaultProfileForLevel, suggestCourseCode } from '../src/lib/minerd';
+import { EVALUATION_PROFILE_PRESETS } from '../src/lib/evaluation-profile';
+import { profileChangesGrade } from '../src/lib/profile-grade';
+import { numericPeriodScore } from '../src/lib/student-profile';
+import { createQuickGradeBatch } from '../src/lib/quick-grades';
+import { AppError } from '../src/lib/model';
 
 const root = path.resolve('.local');
 const directory = path.join(root, `minerd-course-${randomUUID()}`);
@@ -126,6 +131,120 @@ test('un mismo docente puede llevar cursos de Primaria 1.er ciclo (L/P/I) y Secu
   const repSec = await service.report(owner, secundaria.id, studentSec!.id, period);
   assert.equal(repPri.profileGrade?.label, 'L · Logrado');
   assert.equal(repSec.profileGrade?.label, '85');
+
+  // El reporte a Dirección califica con las reglas del curso, igual que el perfil del estudiante.
+  assert.equal(profileChangesGrade(defaultProfileForLevel('primaria_c1')), true);
+  const expected = numericPeriodScore(repPri, true);
+  assert.notEqual(expected, numericPeriodScore(repPri, false), 'el caso distingue ambas reglas');
+  const executive = await service.courseExecutiveReport(owner, primaria.id, period);
+  assert.equal(
+    executive.students.find((row) => row.student.id === studentPri!.id)?.periodGrades[period],
+    expected,
+  );
+});
+
+test('el código sugerido para Inicial no lleva tildes y no se repite entre grados', () => {
+  const codes = ['Párvulos', 'Prekínder', 'Kínder', 'Preprimario'].map((grade) =>
+    suggestCourseCode(grade, 'A', 'inicial'),
+  );
+  assert.deepEqual(codes, ['PARA-I', 'PREKA-I', 'KINA-I', 'PREPA-I']);
+  for (const code of codes) assert.match(code, /^[A-Za-z0-9_-]+$/);
+  assert.equal(suggestCourseCode('5.º', 'Ñ', 'primaria_c2'), '5N-P');
+});
+
+test('el servidor valida métodos y captura directa con las reglas de cada curso', async () => {
+  const owner = 'minerd-course-rules-teacher';
+  const boot0 = await service.bootstrap(owner);
+  const period = boot0.plan.period as 'P1' | 'P2' | 'P3' | 'P4';
+  // La cuenta usa el perfil sencillo: solo puntos directos.
+  const account = await service.saveEvaluationProfile(owner, {
+    version: 0,
+    config: structuredClone(EVALUATION_PROFILE_PRESETS.simple),
+  });
+  const kinder = await service.createCourse(owner, {
+    code: suggestCourseCode('Kínder', 'A', 'inicial'),
+    name: 'Kínder A',
+    educationLevel: 'inicial',
+    gradeLevel: 'Kínder',
+    section: 'A',
+    subject: 'Todas las áreas / Desarrollo Integral',
+    startDate: boot0.plan.startDate,
+    endDate: boot0.plan.endDate,
+  });
+  assert.equal(kinder.code, 'KINA-I');
+  const general = await service.createCourse(owner, {
+    code: '5B',
+    name: 'Quinto B',
+    startDate: boot0.plan.startDate,
+    endDate: boot0.plan.endDate,
+  });
+  const draft = (scoringMode: 'rubric' | 'checklist') => ({
+    requestId: randomUUID(),
+    period,
+    category: 'sequence' as const,
+    title: 'Juego de conteo',
+    date: boot0.plan.startDate,
+    maxPoints: 10,
+    scoringMode,
+  });
+  const activity = (courseId: string, scoringMode: 'rubric' | 'checklist') => ({
+    ...draft(scoringMode),
+    courseId,
+  });
+  const rejectedWith = (code: string, text: RegExp) => (error: unknown) =>
+    error instanceof AppError && error.code === code && text.test(error.message);
+
+  // Inicial trabaja con rúbrica aunque la cuenta no la use; el curso sin nivel sigue la cuenta.
+  const rubric = await service.createActivity(owner, activity(kinder.id, 'rubric'));
+  assert.equal(rubric.scoringMode, 'rubric');
+  await assert.rejects(
+    service.createActivity(owner, activity(general.id, 'rubric')),
+    rejectedWith('METHOD_NOT_ALLOWED', /^Tu perfil de evaluación/),
+  );
+  // Y las reglas del curso también limitan: Inicial no usa lista de cotejo.
+  await assert.rejects(
+    service.createActivity(owner, activity(kinder.id, 'checklist')),
+    rejectedWith('METHOD_NOT_ALLOWED', /KINA-I/),
+  );
+  await assert.rejects(
+    service.createSharedActivity(owner, {
+      courseIds: [kinder.id, general.id],
+      activity: draft('rubric'),
+    }),
+    rejectedWith('METHOD_NOT_ALLOWED', /^Tu perfil de evaluación/),
+  );
+
+  // Inicial no usa la nota directa por categoría; el curso sin nivel sí, como la cuenta.
+  await assert.rejects(
+    service.requireQuickCapture(owner, 'categoryNotes', { courseId: kinder.id }),
+    rejectedWith('QUICK_CAPTURE_DISABLED', /KINA-I/),
+  );
+  await service.requireQuickCapture(owner, 'categoryNotes', { courseId: general.id });
+
+  // Una matriz rápida sigue las reglas del curso al que pertenece.
+  await service.saveEvaluationProfile(owner, {
+    version: account.version,
+    config: {
+      ...structuredClone(EVALUATION_PROFILE_PRESETS.simple),
+      quickCapture: { matrix: false, categoryNotes: true },
+    },
+  });
+  await service.importRoster(owner, kinder.id, [
+    { externalId: 'k-1', number: 1, name: 'Sofía Inicial' },
+  ]);
+  await createQuickGradeBatch(db, owner, {
+    courseId: kinder.id,
+    period,
+    columns: [{ label: 'Conteo', maxPoints: 10 }],
+  });
+  const batchId = String(
+    (await db.query('SELECT id FROM quick_grade_batches WHERE owner_id=$1', [owner])).rows[0]?.id,
+  );
+  await service.requireQuickCapture(owner, 'matrix', { batchId });
+  await assert.rejects(
+    service.requireQuickCapture(owner, 'matrix', { courseId: general.id }),
+    rejectedWith('QUICK_CAPTURE_DISABLED', /^Tu perfil de evaluación/),
+  );
 });
 
 test('Técnico-Profesional pre-carga RA1-RA4, permite copiar lista entre asignaturas y actualizar cursos', async () => {

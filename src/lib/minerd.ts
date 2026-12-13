@@ -290,6 +290,23 @@ export function defaultProfileForLevel(level: EducationLevelKey): EvaluationProf
   return structuredClone(EDUCATION_LEVEL_SPECS[level].defaultProfile);
 }
 
+/** Abreviaturas de los grados de Inicial: distintas entre sí, para que no choquen dos cursos. */
+const INITIAL_GRADE_CODES: Record<string, string> = {
+  PARVULOS: 'PAR',
+  PREKINDER: 'PREK',
+  KINDER: 'KIN',
+  PREPRIMARIO: 'PREP',
+};
+
+/** Deja solo letras sin tilde y dígitos, que es lo que acepta el código de un curso. */
+function codeCharacters(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
 /** Sugiere un código corto y legible a partir de grado, sección y nivel (máx. 12 caracteres). */
 export function suggestCourseCode(
   gradeLevel: string,
@@ -297,13 +314,12 @@ export function suggestCourseCode(
   level: EducationLevelKey | null,
 ): string {
   const cleanGrade = gradeLevel.trim();
-  const cleanSection = section
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
+  const cleanSection = codeCharacters(section);
   if (!cleanGrade) return '';
   const digit = cleanGrade.match(/\d+/)?.[0];
-  const base = digit ? digit : cleanGrade.slice(0, 3).toUpperCase();
+  const gradeLetters = codeCharacters(cleanGrade);
+  const base = digit ?? INITIAL_GRADE_CODES[gradeLetters] ?? gradeLetters.slice(0, 3);
+  if (!base) return '';
   const suffix =
     level === 'inicial'
       ? 'I'

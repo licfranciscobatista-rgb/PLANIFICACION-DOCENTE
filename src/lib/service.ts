@@ -127,6 +127,24 @@ const followupSaveSchema = z.object({
   notes: z.string().max(4000).optional().default(''),
   resolved: z.boolean().optional().default(false),
 });
+const followupFields =
+  'id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at';
+function followupFromRow(row: Record<string, unknown>): StudentFollowup {
+  return {
+    id: str(row.id),
+    courseId: str(row.course_id),
+    studentId: str(row.student_id),
+    period: str(row.period),
+    entryDate: str(row.entry_date),
+    kind: str(row.kind) as FollowupKind,
+    visibility: str(row.visibility) as FollowupVisibility,
+    title: str(row.title),
+    notes: str(row.notes),
+    resolved: Boolean(row.resolved),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
 const specificCompetenciesSaveSchema = z.object({
   courseId: z.string().uuid(),
   items: z
@@ -1356,22 +1374,38 @@ export class RegistroService {
     courseId: string,
     tx: DBAdapter = this.db,
   ): Promise<EvaluationProfileConfig> {
-    const row = (
-      await tx.query(
-        'SELECT education_level,evaluation_profile FROM courses WHERE owner_id=$1 AND id=$2',
-        [ownerId, courseId],
-      )
-    ).rows[0];
+    return (await this.resolveEvaluationProfile(ownerId, courseId, tx)).config;
+  }
+
+  /**
+   * The rules that apply to a course: its own profile, else its MINERD level's default, else the
+   * account profile. The screens follow the same order, so the server checks what the teacher sees.
+   */
+  private async resolveEvaluationProfile(
+    ownerId: string,
+    courseId: string | null,
+    tx: DBAdapter = this.db,
+  ): Promise<{ config: EvaluationProfileConfig; source: 'course' | 'account' }> {
+    const row =
+      courseId && uid.safeParse(courseId).success
+        ? (
+            await tx.query(
+              'SELECT education_level,evaluation_profile FROM courses WHERE owner_id=$1 AND id=$2',
+              [ownerId, courseId],
+            )
+          ).rows[0]
+        : undefined;
     if (row) {
       const rawProfile = json(row.evaluation_profile, null);
       if (rawProfile) {
         const parsed = evaluationProfileConfigSchema.safeParse(rawProfile);
-        if (parsed.success) return parsed.data;
+        if (parsed.success) return { config: parsed.data, source: 'course' };
       }
       const parsedLevel = educationLevelKeySchema.safeParse(row.education_level);
-      if (parsedLevel.success) return defaultProfileForLevel(parsedLevel.data);
+      if (parsedLevel.success)
+        return { config: defaultProfileForLevel(parsedLevel.data), source: 'course' };
     }
-    return (await this.evaluationProfile(ownerId, tx)).config;
+    return { config: (await this.evaluationProfile(ownerId, tx)).config, source: 'account' };
   }
 
   async saveEvaluationProfile(ownerId: string, input: unknown): Promise<EvaluationProfile> {
@@ -1595,34 +1629,70 @@ export class RegistroService {
     });
   }
 
+  /** Checks the method against the rules of each course the activity belongs to. */
   private async requireAllowedMethod(
     ownerId: string,
     method: ScoringMethod,
+    courseIds: readonly string[],
     tx: DBAdapter = this.db,
   ) {
-    const profile = await this.evaluationProfile(ownerId, tx);
-    if (!isMethodAllowed(profile.config, method))
+    for (const courseId of new Set(courseIds)) {
+      const profile = await this.resolveEvaluationProfile(ownerId, courseId, tx);
+      if (isMethodAllowed(profile.config, method)) continue;
+      const what =
+        method === 'rubric'
+          ? 'la calificación por competencias'
+          : method === 'points'
+            ? 'los puntos directos'
+            : METHOD_LABELS[method].toLowerCase();
       throw new AppError(
         400,
-        method === 'rubric'
-          ? 'Tu perfil de evaluación no usa la calificación por competencias. Cámbialo en Plan de evaluación si la necesitas.'
-          : method === 'points'
-            ? 'Tu perfil de evaluación no usa los puntos directos. Cámbialo en Plan de evaluación si los necesitas.'
-            : `Tu perfil de evaluación no usa ${METHOD_LABELS[method].toLowerCase()}. Cámbialo en Plan de evaluación si lo necesitas.`,
+        profile.source === 'course'
+          ? `Las reglas de evaluación de ${await this.courseCodeLabel(ownerId, courseId, tx)} no usan ${what}. Cámbialas en Cursos, en «Nivel MINERD, asignatura y escala propia», si lo necesitas.`
+          : `Tu perfil de evaluación no usa ${what}. Cámbialo en Plan de evaluación si lo necesitas.`,
         'METHOD_NOT_ALLOWED',
       );
+    }
   }
 
-  async requireQuickCapture(ownerId: string, kind: 'matrix' | 'categoryNotes') {
-    const profile = await this.evaluationProfile(ownerId);
-    if (!profile.config.quickCapture[kind])
-      throw new AppError(
-        400,
-        kind === 'matrix'
-          ? 'Tu perfil de evaluación no usa la captura directa. Actívala en Plan de evaluación si la necesitas.'
-          : 'Tu perfil de evaluación no usa la nota directa por categoría. Actívala en Plan de evaluación si la necesitas.',
-        'QUICK_CAPTURE_DISABLED',
-      );
+  /**
+   * Checks quick capture against the course the request works on: the one it names, or the one
+   * its quick-grade matrix belongs to. Without either, the account profile applies.
+   */
+  async requireQuickCapture(
+    ownerId: string,
+    kind: 'matrix' | 'categoryNotes',
+    target: { courseId?: unknown; batchId?: unknown } | null = null,
+  ) {
+    let courseId: string | null = null;
+    if (typeof target?.courseId === 'string' && uid.safeParse(target.courseId).success)
+      courseId = target.courseId;
+    else if (typeof target?.batchId === 'string' && uid.safeParse(target.batchId).success) {
+      const batch = (
+        await this.db.query(
+          'SELECT course_id FROM quick_grade_batches WHERE owner_id=$1 AND id=$2',
+          [ownerId, target.batchId],
+        )
+      ).rows[0];
+      courseId = batch ? str(batch.course_id) : null;
+    }
+    const profile = await this.resolveEvaluationProfile(ownerId, courseId);
+    if (profile.config.quickCapture[kind]) return;
+    const what = kind === 'matrix' ? 'la captura directa' : 'la nota directa por categoría';
+    throw new AppError(
+      400,
+      profile.source === 'course' && courseId
+        ? `Las reglas de evaluación de ${await this.courseCodeLabel(ownerId, courseId)} no usan ${what}. Cámbialas en Cursos, en «Nivel MINERD, asignatura y escala propia», si la necesitas.`
+        : `Tu perfil de evaluación no usa ${what}. Actívala en Plan de evaluación si la necesitas.`,
+      'QUICK_CAPTURE_DISABLED',
+    );
+  }
+
+  private async courseCodeLabel(ownerId: string, courseId: string, tx: DBAdapter = this.db) {
+    const row = (
+      await tx.query('SELECT code FROM courses WHERE owner_id=$1 AND id=$2', [ownerId, courseId])
+    ).rows[0];
+    return row ? str(row.code) : 'este curso';
   }
 
   async saveEvaluationCriterion(ownerId: string, input: unknown): Promise<EvaluationCriterion> {
@@ -3987,7 +4057,7 @@ export class RegistroService {
       criteria = v.rubric ?? [];
     if (mode === 'points' && criteria.length)
       throw new AppError(400, 'Los puntos directos no utilizan criterios por niveles.');
-    await this.requireAllowedMethod(ownerId, mode);
+    await this.requireAllowedMethod(ownerId, mode, [v.courseId]);
     const create = async (tx: DBAdapter) => {
       await this.requireCourse(ownerId, v.courseId, tx);
       const current = await this.currentPlan(ownerId, tx);
@@ -4185,7 +4255,7 @@ export class RegistroService {
       criteria = first.rubric ?? [];
     if (mode !== 'rubric' && criteria.length)
       throw new AppError(400, 'Una actividad de puntos directos no utiliza criterios de rúbrica.');
-    await this.requireAllowedMethod(ownerId, mode);
+    await this.requireAllowedMethod(ownerId, mode, v.courseIds);
     const sharedId = randomUUID();
     const receipt = await this.operation(
       ownerId,
@@ -4348,7 +4418,7 @@ export class RegistroService {
           );
         // Keep the entire scoring setup stable once the first student has been assessed.
         if (value.scoringMode !== current.scoringMode)
-          await this.requireAllowedMethod(ownerId, value.scoringMode, tx);
+          await this.requireAllowedMethod(ownerId, value.scoringMode, [current.courseId], tx);
         const linkedRows = current.sharedId
           ? (
               await tx.query(
@@ -4370,6 +4440,14 @@ export class RegistroService {
             'Solo puedes copiar la valoración a las copias de esta actividad que pertenecen a tu registro.',
           );
         const ids = [current.id, ...requestedIds];
+        // Copies in other courses follow their own course rules when their method changes.
+        const changingCourseIds = (
+          await tx.query(
+            'SELECT DISTINCT course_id FROM activities WHERE owner_id=$1 AND id = ANY($2::uuid[]) AND scoring_mode<>$3',
+            [ownerId, requestedIds, value.scoringMode],
+          )
+        ).rows.map((row) => str(row.course_id));
+        await this.requireAllowedMethod(ownerId, value.scoringMode, changingCourseIds, tx);
         const existingGrades = await tx.query(
           "SELECT 1 FROM grades WHERE owner_id=$1 AND activity_id = ANY($2::uuid[]) AND (score IS NOT NULL OR (jsonb_typeof(criterion_levels)='object' AND criterion_levels<>'{}'::jsonb)) LIMIT 1",
           [ownerId, ids],
@@ -6040,6 +6118,7 @@ export class RegistroService {
   }
   async exportData(ownerId: string) {
     await this.ensureOwner(ownerId);
+    await this.ensureFollowupsTable();
     return this.db.transaction(async (tx) => {
       const read = async (table: string, fields: string) =>
         (await tx.query(`SELECT ${fields} FROM ${table} WHERE owner_id=$1`, [ownerId])).rows;
@@ -6048,14 +6127,21 @@ export class RegistroService {
         exportedAt: new Date().toISOString(),
         ownerId,
         plans: await read('evaluation_plans', 'period,config,active,revision'),
-        courses: await read('courses', 'id,code,name'),
+        courses: await read(
+          'courses',
+          'id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile',
+        ),
+        evaluationProfiles: await read(
+          'evaluation_profiles',
+          'school_year,version,config,created_at::text',
+        ),
         specificCompetencies: await read(
           'specific_competencies',
           'id,course_id,position,code,label',
         ),
         teacherProfile: await read(
           'teacher_profiles',
-          'revision,full_name,school_name,subject,education_level,updated_at::text',
+          'revision,full_name,school_name,subject,education_level,regional,district,school_code,shift,updated_at::text',
         ),
         teacherTimetable: await read(
           'teacher_timetables',
@@ -6117,6 +6203,10 @@ export class RegistroService {
         attendanceImportBatches: await read(
           'attendance_import_batches',
           'id,file_name,summary,restoration,status,created_at::text,reverted_at::text',
+        ),
+        studentFollowups: await read(
+          'student_followups',
+          'id,course_id,student_id,period,entry_date::text AS entry_date,kind,visibility,title,notes,resolved,created_at::text,updated_at::text',
         ),
         audit: await read(
           'audit_entries',
@@ -6945,27 +7035,14 @@ export class RegistroService {
     if (!person) throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
     const rows = (
       await this.db.query(
-        `SELECT id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at
+        `SELECT ${followupFields}
          FROM student_followups
          WHERE owner_id=$1 AND course_id=$2 AND student_id=$3
          ORDER BY entry_date DESC, created_at DESC`,
         [ownerId, courseId, studentId],
       )
     ).rows;
-    return rows.map((row) => ({
-      id: str(row.id),
-      courseId: str(row.course_id),
-      studentId: str(row.student_id),
-      period: str(row.period),
-      entryDate: str(row.entry_date),
-      kind: str(row.kind) as FollowupKind,
-      visibility: str(row.visibility) as FollowupVisibility,
-      title: str(row.title),
-      notes: str(row.notes),
-      resolved: Boolean(row.resolved),
-      createdAt: str(row.created_at),
-      updatedAt: str(row.updated_at),
-    }));
+    return rows.map(followupFromRow);
   }
 
   async saveStudentFollowup(ownerId: string, input: unknown): Promise<StudentFollowup> {
@@ -6980,21 +7057,56 @@ export class RegistroService {
     requireDate(parsed.entryDate);
     return this.db.transaction(async (tx) => {
       if (parsed.id) {
-        const existing = await tx.query(
-          `SELECT id FROM student_followups WHERE id=$1 AND owner_id=$2 AND course_id=$3 AND student_id=$4`,
-          [parsed.id, ownerId, parsed.courseId, parsed.studentId],
-        );
-        if (!existing.rows.length) {
+        const existing = (
+          await tx.query(
+            `SELECT ${followupFields} FROM student_followups WHERE id=$1 AND owner_id=$2 AND course_id=$3 AND student_id=$4 FOR UPDATE`,
+            [parsed.id, ownerId, parsed.courseId, parsed.studentId],
+          )
+        ).rows[0];
+        if (!existing) {
           throw new AppError(404, 'No se encontró la anotación seleccionada.', 'NOT_FOUND');
         }
-        const updated = (
+        const updated = followupFromRow(
+          (
+            await tx.query(
+              `UPDATE student_followups
+               SET period=$5, entry_date=$6::date, kind=$7, visibility=$8, title=$9, notes=$10, resolved=$11, updated_at=now()
+               WHERE id=$1 AND owner_id=$2 AND course_id=$3 AND student_id=$4
+               RETURNING ${followupFields}`,
+              [
+                parsed.id,
+                ownerId,
+                parsed.courseId,
+                parsed.studentId,
+                parsed.period,
+                parsed.entryDate,
+                parsed.kind,
+                parsed.visibility,
+                parsed.title,
+                parsed.notes.trim(),
+                parsed.resolved,
+              ],
+            )
+          ).rows[0]!,
+        );
+        await this.log(
+          tx,
+          ownerId,
+          'student-followup.updated',
+          updated.id,
+          followupFromRow(existing),
+          updated,
+        );
+        return updated;
+      }
+      const inserted = followupFromRow(
+        (
           await tx.query(
-            `UPDATE student_followups
-             SET period=$5, entry_date=$6::date, kind=$7, visibility=$8, title=$9, notes=$10, resolved=$11, updated_at=now()
-             WHERE id=$1 AND owner_id=$2 AND course_id=$3 AND student_id=$4
-             RETURNING id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at`,
+            `INSERT INTO student_followups(id, owner_id, course_id, student_id, period, entry_date, kind, visibility, title, notes, resolved)
+             VALUES($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10,$11)
+             RETURNING ${followupFields}`,
             [
-              parsed.id,
+              randomUUID(),
               ownerId,
               parsed.courseId,
               parsed.studentId,
@@ -7007,57 +7119,10 @@ export class RegistroService {
               parsed.resolved,
             ],
           )
-        ).rows[0]!;
-        return {
-          id: str(updated.id),
-          courseId: str(updated.course_id),
-          studentId: str(updated.student_id),
-          period: str(updated.period),
-          entryDate: str(updated.entry_date),
-          kind: str(updated.kind) as FollowupKind,
-          visibility: str(updated.visibility) as FollowupVisibility,
-          title: str(updated.title),
-          notes: str(updated.notes),
-          resolved: Boolean(updated.resolved),
-          createdAt: str(updated.created_at),
-          updatedAt: str(updated.updated_at),
-        };
-      }
-      const id = randomUUID();
-      const inserted = (
-        await tx.query(
-          `INSERT INTO student_followups(id, owner_id, course_id, student_id, period, entry_date, kind, visibility, title, notes, resolved)
-           VALUES($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10,$11)
-           RETURNING id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at`,
-          [
-            id,
-            ownerId,
-            parsed.courseId,
-            parsed.studentId,
-            parsed.period,
-            parsed.entryDate,
-            parsed.kind,
-            parsed.visibility,
-            parsed.title,
-            parsed.notes.trim(),
-            parsed.resolved,
-          ],
-        )
-      ).rows[0]!;
-      return {
-        id: str(inserted.id),
-        courseId: str(inserted.course_id),
-        studentId: str(inserted.student_id),
-        period: str(inserted.period),
-        entryDate: str(inserted.entry_date),
-        kind: str(inserted.kind) as FollowupKind,
-        visibility: str(inserted.visibility) as FollowupVisibility,
-        title: str(inserted.title),
-        notes: str(inserted.notes),
-        resolved: Boolean(inserted.resolved),
-        createdAt: str(inserted.created_at),
-        updatedAt: str(inserted.updated_at),
-      };
+        ).rows[0]!,
+      );
+      await this.log(tx, ownerId, 'student-followup.created', inserted.id, null, inserted);
+      return inserted;
     });
   }
 
@@ -7068,14 +7133,26 @@ export class RegistroService {
     await this.ensureOwner(ownerId);
     await this.ensureFollowupsTable();
     const parsedId = parse(uid, id);
-    const result = await this.db.query(
-      'DELETE FROM student_followups WHERE id=$1 AND owner_id=$2 RETURNING id',
-      [parsedId, ownerId],
-    );
-    if (!result.rows.length) {
-      throw new AppError(404, 'No se encontró la anotación que intentas eliminar.', 'NOT_FOUND');
-    }
-    return { deleted: true, id: parsedId };
+    return this.db.transaction(async (tx) => {
+      const removed = (
+        await tx.query(
+          `DELETE FROM student_followups WHERE id=$1 AND owner_id=$2 RETURNING ${followupFields}`,
+          [parsedId, ownerId],
+        )
+      ).rows[0];
+      if (!removed) {
+        throw new AppError(404, 'No se encontró la anotación que intentas eliminar.', 'NOT_FOUND');
+      }
+      await this.log(
+        tx,
+        ownerId,
+        'student-followup.deleted',
+        parsedId,
+        followupFromRow(removed),
+        null,
+      );
+      return { deleted: true as const, id: parsedId };
+    });
   }
 
   async courseExecutiveReport(
@@ -7087,13 +7164,13 @@ export class RegistroService {
     await this.ensureFollowupsTable();
     const course = await this.requireCourse(ownerId, courseId);
     const students = await this.roster(ownerId, courseId);
-    const [planRows, currentPlan, evalProfileRow, registerSummary, followupCounts] =
-      await Promise.all([
+    const [planRows, currentPlan, evalProfile, registerSummary, followupCounts] = await Promise.all(
+      [
         this.db.query('SELECT config FROM evaluation_plans WHERE owner_id=$1 ORDER BY period', [
           ownerId,
         ]),
         this.currentPlan(ownerId),
-        this.evaluationProfile(ownerId),
+        this.courseEvaluationProfileConfig(ownerId, courseId),
         this.registerSummary(ownerId, courseId),
         this.db
           .query<{ student_id: string; count: string }>(
@@ -7104,7 +7181,8 @@ export class RegistroService {
             [ownerId, courseId],
           )
           .catch(() => ({ rows: [] as { student_id: string; count: string }[], rowCount: 0 })),
-      ]);
+      ],
+    );
     const plans = planRows.rows
       .map((row) => json<EvaluationPlan>(row.config, currentPlan))
       .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.period.localeCompare(b.period));
@@ -7116,7 +7194,6 @@ export class RegistroService {
           ? requestedPeriod
           : currentPlan.period;
 
-    const evalProfile = evalProfileRow.config;
     const useProfileGrade = profileChangesGrade(evalProfile);
     const passingScore = evalProfile.scale.passingScore;
     const dirFollowups = new Map(
