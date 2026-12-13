@@ -1425,38 +1425,6 @@ function Home({
           </article>
         ))}
       </div>
-      <section className="panel plan-overview">
-        <div>
-          <p className="eyebrow">EVALUACIÓN DEL PERÍODO</p>
-          <h2>Cada evidencia tiene su lugar</h2>
-          <p className="muted">
-            Los puntajes se conservan por actividad y categoría. Los campos pendientes siguen
-            visibles en el informe.
-          </p>
-          <div className="plan-bar">
-            {data.plan.categories.map((c, i) => (
-              <div
-                key={c.key}
-                className={'segment segment-' + i}
-                style={{ width: c.weight + '%' }}
-                title={c.label + ': ' + c.weight}
-              />
-            ))}
-          </div>
-          <div className="plan-legend">
-            {data.plan.categories.map((c, i) => (
-              <span key={c.key}>
-                <i className={'legend-dot segment-' + i} />
-                {c.label}
-                <strong>{c.weight}</strong>
-              </span>
-            ))}
-          </div>
-        </div>
-        <button className="button secondary" onClick={() => go('settings')}>
-          Revisar el plan <ArrowRight size={16} />
-        </button>
-      </section>
     </>
   );
 }
