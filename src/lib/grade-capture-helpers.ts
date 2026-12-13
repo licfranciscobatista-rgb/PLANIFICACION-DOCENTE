@@ -1,4 +1,5 @@
 import type { TeacherLedgerSummary } from './model';
+import { comparablePeriodScore } from './profile-grade';
 
 export type LpiCode = 'L' | 'P' | 'I';
 
@@ -114,12 +115,16 @@ export function buildLedgerCsv(
       return round2(scores.reduce((sum, score) => sum + (score?.points ?? 0), 0));
     });
     const effectiveScore = row.profileGrade?.score ?? row.weightedTotal;
+    // A partial sum while the period runs is not compared with the passing score.
+    const comparable = comparablePeriodScore(row);
     const situation =
       effectiveScore === null
         ? 'Pendiente'
-        : effectiveScore >= passingScore
-          ? 'Aprueba'
-          : `En riesgo (< ${passingScore})`;
+        : comparable === null
+          ? 'En proceso'
+          : comparable >= passingScore
+            ? 'Aprueba'
+            : `En riesgo (< ${passingScore})`;
     const line = [
       row.course.code,
       row.student.number,

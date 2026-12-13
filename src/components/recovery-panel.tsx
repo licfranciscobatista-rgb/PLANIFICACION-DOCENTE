@@ -61,9 +61,14 @@ export default function RecoveryPanel({ course }: { course: Course }) {
         P3: row.periods[2]?.original ?? null,
         P4: row.periods[3]?.original ?? null,
       };
+      const periodsInProgress = Object.fromEntries(
+        // `partial`, not `inProgress`: clearing a saved RP here brings the partial sum back.
+        row.periods.map((cell) => [cell.period, cell.partial]),
+      ) as Record<RecoveryPeriodKey, boolean>;
       return computeAnnualStudentRow({
         student: row.student,
         periodScores,
+        periodsInProgress,
         recovery,
         attendancePercent: row.attendancePercent,
         profile,
@@ -301,17 +306,24 @@ export default function RecoveryPanel({ course }: { course: Course }) {
                                   className={
                                     'recovery-orig ' +
                                     (cell.original !== null &&
+                                    !cell.inProgress &&
                                     cell.original < liveSummary.passingScore
                                       ? 'is-risk'
                                       : '')
                                   }
-                                  title={`Nota original de ${cell.period}`}
+                                  title={
+                                    cell.inProgress
+                                      ? `${cell.period} sigue en curso: suma parcial, todavía no es la nota del período`
+                                      : `Nota original de ${cell.period}`
+                                  }
                                 >
                                   {cell.original === null
                                     ? '—'
-                                    : liveSummary.qualitativeOnly
-                                      ? (lpiCodeFromScore(cell.original, 100) ?? '—')
-                                      : fmt.format(cell.original)}
+                                    : cell.inProgress
+                                      ? `${fmt.format(cell.original)} · en curso`
+                                      : liveSummary.qualitativeOnly
+                                        ? (lpiCodeFromScore(cell.original, 100) ?? '—')
+                                        : fmt.format(cell.original)}
                                 </span>
                                 {liveSummary.qualitativeOnly ? (
                                   <div

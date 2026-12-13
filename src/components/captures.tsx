@@ -1783,7 +1783,10 @@ function GradeCapture({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [onlyPending, setOnlyPending] = useState(false);
+  // Students that were pending when "Solo pendientes" was turned on. They stay in the list while
+  // the teacher types a score, instead of disappearing with the first digit.
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string> | null>(null);
+  const onlyPending = pendingIds !== null;
   const [bulkScore, setBulkScore] = useState(String(activity.maxPoints));
   const scoreInputs = useRef<Record<string, HTMLInputElement | null>>({});
 
@@ -1875,7 +1878,7 @@ function GradeCapture({
   const visibleRows = draft.value.filter((r) => {
     const matchesSearch = (r.name + ' ' + r.number).toLowerCase().includes(search.toLowerCase());
     if (!matchesSearch) return false;
-    return onlyPending ? r.score === null : true;
+    return pendingIds ? pendingIds.has(r.studentId) : true;
   });
   const pendingCount = draft.value.filter((r) => r.score === null).length;
 
@@ -2030,7 +2033,13 @@ function GradeCapture({
               type="button"
               className={'button ' + (onlyPending ? 'primary' : 'secondary')}
               aria-pressed={onlyPending}
-              onClick={() => setOnlyPending((value) => !value)}
+              onClick={() =>
+                setPendingIds((current) =>
+                  current
+                    ? null
+                    : new Set(draft.value.filter((r) => r.score === null).map((r) => r.studentId)),
+                )
+              }
             >
               Solo pendientes ({pendingCount})
             </button>

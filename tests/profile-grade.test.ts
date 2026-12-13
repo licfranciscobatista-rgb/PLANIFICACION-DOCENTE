@@ -11,6 +11,7 @@ import {
 } from '../src/lib/evaluation-profile';
 import {
   combineEvidence,
+  comparablePeriodScore,
   competencyGrades,
   pointsSumGrade,
   profileGrade,
@@ -272,4 +273,35 @@ test('el informe calcula la nota según el perfil y la vista previa no guarda na
     label: 'D',
     passing: false,
   });
+});
+
+test('una suma parcial del período no se compara con el mínimo; un promedio de competencias sí', () => {
+  // Categorías o puntos: mientras faltan notas, el total solo va sumando.
+  assert.equal(comparablePeriodScore({ weightedTotal: 24, finalized: false }), null);
+  assert.equal(comparablePeriodScore({ weightedTotal: 62, finalized: true }), 62);
+  assert.equal(
+    comparablePeriodScore({
+      weightedTotal: 24,
+      finalized: false,
+      profileGrade: { method: 'weighted_categories', score: 24, provisional: true },
+    }),
+    null,
+  );
+  assert.equal(
+    comparablePeriodScore({
+      weightedTotal: 24,
+      finalized: false,
+      profileGrade: { method: 'points_sum', score: 88, provisional: false },
+    }),
+    88,
+  );
+  // Competencias: el promedio de lo ya evaluado se puede comparar aunque falten evidencias.
+  assert.equal(
+    comparablePeriodScore({
+      weightedTotal: 24,
+      finalized: false,
+      profileGrade: { method: 'specific_competencies', score: 64, provisional: true },
+    }),
+    64,
+  );
 });

@@ -81,6 +81,67 @@ test('calcula RP, CF, Completivo (50/50), Extraordinario (30/70) y alerta de asi
   assert.equal(priRow.status, 'aplazado');
 });
 
+test('un período en curso no pide RP ni baja la CF hasta completarse', () => {
+  const secProfile = defaultProfileForLevel('secundaria_c1');
+  const student = { id: 's1', number: 1, name: 'Ana', active: true };
+  // P1 cerrado con 90; P2 lleva 24 puntos sumados porque faltan actividades.
+  const running = computeAnnualStudentRow({
+    student,
+    periodScores: { P1: 90, P2: 24, P3: null, P4: null },
+    periodsInProgress: { P2: true },
+    recovery: emptyRecoveryRecord('s1'),
+    attendancePercent: 95,
+    profile: secProfile,
+    educationLevel: 'secundaria_c1',
+  });
+  assert.equal(running.periods[1]!.inProgress, true);
+  assert.equal(running.periods[1]!.needsRecovery, false);
+  assert.equal(running.annualAverage, 90, 'la suma parcial de P2 no entra en la CF');
+  assert.equal(running.annualProvisional, true);
+  assert.equal(running.status, 'pendiente');
+  assert.equal(running.needsAttention, false);
+
+  // Solo un período en curso: todavía no hay nota, pero sí progreso.
+  const onlyRunning = computeAnnualStudentRow({
+    student,
+    periodScores: { P1: null, P2: 24, P3: null, P4: null },
+    periodsInProgress: { P2: true },
+    recovery: emptyRecoveryRecord('s1'),
+    attendancePercent: 95,
+    profile: secProfile,
+    educationLevel: 'secundaria_c1',
+  });
+  assert.equal(onlyRunning.annualAverage, null);
+  assert.equal(onlyRunning.statusLabel, 'En progreso');
+
+  // Con una RP registrada el período cuenta: la RP ya es una evaluación terminada.
+  const recovered = computeAnnualStudentRow({
+    student,
+    periodScores: { P1: 90, P2: 24, P3: null, P4: null },
+    periodsInProgress: { P2: true },
+    recovery: { ...emptyRecoveryRecord('s1'), rp2: 72 },
+    attendancePercent: 95,
+    profile: secProfile,
+    educationLevel: 'secundaria_c1',
+  });
+  assert.equal(recovered.periods[1]!.inProgress, false);
+  assert.equal(recovered.periods[1]!.effective, 72);
+  assert.equal(recovered.annualAverage, 81);
+  // Si luego se borra la RP en pantalla, el período abierto vuelve a ser una suma parcial.
+  assert.equal(recovered.periods[1]!.partial, true);
+  const cleared = computeAnnualStudentRow({
+    student,
+    periodScores: { P1: 90, P2: 24, P3: null, P4: null },
+    periodsInProgress: { P1: recovered.periods[0]!.partial, P2: recovered.periods[1]!.partial },
+    recovery: emptyRecoveryRecord('s1'),
+    attendancePercent: 95,
+    profile: secProfile,
+    educationLevel: 'secundaria_c1',
+  });
+  assert.equal(cleared.periods[1]!.needsRecovery, false);
+  assert.equal(cleared.annualAverage, 90);
+});
+
 const root = path.resolve('.local');
 const directory = path.join(root, `recovery-${randomUUID()}`);
 let db: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -143,4 +204,98 @@ test('guarda recuperaciones en base de datos, recalcula la sábana anual y gener
   assert.ok(csv.startsWith('\uFEFF'));
   assert.match(csv, /María Recuperación/);
   assert.match(csv, /Promovido/);
+
+  // El historial guarda lo que había antes y lo que quedó, y el respaldo incluye la hoja.
+  await service.saveRecoveries(owner, {
+    courseId: course.id,
+    rows: [
+      {
+        studentId: student!.id,
+        rp1: 80,
+        rp2: 82,
+        rp3: 75,
+        rp4: 85,
+        completivoExam: null,
+        extraordinarioExam: null,
+        notes: 'Completó guía de refuerzo',
+      },
+    ],
+  });
+  const [latest] = (await service.audit(owner)).filter(
+    (entry) => entry.operation === 'course.recoveries.saved',
+  );
+  assert.ok(latest);
+  assert.equal((latest.before as { rows: { rp1: number }[] }).rows[0]?.rp1, 78);
+  assert.equal((latest.after as { rows: { rp1: number }[] }).rows[0]?.rp1, 80);
+  const exported = await service.exportData(owner);
+  assert.equal(exported.studentRecoveries.length, 1);
+
+  // Un estudiante de otro curso no se puede colar en la hoja.
+  const other = await service.createCourse(owner, {
+    code: '2B-S',
+    name: '2.º B · Matemática',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+  const [outsider] = await service.importRoster(owner, other.id, [
+    { externalId: 'rec-2', number: 1, name: 'Pedro Otro Curso' },
+  ]);
+  await assert.rejects(
+    service.saveRecoveries(owner, {
+      courseId: course.id,
+      rows: [
+        {
+          studentId: outsider!.id,
+          rp1: 90,
+          rp2: null,
+          rp3: null,
+          rp4: null,
+          completivoExam: null,
+          extraordinarioExam: null,
+          notes: '',
+        },
+      ],
+    }),
+    /no pertenece a este curso/,
+  );
+});
+
+test('la hoja anual no pide RP por la suma parcial de un período en curso', async () => {
+  const owner = 'recovery-running-period';
+  const boot = await service.bootstrap(owner);
+  const period = boot.plan.period as 'P1' | 'P2' | 'P3' | 'P4';
+  const course = await service.createCourse(owner, {
+    code: '6A',
+    name: 'Sexto A',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+  const [ana] = await service.importRoster(owner, course.id, [
+    { externalId: 'a1', number: 1, name: 'Ana' },
+  ]);
+  // Libro en cuatro partes de 25: Ana saca 24 en la primera y faltan tres.
+  const columns = [1, 2, 3, 4].map((n) => ({
+    id: randomUUID(),
+    label: `Parte ${n}`,
+    maxPoints: 25,
+    date: null,
+  }));
+  const plan = await service.savePeriodSheetPlan(owner, {
+    period,
+    revision: 0,
+    enabled: true,
+    columns,
+  });
+  await service.savePeriodSheetGrades(owner, {
+    period,
+    courseId: course.id,
+    revision: plan.revision,
+    rows: [{ studentId: ana!.id, scores: { [columns[0]!.id]: 24 } }],
+  });
+  const sheet = await service.annualRecovery(owner, course.id);
+  const cell = sheet.rows[0]!.periods.find((item) => item.period === period)!;
+  assert.equal(cell.original, 24);
+  assert.equal(cell.inProgress, true);
+  assert.equal(cell.needsRecovery, false);
+  assert.notEqual(sheet.rows[0]!.statusLabel, 'Requiere RP');
 });

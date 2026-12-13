@@ -1651,6 +1651,7 @@ function HistoryPanel() {
                           'student-followup.created': 'Anotación de seguimiento',
                           'student-followup.updated': 'Anotación de seguimiento editada',
                           'student-followup.deleted': 'Anotación de seguimiento eliminada',
+                          'course.recoveries.saved': 'Recuperación y completivos',
                         } as Record<string, string>
                       )[a.operation] || a.operation}
                     </span>

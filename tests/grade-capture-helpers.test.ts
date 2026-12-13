@@ -112,5 +112,8 @@ test('genera CSV con BOM UTF-8 y marca situación aprobatoria o en riesgo', () =
   const csv = buildLedgerCsv(summary, summary.rows, 70);
   assert.ok(csv.startsWith('\uFEFF'), 'incluye BOM UTF-8 para Excel');
   assert.match(csv, /"Ana, López",85,0,85,,Aprueba,Completo/);
-  assert.match(csv, /Luis Pérez,,0,62,,En riesgo \(< 70\),En proceso/);
+  // 62 mientras el período sigue en curso es una suma parcial, no una nota baja.
+  assert.match(csv, /Luis Pérez,,0,62,,En proceso,En proceso/);
+  const closed = buildLedgerCsv(summary, [{ ...summary.rows[1]!, finalized: true }], 70);
+  assert.match(closed, /Luis Pérez,,0,62,,En riesgo \(< 70\),Completo/);
 });

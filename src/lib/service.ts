@@ -92,7 +92,7 @@ import {
 } from './period-sheet';
 import { readCoursePeriodParts } from './course-period-parts';
 import { isActivityEvaluationReady } from './evaluation-readiness';
-import { profileChangesGrade, profileGrade } from './profile-grade';
+import { comparablePeriodScore, profileChangesGrade, profileGrade } from './profile-grade';
 import {
   computeCourseBenchmark,
   numericPeriodScore,
@@ -143,6 +143,19 @@ function followupFromRow(row: Record<string, unknown>): StudentFollowup {
     resolved: Boolean(row.resolved),
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
+  };
+}
+const recoveryFields = 'student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes';
+function recoveryFromRow(row: Record<string, unknown>): StudentRecoveryRecord {
+  return {
+    studentId: str(row.student_id),
+    rp1: num(row.rp1),
+    rp2: num(row.rp2),
+    rp3: num(row.rp3),
+    rp4: num(row.rp4),
+    completivoExam: num(row.completivo_exam),
+    extraordinarioExam: num(row.extraordinario_exam),
+    notes: str(row.notes),
   };
 }
 const specificCompetenciesSaveSchema = z.object({
@@ -6204,6 +6217,10 @@ export class RegistroService {
           'attendance_import_batches',
           'id,file_name,summary,restoration,status,created_at::text,reverted_at::text',
         ),
+        studentRecoveries: await read(
+          'student_recoveries',
+          'course_id,student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes,updated_at::text',
+        ),
         studentFollowups: await read(
           'student_followups',
           'id,course_id,student_id,period,entry_date::text AS entry_date,kind,visibility,title,notes,resolved,created_at::text,updated_at::text',
@@ -7481,14 +7498,17 @@ export class RegistroService {
       this.roster(ownerId, courseId),
       this.db.query('SELECT period FROM evaluation_plans WHERE owner_id=$1', [ownerId]),
       this.db.query(
-        'SELECT student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes FROM student_recoveries WHERE owner_id=$1 AND course_id=$2',
+        `SELECT ${recoveryFields} FROM student_recoveries WHERE owner_id=$1 AND course_id=$2`,
         [ownerId, courseId],
       ),
       this.registerSummary(ownerId, courseId),
     ]);
 
     const availablePlans = new Set(plansRes.rows.map((r) => str(r.period)));
-    const periodMaps = new Map<RecoveryPeriodKey, Map<string, number | null>>();
+    const periodMaps = new Map<
+      RecoveryPeriodKey,
+      Map<string, { score: number | null; inProgress: boolean }>
+    >();
     for (const period of RECOVERY_PERIODS) {
       if (!availablePlans.has(period)) {
         periodMaps.set(period, new Map());
@@ -7498,28 +7518,23 @@ export class RegistroService {
       periodMaps.set(
         period,
         new Map(
-          ledger.rows.map((row) => [
-            row.student.id,
-            row.profileGrade?.score ?? row.weightedTotal ?? null,
-          ]),
+          ledger.rows.map((row) => {
+            const score = row.profileGrade?.score ?? row.weightedTotal ?? null;
+            // A partial sum while the period runs must not ask for RP nor lower the CF.
+            return [
+              row.student.id,
+              { score, inProgress: score !== null && comparablePeriodScore(row) === null },
+            ];
+          }),
         ),
       );
     }
+    const periodOf = (period: RecoveryPeriodKey, studentId: string) =>
+      periodMaps.get(period)?.get(studentId);
 
-    const recoveryByStudent = new Map<string, StudentRecoveryRecord>();
-    for (const row of recRes.rows) {
-      const sid = str(row.student_id);
-      recoveryByStudent.set(sid, {
-        studentId: sid,
-        rp1: num(row.rp1),
-        rp2: num(row.rp2),
-        rp3: num(row.rp3),
-        rp4: num(row.rp4),
-        completivoExam: num(row.completivo_exam),
-        extraordinarioExam: num(row.extraordinario_exam),
-        notes: str(row.notes),
-      });
-    }
+    const recoveryByStudent = new Map<string, StudentRecoveryRecord>(
+      recRes.rows.map((row) => [str(row.student_id), recoveryFromRow(row)]),
+    );
 
     const attendanceByStudent = new Map<string, number | null>(
       registerSummary.rows.map((row) => [row.student.id, row.attendancePercent]),
@@ -7534,10 +7549,16 @@ export class RegistroService {
           active: studentItem.active,
         },
         periodScores: {
-          P1: periodMaps.get('P1')?.get(studentItem.id) ?? null,
-          P2: periodMaps.get('P2')?.get(studentItem.id) ?? null,
-          P3: periodMaps.get('P3')?.get(studentItem.id) ?? null,
-          P4: periodMaps.get('P4')?.get(studentItem.id) ?? null,
+          P1: periodOf('P1', studentItem.id)?.score ?? null,
+          P2: periodOf('P2', studentItem.id)?.score ?? null,
+          P3: periodOf('P3', studentItem.id)?.score ?? null,
+          P4: periodOf('P4', studentItem.id)?.score ?? null,
+        },
+        periodsInProgress: {
+          P1: periodOf('P1', studentItem.id)?.inProgress ?? false,
+          P2: periodOf('P2', studentItem.id)?.inProgress ?? false,
+          P3: periodOf('P3', studentItem.id)?.inProgress ?? false,
+          P4: periodOf('P4', studentItem.id)?.inProgress ?? false,
         },
         recovery: recoveryByStudent.get(studentItem.id) ?? emptyRecoveryRecord(studentItem.id),
         attendancePercent: attendanceByStudent.get(studentItem.id) ?? null,
@@ -7567,7 +7588,25 @@ export class RegistroService {
     const value = parse(saveRecoveriesSchema, input);
     await this.ensureOwner(ownerId);
     await this.requireCourse(ownerId, value.courseId);
+    const studentIds = value.rows.map((row) => row.studentId);
+    if (new Set(studentIds).size !== studentIds.length)
+      throw new AppError(400, 'Un estudiante aparece más de una vez en la hoja de recuperación.');
     await this.db.transaction(async (tx) => {
+      const enrolled = (
+        await tx.query(
+          'SELECT id FROM students WHERE owner_id=$1 AND course_id=$2 AND id = ANY($3::uuid[])',
+          [ownerId, value.courseId, studentIds],
+        )
+      ).rows.length;
+      if (enrolled !== studentIds.length)
+        throw new AppError(404, 'Un estudiante de la hoja no pertenece a este curso.', 'NOT_FOUND');
+      // Keep what each student had before, so the history shows what changed.
+      const before = (
+        await tx.query(
+          `SELECT ${recoveryFields} FROM student_recoveries WHERE owner_id=$1 AND course_id=$2 AND student_id = ANY($3::uuid[]) FOR UPDATE`,
+          [ownerId, value.courseId, studentIds],
+        )
+      ).rows.map(recoveryFromRow);
       for (const row of value.rows) {
         await tx.query(
           `INSERT INTO student_recoveries(owner_id,course_id,student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes,updated_at)
@@ -7590,9 +7629,14 @@ export class RegistroService {
           ],
         );
       }
-      await this.log(tx, ownerId, 'course.recoveries.saved', value.courseId, null, {
-        savedRows: value.rows.length,
-      });
+      await this.log(
+        tx,
+        ownerId,
+        'course.recoveries.saved',
+        value.courseId,
+        { rows: before },
+        { rows: value.rows.map((row) => ({ ...row, notes: row.notes.trim() })) },
+      );
     });
     return this.annualRecovery(ownerId, value.courseId);
   }
