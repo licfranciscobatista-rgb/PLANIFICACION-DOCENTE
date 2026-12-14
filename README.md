@@ -1,6 +1,10 @@
 # Registro docente
 
-Aplicación para llevar asistencia, comportamiento observado, actividades, calificaciones e informes individuales de los cursos 5A, 5B y 5C.
+Aplicación para gestión docente alineada con la normativa del **MINERD (Ordenanza 04-2023)**: cursos multi-nivel (Inicial, Primaria y Secundaria), asistencia, actividades, calificaciones, recuperación anual e informes.
+
+## Flujo oficial que rige la aplicación
+
+El diseño, las fronteras entre módulos y las reglas inviolables del sistema están definidos en **[docs/FLUJO-ACTUAL.md](docs/FLUJO-ACTUAL.md)** (arquitectura **Hub-and-Spoke Híbrida**). Todo cambio futuro debe regirse por ese documento para no interrumpir ni dañar módulos que ya funcionan.
 
 ## Estado actual
 
