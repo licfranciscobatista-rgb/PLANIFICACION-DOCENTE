@@ -55,6 +55,17 @@ export const RISK_LEVEL_META: Record<
   },
 };
 
+/**
+ * Identificador que la app crea al importar una lista desde Excel cuando la hoja no trae
+ * matrícula (ver `stableStudentId` en roster-import). Sirve para conservar la identidad del
+ * estudiante, pero no es un dato que el docente necesite ver.
+ */
+const GENERATED_STUDENT_ID = /^workbook-.+-[0-9a-f]{24}$/i;
+
+export function isGeneratedStudentId(externalId: string): boolean {
+  return GENERATED_STUDENT_ID.test(externalId.trim());
+}
+
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number) => numberFormat.format(value);
 const round2 = (value: number) => Math.round(value * 100) / 100;

@@ -57,6 +57,7 @@ import TeacherProfilePanel from './teacher-profile';
 import AccountSettings from './account-settings';
 import StudentProfilePanel from './student-profile';
 import RecoveryPanel from './recovery-panel';
+import { isGeneratedStudentId } from '@/lib/student-profile';
 
 // El informe trae la librería de gráficos: se descarga solo al abrir la sección.
 const ReportPanel = dynamic(() => import('./reports'), {
@@ -1775,7 +1776,18 @@ function StudentDirectory({
                       {student.name}
                     </button>
                   </td>
-                  <td className="mono">{student.externalId}</td>
+                  <td className="mono">
+                    {isGeneratedStudentId(student.externalId) ? (
+                      <span
+                        className="muted"
+                        title="Identificador creado al importar la lista desde Excel"
+                      >
+                        Automático
+                      </span>
+                    ) : (
+                      student.externalId
+                    )}
+                  </td>
                   <td>
                     <span className={'pill ' + (student.active ? '' : 'provisional')}>
                       {student.active ? 'Activo' : 'Inactivo'}

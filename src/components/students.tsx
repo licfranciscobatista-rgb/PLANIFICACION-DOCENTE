@@ -5,6 +5,7 @@ import type { ChangeEvent, FormEvent } from 'react';
 import { CalendarCheck2, Check, FileSpreadsheet, LoaderCircle } from 'lucide-react';
 import { apiPost, downloadJson } from '@/lib/client';
 import type { Course, RosterRow } from '@/lib/model';
+import { isGeneratedStudentId } from '@/lib/student-profile';
 
 type RosterWorkbookReview = {
   fileName: string;
@@ -827,7 +828,18 @@ export default function StudentPanel({
                           student.name
                         )}
                       </td>
-                      <td>{student.externalId}</td>
+                      <td>
+                        {isGeneratedStudentId(student.externalId) ? (
+                          <span
+                            className="muted"
+                            title="Identificador creado al importar la lista desde Excel"
+                          >
+                            Automático
+                          </span>
+                        ) : (
+                          student.externalId
+                        )}
+                      </td>
                       <td>
                         <span className="pill">{student.active ? 'Activo' : 'Inactivo'}</span>
                       </td>
