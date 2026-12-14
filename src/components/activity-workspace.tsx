@@ -4253,21 +4253,40 @@ function ActivityDrawer({
                                     }
                                   />
                                 </div>
-                                <textarea
-                                  aria-label={`${level.label}, descripción para ${item.label}`}
-                                  rows={2}
-                                  maxLength={1000}
-                                  value={level.description ?? ''}
-                                  onChange={(event) =>
-                                    updateLevel(item.id, levelIndex, {
-                                      description: event.target.value,
-                                    })
-                                  }
-                                  placeholder="Descriptor opcional"
-                                />
                               </label>
                             ))}
                           </div>
+                          <details
+                            className="activity-level-descriptions"
+                            open={item.levels.some((level) => Boolean(level.description?.trim()))}
+                          >
+                            <summary>
+                              Añadir o editar descriptores por nivel (opcional · también puedes
+                              hacerlo después)
+                            </summary>
+                            <div className="activity-design-levels">
+                              {item.levels.map((level, levelIndex) => (
+                                <label
+                                  className={`criterion-level level-${levelIndex}`}
+                                  key={`${item.id}:desc:${levelIndex}`}
+                                >
+                                  <span>{level.label}</span>
+                                  <textarea
+                                    aria-label={`${level.label}, descripción para ${item.label}`}
+                                    rows={2}
+                                    maxLength={1000}
+                                    value={level.description ?? ''}
+                                    onChange={(event) =>
+                                      updateLevel(item.id, levelIndex, {
+                                        description: event.target.value,
+                                      })
+                                    }
+                                    placeholder="Descriptor opcional"
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          </details>
                         </article>
                       );
                     })}
