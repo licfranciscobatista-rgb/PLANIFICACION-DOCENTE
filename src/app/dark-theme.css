@@ -90,6 +90,16 @@
   width: 100%;
   justify-content: center;
 }
+/* Roster and course data side by side; the roster button takes the free space. */
+.course-overview-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.course-overview-actions .button {
+  justify-content: center;
+  white-space: nowrap;
+}
 .course-administration-panel {
   scroll-margin-top: 18px;
 }

@@ -1368,7 +1368,7 @@ export function ActivityWorkspace({
                 ? 'ACTIVIDADES · PLANTILLAS OPCIONALES'
                 : visibleSection === 'indicators'
                   ? 'ACTIVIDADES · CATÁLOGO DE INDICADORES'
-                  : 'EVALUACIÓN · PERÍODOS P1–P4'}
+                  : 'ACTIVIDADES · PERÍODOS P1–P4'}
           </p>
           <h1>
             {visibleSection === 'sequence'

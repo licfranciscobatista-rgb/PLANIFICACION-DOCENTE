@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { DBAdapter } from './db';
 import {
@@ -1669,7 +1670,7 @@ export class RegistroService {
       throw new AppError(
         400,
         profile.source === 'course'
-          ? `Las reglas de evaluación de ${await this.courseCodeLabel(ownerId, courseId, tx)} no usan ${what}. Cámbialas en Cursos, en «Nivel MINERD, asignatura y escala propia», si lo necesitas.`
+          ? `Las reglas de evaluación de ${await this.courseCodeLabel(ownerId, courseId, tx)} no usan ${what}. Esas reglas siguen el nivel MINERD del curso (Cursos › Configurar cursos).`
           : `Tu perfil de evaluación no usa ${what}. Cámbialo en Plan de evaluación si lo necesitas.`,
         'METHOD_NOT_ALLOWED',
       );
@@ -1703,7 +1704,7 @@ export class RegistroService {
     throw new AppError(
       400,
       profile.source === 'course' && courseId
-        ? `Las reglas de evaluación de ${await this.courseCodeLabel(ownerId, courseId)} no usan ${what}. Cámbialas en Cursos, en «Nivel MINERD, asignatura y escala propia», si la necesitas.`
+        ? `Las reglas de evaluación de ${await this.courseCodeLabel(ownerId, courseId)} no usan ${what}. Esas reglas siguen el nivel MINERD del curso (Cursos › Configurar cursos).`
         : `Tu perfil de evaluación no usa ${what}. Actívala en Plan de evaluación si la necesitas.`,
       'QUICK_CAPTURE_DISABLED',
     );
@@ -2244,10 +2245,47 @@ export class RegistroService {
       const section = value.section.trim().toUpperCase();
       const subject = value.subject.trim();
       const shift: SchoolShiftKey | null = value.shift ?? null;
+      // A course whose rules are still its level's defaults takes the new level's rules;
+      // rules the teacher customized stay as they are.
+      const storedProfile = json<EvaluationProfileConfig | null>(existing.evaluation_profile, null);
+      const levelChanged = existing.education_level !== value.educationLevel;
+      const previousLevel = educationLevelKeySchema.safeParse(existing.education_level);
+      const followsLevel =
+        !storedProfile ||
+        (previousLevel.success &&
+          isDeepStrictEqual(
+            JSON.parse(JSON.stringify(classifyPreset(storedProfile))),
+            JSON.parse(JSON.stringify(classifyPreset(defaultProfileForLevel(previousLevel.data)))),
+          ));
+      const evaluationProfile =
+        levelChanged && followsLevel ? defaultProfileForLevel(value.educationLevel) : storedProfile;
       await tx.query(
-        'UPDATE courses SET education_level=$3,grade_level=$4,section=$5,subject=$6,shift=$7 WHERE owner_id=$1 AND id=$2',
-        [ownerId, value.courseId, value.educationLevel, value.gradeLevel, section, subject, shift],
+        'UPDATE courses SET education_level=$3,grade_level=$4,section=$5,subject=$6,shift=$7,evaluation_profile=$8::jsonb WHERE owner_id=$1 AND id=$2',
+        [
+          ownerId,
+          value.courseId,
+          value.educationLevel,
+          value.gradeLevel,
+          section,
+          subject,
+          shift,
+          evaluationProfile ? JSON.stringify(evaluationProfile) : null,
+        ],
       );
+      if (levelChanged) {
+        const hasCompetencies = (
+          await tx.query(
+            'SELECT 1 FROM specific_competencies WHERE owner_id=$1 AND course_id=$2 LIMIT 1',
+            [ownerId, value.courseId],
+          )
+        ).rows.length;
+        if (!hasCompetencies)
+          for (const [index, item] of spec.defaultCompetencies.entries())
+            await tx.query(
+              'INSERT INTO specific_competencies(id,owner_id,course_id,position,code,label) VALUES($1,$2,$3,$4,$5,$6)',
+              [randomUUID(), ownerId, value.courseId, index + 1, item.code, item.label],
+            );
+      }
       const students = (
         await tx.query(
           'SELECT id,course_id,external_id,number,name,active FROM students WHERE owner_id=$1 AND course_id=$2 ORDER BY number,id',
@@ -2263,7 +2301,7 @@ export class RegistroService {
         section,
         subject,
         shift,
-        evaluationProfile: json(existing.evaluation_profile, null),
+        evaluationProfile,
         students,
       };
       await this.log(
@@ -2277,6 +2315,7 @@ export class RegistroService {
           section: str(existing.section),
           subject: str(existing.subject),
           shift: existing.shift,
+          ...(evaluationProfile !== storedProfile ? { evaluationProfile: storedProfile } : {}),
         },
         {
           educationLevel: after.educationLevel,
@@ -2284,6 +2323,7 @@ export class RegistroService {
           section: after.section,
           subject: after.subject,
           shift: after.shift,
+          ...(evaluationProfile !== storedProfile ? { evaluationProfile } : {}),
         },
       );
       return after;
@@ -4817,7 +4857,7 @@ export class RegistroService {
         if (current.revision !== value.revision)
           throw new AppError(
             409,
-            'La actividad cambió desde que abriste Configurar cursos. Recarga y vuelve a intentarlo.',
+            'La actividad cambió desde que la abriste en Actividades. Recarga y vuelve a intentarlo.',
             'STALE_REVISION',
           );
         if (value.active && !isActivityEvaluationReady(current))
@@ -5592,7 +5632,7 @@ export class RegistroService {
     if (!result.activity.activeForGrading)
       throw new AppError(
         409,
-        'Esta actividad aún no está incluida en las calificaciones de este curso. Actívala en Configurar cursos.',
+        'Esta actividad aún no está incluida en las calificaciones de este curso. Inclúyela en Actividades, en la columna «Uso por curso».',
         'ACTIVITY_NOT_ACTIVE_FOR_GRADING',
       );
     return result;
@@ -5674,7 +5714,7 @@ export class RegistroService {
         if (!a.activeForGrading)
           throw new AppError(
             409,
-            'Esta actividad aún no está incluida en las calificaciones de este curso. Actívala en Configurar cursos.',
+            'Esta actividad aún no está incluida en las calificaciones de este curso. Inclúyela en Actividades, en la columna «Uso por curso».',
             'ACTIVITY_NOT_ACTIVE_FOR_GRADING',
           );
         this.validateStudents(v.rows, await this.roster(ownerId, a.courseId, tx));

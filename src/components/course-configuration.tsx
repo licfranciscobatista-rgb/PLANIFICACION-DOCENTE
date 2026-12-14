@@ -58,7 +58,14 @@ export default function CourseConfigurationPanel({
     setShift(course?.shift ?? '');
     setError('');
     setMessage('');
-  }, [course?.id, course?.educationLevel, course?.gradeLevel, course?.section, course?.subject, course?.shift]);
+  }, [
+    course?.id,
+    course?.educationLevel,
+    course?.gradeLevel,
+    course?.section,
+    course?.subject,
+    course?.shift,
+  ]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -201,7 +208,9 @@ export default function CourseConfigurationPanel({
                     </option>
                   ))}
                 </select>
-                {spec && <small>{spec.shortLabel}; los grados disponibles dependen del ciclo.</small>}
+                {spec && (
+                  <small>{spec.shortLabel}; los grados disponibles dependen del ciclo.</small>
+                )}
                 {course.gradeLevel && !spec?.grades.includes(course.gradeLevel) && (
                   <small className="course-legacy-grade-note">
                     Grado anterior guardado: {course.gradeLevel}. Selecciona uno válido para el
@@ -229,7 +238,10 @@ export default function CourseConfigurationPanel({
               </label>
               <label>
                 Tanda del curso
-                <select value={shift} onChange={(event) => setShift(event.target.value as SchoolShiftKey | '')}>
+                <select
+                  value={shift}
+                  onChange={(event) => setShift(event.target.value as SchoolShiftKey | '')}
+                >
                   <option value="">Sin especificar</option>
                   {SCHOOL_SHIFT_KEYS.map((key) => (
                     <option key={key} value={key}>
@@ -257,7 +269,13 @@ export default function CourseConfigurationPanel({
                 className="button primary"
                 disabled={saving || !educationLevel || !gradeIsValid}
               >
-                {saving ? 'Guardando…' : <><Save size={16} /> Guardar datos del curso</>}
+                {saving ? (
+                  'Guardando…'
+                ) : (
+                  <>
+                    <Save size={16} /> Guardar datos del curso
+                  </>
+                )}
               </button>
             </div>
           </form>

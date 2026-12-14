@@ -124,7 +124,6 @@ export default function RegistroApp({
   initialView?: View;
 }) {
   const boot = useRemote<Bootstrap>('bootstrap');
-  const [courseMessage, setCourseMessage] = useState('');
   const [view, setView] = useState<View>(initialView === 'behavior' ? 'attendance' : initialView);
   const [courseId, setCourseId] = useState('');
   const [profileStudentId, setProfileStudentId] = useState('');
@@ -149,7 +148,7 @@ export default function RegistroApp({
   );
   const [activitiesOpen, setActivitiesOpen] = useState(initialView === 'activities');
   const [gradesOpen, setGradesOpen] = useState(
-    ['grades', 'quick-grades', 'general', 'recovery'].includes(initialView),
+    ['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(initialView),
   );
   const [navPopoverTop, setNavPopoverTop] = useState(120);
   const [activityPeriod, setActivityPeriod] = useState('P2');
@@ -176,6 +175,15 @@ export default function RegistroApp({
     view === 'student-profile' ||
     view === 'executive-report' ||
     view === 'account';
+  // The active grading period only matters where grades are set up, captured or reported.
+  const showsPeriod = [
+    'general',
+    'grades',
+    'quick-grades',
+    'settings',
+    'reports',
+    'executive-report',
+  ].includes(view);
   const effectiveTeacherName = data?.teacherProfile.fullName || teacherName;
   const viewLabel: Record<View, string> = {
     home: 'Inicio',
@@ -248,7 +256,9 @@ export default function RegistroApp({
       !compact && ['attendance', 'attendance-summary', 'attendance-weekly'].includes(v),
     );
     setActivitiesOpen(!compact && v === 'activities');
-    setGradesOpen(!compact && ['grades', 'quick-grades', 'general', 'recovery'].includes(v));
+    setGradesOpen(
+      !compact && ['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(v),
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function openStudentProfile(targetCourseId: string, studentId: string) {
@@ -320,14 +330,6 @@ export default function RegistroApp({
   function openCourseConfiguration(id?: string) {
     if (id) setCourseId(id);
     go('course-config', id);
-  }
-  function openCourseActivityPreparation(id: string) {
-    setActivityCourseScopeId(id);
-    setActivityPeriod(data?.plan.period ?? 'P2');
-    setActivitySection('all');
-    setActivityEntryInitialized(true);
-    setActivitiesOpen(true);
-    go('activities', id);
   }
   function openActivities(courseScope?: string) {
     const sequence = data?.curriculumSequence;
@@ -651,7 +653,7 @@ export default function RegistroApp({
                 title="Calificaciones"
                 className={
                   'nav-item nav-group-button' +
-                  (['grades', 'quick-grades', 'general', 'recovery'].includes(view)
+                  (['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(view)
                     ? ' active'
                     : '')
                 }
@@ -674,6 +676,7 @@ export default function RegistroApp({
                 >
                   {(
                     [
+                      ['settings', 'Plan de evaluación'],
                       ['grades', 'Calificar'],
                       ['general', 'Libro de calificaciones'],
                       ['recovery', 'Recuperación y cierre anual'],
@@ -720,7 +723,7 @@ export default function RegistroApp({
             </button>
             <div className="nav-divider-label">HERRAMIENTAS</div>
             {nav
-              .filter((item) => ['history', 'settings'].includes(item.id))
+              .filter((item) => item.id === 'history')
               .map((item) => (
                 <button
                   key={item.id}
@@ -814,66 +817,51 @@ export default function RegistroApp({
                 </span>
               </div>
             )}
-            {data &&
-              course &&
-              view !== 'account' &&
-              view !== 'course-config' &&
-              view !== 'timetable' && (
-                <div className="context-bar">
-                  {!globalView && (
-                    <div className="course-tabs" aria-label="Seleccionar curso">
-                      {data.courses.map((c) => (
-                        <button
-                          aria-pressed={course.id === c.id}
-                          className={course.id === c.id ? 'selected' : ''}
-                          onClick={() => setCourseId(c.id)}
-                          key={c.id}
-                        >
-                          {c.code}
-                          <span>{c.students.length}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {![
-                    'activities',
-                    'teacher-profile',
-                    'attendance',
-                    'attendance-summary',
-                    'attendance-weekly',
-                  ].includes(view) && (
-                    <label className="period-label">
-                      <span className="period-dot" />
-                      <span className="sr-only">Período activo</span>
-                      {data.plans.length > 1 ? (
-                        <select
-                          aria-label="Período activo"
-                          value={data.plan.period}
-                          disabled={periodBusy}
-                          onChange={(e) => void activatePeriod(e.target.value)}
-                        >
-                          {data.plans.map((plan) => (
-                            <option key={plan.period} value={plan.period}>
-                              {plan.period}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <strong>{data.plan.period}</strong>
-                      )}
-                      <span className="muted">· desde {formatDate(data.plan.startDate)}</span>
-                    </label>
-                  )}
-                  {periodError && (
-                    <span className="notice warning" role="alert">
-                      {periodError}
-                    </span>
-                  )}
-                </div>
-              )}
-            {view === 'courses' && courseMessage && (
-              <div className="notice success" role="status">
-                {courseMessage}
+            {data && course && view !== 'account' && (!globalView || showsPeriod) && (
+              <div className="context-bar">
+                {!globalView && (
+                  <div className="course-tabs" aria-label="Seleccionar curso">
+                    {data.courses.map((c) => (
+                      <button
+                        aria-pressed={course.id === c.id}
+                        className={course.id === c.id ? 'selected' : ''}
+                        onClick={() => setCourseId(c.id)}
+                        key={c.id}
+                      >
+                        {c.code}
+                        <span>{c.students.length}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {showsPeriod && (
+                  <label className="period-label">
+                    <span className="period-dot" />
+                    <span className="sr-only">Período activo</span>
+                    {data.plans.length > 1 ? (
+                      <select
+                        aria-label="Período activo"
+                        value={data.plan.period}
+                        disabled={periodBusy}
+                        onChange={(e) => void activatePeriod(e.target.value)}
+                      >
+                        {data.plans.map((plan) => (
+                          <option key={plan.period} value={plan.period}>
+                            {plan.period}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <strong>{data.plan.period}</strong>
+                    )}
+                    <span className="muted">· desde {formatDate(data.plan.startDate)}</span>
+                  </label>
+                )}
+                {periodError && (
+                  <span className="notice warning" role="alert">
+                    {periodError}
+                  </span>
+                )}
               </div>
             )}
             {view === 'account' && !demo ? (
@@ -910,24 +898,13 @@ export default function RegistroApp({
                 {view === 'courses' && (
                   <CoursesPanel
                     courses={data.courses}
-                    plan={data.plan}
-                    activities={data.activities}
-                    today={data.today}
-                    demo={demo}
                     teacherProfile={data.teacherProfile}
                     onCreated={(created) => {
                       setCourseId(created.id);
-                      setCourseMessage(
-                        `${created.code} quedó creado. La lista aún está pendiente; ábrelo para añadir estudiantes.`,
-                      );
                       boot.reload();
                     }}
-                    onChange={boot.reload}
-                    onConfigurePlan={configureActivityPeriod}
                     onConfigureCourse={openCourseConfiguration}
-                    onOpenActivities={openActivities}
-                    onConfigureActivity={openActivityEvaluation}
-                    onPrepareActivity={openCourseActivityPreparation}
+                    onOpenRoster={(id) => go('students', id)}
                   />
                 )}
                 {view === 'course-config' && (
@@ -1618,6 +1595,7 @@ function HistoryPanel() {
                           'student-followup.updated': 'Anotación de seguimiento editada',
                           'student-followup.deleted': 'Anotación de seguimiento eliminada',
                           'course.recoveries.saved': 'Recuperación y completivos',
+                          'course.academic-configuration-updated': 'Datos del curso',
                         } as Record<string, string>
                       )[a.operation] || a.operation}
                     </span>
