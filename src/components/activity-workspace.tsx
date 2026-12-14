@@ -1477,28 +1477,20 @@ export function ActivityWorkspace({
                 ? 'Plantillas de criterios'
                 : visibleSection === 'indicators'
                   ? 'Indicadores de logro'
-                  : 'Períodos'}
+                  : 'Mis actividades'}
           </h1>
           <p className="muted">
             {visibleSection === 'sequence'
-              ? 'En esta revisión solo corriges el nombre y qué se trabajará en cada actividad. Los indicadores y la distribución por período van aparte.'
+              ? 'Organiza tu secuencia didáctica, revisa sus contenidos y distribúyelos por período.'
               : visibleSection === 'criteria'
-                ? 'Las plantillas son opcionales. Puedes crear y editar criterios directamente al preparar una actividad por competencias.'
+                ? 'Las plantillas son opcionales. Puedes reutilizarlas o crear criterios al momento de crear una actividad.'
                 : visibleSection === 'indicators'
-                  ? 'Guarda aquí los indicadores extraídos de la secuencia. Se vinculan a una evaluación cuando tú prepares esa actividad.'
-                  : 'El período de la actividad y el período activo de captura son decisiones separadas. Puedes preparar aquí una actividad para P1–P4 sin cambiar dónde se están registrando las notas.'}
+                  ? 'Administra los indicadores de logro de tu planificación por período.'
+                  : 'Crea y administra las actividades de tus cursos. Las fechas y reglas de cada período (P1–P4) se configuran aparte en Planificación por período.'}
           </p>
         </div>
         {visibleSection === 'all' ? (
           <div className="activity-preparation-actions">
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => onSection('sequence')}
-            >
-              <FileText size={16} />
-              Revisar secuencia
-            </button>
             <button
               className="button primary"
               disabled={!canCreateInPeriod}
@@ -1513,7 +1505,7 @@ export function ActivityWorkspace({
           </div>
         ) : canOpenPeriods || visibleSection === 'criteria' || visibleSection === 'indicators' ? (
           <button type="button" className="button secondary" onClick={() => onSection('all')}>
-            Ir a períodos
+            Ir a Mis actividades
           </button>
         ) : null}
       </div>
