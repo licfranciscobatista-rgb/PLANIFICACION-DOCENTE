@@ -71,6 +71,8 @@ type ActivityEvaluationDraft = {
   rubric: RubricCriterion[];
   courseIds?: string[];
   activeForGrading?: boolean;
+  belongsToSequence?: boolean;
+  sequenceCode?: string;
 };
 const LEVELS: LevelDraft[] = [
   { label: 'Insuficiente', points: 0, description: '' },
@@ -949,6 +951,12 @@ export function ActivityWorkspace({
         throw new Error(
           'La secuencia marca esta actividad como diagnóstica sin ponderación. Consérvala en la secuencia; no la conviertas en una nota.',
         );
+      const belongsToSequence = Boolean(evaluation.belongsToSequence);
+      const finalSequenceCode = belongsToSequence
+        ? (evaluation.sequenceCode?.trim() || sourceActivity?.code || '')
+        : '';
+      if (belongsToSequence && !finalSequenceCode)
+        throw new Error('Indica el número de actividad de la secuencia didáctica.');
       const draft = {
         category,
         title: title.trim(),
@@ -957,8 +965,8 @@ export function ActivityWorkspace({
         maxPoints,
         evidence: activityEvidence.trim(),
         description: sourceActivity?.description ?? '',
-        sequenceCode: sourceActivity?.code ?? '',
-        ...(sourceActivity ? { sequenceActivityId: sourceActivity.id } : {}),
+        sequenceCode: finalSequenceCode,
+        ...(belongsToSequence && sourceActivity ? { sequenceActivityId: sourceActivity.id } : {}),
         purpose:
           coursePlanToPrepare?.assessmentFormat ||
           (sourceActivity?.evaluationPurpose
@@ -3168,6 +3176,14 @@ function ActivityDrawer({
   const [activeForGrading, setActiveForGrading] = useState(true);
   const options = plan.categories.map((item) => ({ key: item.key, label: item.label }));
   const linkedSequence = sequence.activities.find((item) => item.id === code);
+  const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() => Boolean(linkedSequence));
+  const [sequenceNumber, setSequenceNumber] = useState<string>(() => linkedSequence?.code ?? '');
+  useEffect(() => {
+    if (linkedSequence) {
+      setBelongsToSequence(true);
+      setSequenceNumber(linkedSequence.code || '');
+    }
+  }, [linkedSequence]);
   const sequenceIndicators = useMemo(
     () =>
       sequence.indicators.filter(
@@ -3516,6 +3532,8 @@ function ActivityDrawer({
       rubric: scoringMode === 'points' ? [] : selectedRubric,
       courseIds: selectedCourseIds,
       activeForGrading,
+      belongsToSequence,
+      sequenceCode: belongsToSequence ? sequenceNumber.trim() : '',
     });
   const close = () => {
     if (
@@ -3750,6 +3768,82 @@ function ActivityDrawer({
                       );
                     })}
                   </div>
+                </div>
+              )}
+              {!alreadyCreated && (
+                <div className="activity-sequence-picker">
+                  <span className="muted">
+                    <strong>¿Pertenece a la secuencia didáctica?</strong>
+                  </span>
+                  <div
+                    className="rubric-pill-group"
+                    role="radiogroup"
+                    aria-label="¿Pertenece a la secuencia didáctica?"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!belongsToSequence}
+                      className={'rubric-level-pill' + (!belongsToSequence ? ' selected' : '')}
+                      onClick={() => {
+                        setBelongsToSequence(false);
+                        setSequenceNumber('');
+                        if (code !== 'MANUAL') setCode('MANUAL');
+                      }}
+                    >
+                      No · Actividad independiente
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={belongsToSequence}
+                      className={'rubric-level-pill' + (belongsToSequence ? ' selected' : '')}
+                      onClick={() => setBelongsToSequence(true)}
+                    >
+                      Sí · Pertenece a la secuencia didáctica
+                    </button>
+                  </div>
+                  {belongsToSequence && (
+                    <div className="activity-design-basics">
+                      <label>
+                        Número de actividad de la secuencia
+                        <input
+                          required
+                          maxLength={40}
+                          value={sequenceNumber}
+                          onChange={(event) => setSequenceNumber(event.target.value)}
+                          placeholder="Ej.: 1, 2, Act. 3"
+                        />
+                        <small>Obligatorio cuando pertenece a la secuencia didáctica.</small>
+                      </label>
+                      {sequence.reviewed && sequence.activities.length > 0 && (
+                        <label>
+                          Seleccionar de la secuencia revisada (opcional)
+                          <select
+                            value={code || 'MANUAL'}
+                            onChange={(event) => {
+                              const pickedId = event.target.value;
+                              setCode(pickedId);
+                              const match = sequence.activities.find((a) => a.id === pickedId);
+                              if (match?.code) setSequenceNumber(match.code);
+                            }}
+                          >
+                            <option value="MANUAL">Escribir número manualmente</option>
+                            {sequence.activities.map((item) => (
+                              <option
+                                key={item.id}
+                                value={item.id}
+                                disabled={isUnscoredDiagnostic(item)}
+                              >
+                                {item.code} · {item.title}
+                                {isUnscoredDiagnostic(item) ? ' · diagnóstica, sin nota' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
               {!alreadyCreated && (
@@ -4173,6 +4267,7 @@ function ActivityDrawer({
                 className="button primary"
                 disabled={
                   busy ||
+                  (belongsToSequence && !sequenceNumber.trim()) ||
                   (scoringMode === 'rubric' && !rubricReady) ||
                   ((scoringMode === 'checklist' || scoringMode === 'scale') && !alternativeReady)
                 }

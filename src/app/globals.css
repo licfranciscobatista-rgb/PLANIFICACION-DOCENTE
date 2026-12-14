@@ -13013,3 +13013,9 @@ a.button {
   justify-content: space-between;
   gap: 0.5rem;
 }
+.activity-sequence-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
