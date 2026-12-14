@@ -18,22 +18,25 @@ export async function readCoursePeriodParts(
     await db.query(
       `
   WITH part_columns AS (
-   SELECT p.owner_id,p.course_id,p.period,p.part_number,c.id AS column_id
+   SELECT p.owner_id,p.course_id,p.period,p.part_number,c.id AS column_id,c.activity_id
    FROM course_period_parts p
    JOIN quick_grade_columns c ON c.owner_id=p.owner_id AND c.id=p.column_id
    WHERE p.owner_id=$1 AND p.course_id=$2 AND p.period=$3
    UNION
-   SELECT p.owner_id,p.course_id,p.period,p.part_number,c.id AS column_id
+   SELECT p.owner_id,p.course_id,p.period,p.part_number,c.id AS column_id,c.activity_id
    FROM course_period_parts p
    JOIN quick_grade_batches b ON b.owner_id=p.owner_id AND b.course_id=p.course_id AND b.period=p.period
    JOIN quick_grade_columns c ON c.owner_id=b.owner_id AND c.batch_id=b.id AND c.part_number=p.part_number
    WHERE p.owner_id=$1 AND p.course_id=$2 AND p.period=$3
   )
   SELECT p.part_number,COUNT(pc.column_id)::integer AS column_count,
-   COUNT(s.score)::integer AS graded_columns,COALESCE(SUM(s.score),0)::numeric AS raw_points
+   COUNT(CASE WHEN pc.activity_id IS NULL THEN s.score ELSE g.score END)::integer AS graded_columns,
+   COALESCE(SUM(CASE WHEN pc.activity_id IS NULL THEN s.score ELSE g.score END),0)::numeric AS raw_points
   FROM course_period_parts p
   LEFT JOIN part_columns pc ON pc.owner_id=p.owner_id AND pc.course_id=p.course_id AND pc.period=p.period AND pc.part_number=p.part_number
   LEFT JOIN quick_grade_scores s ON s.owner_id=pc.owner_id AND s.column_id=pc.column_id AND s.course_id=p.course_id AND s.student_id=$4
+  -- Una columna ya unida a una actividad cuenta la nota de la actividad, aunque se corrija allí.
+  LEFT JOIN grades g ON g.owner_id=pc.owner_id AND g.activity_id=pc.activity_id AND g.student_id=$4
   WHERE p.owner_id=$1 AND p.course_id=$2 AND p.period=$3
   GROUP BY p.part_number ORDER BY p.part_number
  `,

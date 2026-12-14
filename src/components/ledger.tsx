@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Download, LoaderCircle, Search, Table2 } from 'lucide-react';
-import { downloadJson, useRemote } from '@/lib/client';
+import { useEffect, useMemo, useState } from 'react';
+import { ClipboardList, Download, Link2, LoaderCircle, Pencil, Search, Table2 } from 'lucide-react';
+import { apiPost, downloadJson, useRemote } from '@/lib/client';
 import type { TeacherLedgerColumn, TeacherLedgerSummary } from '@/lib/model';
 import {
   PERIOD_GRADE_LABELS,
@@ -10,7 +10,15 @@ import {
   profileChangesGrade,
 } from '@/lib/profile-grade';
 import { buildLedgerCsv } from '@/lib/grade-capture-helpers';
+import {
+  partEditorColumns,
+  undoCells,
+  type PartEditorColumn,
+  type PartSheet,
+} from '@/lib/part-grade-editor';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import PartActivityAssign from './part-activity-assign';
+import PartGradePanel, { type PartSaveResult, type PartSelection } from './part-grade-panel';
 
 const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const dailyNames = {
@@ -29,12 +37,17 @@ const categoryNames: Record<TeacherLedgerColumn['category'], string> = {
   discipline: 'Disciplina',
 };
 
+type LastPartSave = PartSaveResult & { selection: PartSelection; period: string };
+
 export default function TeacherLedgerPanel({
   courseId,
   courseCode,
+  onOpenCapture,
 }: {
   courseId?: string;
   courseCode?: string;
+  /** Lleva a Calificar · captura directa de un curso, para crear las columnas de una parte. */
+  onOpenCapture?: (courseId: string) => void;
 }) {
   const [period, setPeriod] = useState<string>();
   const profile = useEvaluationProfile();
@@ -104,6 +117,126 @@ export default function TeacherLedgerPanel({
     !remote.data.directPlan.columns.some((column) => Boolean(column.category)),
   );
   const partRows = rows.filter((row) => row.parts?.length === 4);
+  const usesParts = (remote.data?.rows ?? []).some((row) => row.parts?.length === 4);
+  const [partFilter, setPartFilter] = useState<number | 'all'>('all');
+  const visibleParts = partFilter === 'all' ? [1, 2, 3, 4] : [partFilter];
+  // Con un curso y una parte elegidos, el libro muestra las columnas de esa parte como en la hoja.
+  const detailPart =
+    usesParts && partFilter !== 'all' && selectedCourse !== 'all' ? partFilter : null;
+  const partSheet = useRemote<PartSheet>(
+    'quick-grades',
+    { courseId: selectedCourse, period: selectedPeriod },
+    detailPart !== null,
+  );
+  const detailColumns = useMemo(
+    () => (detailPart && partSheet.data ? partEditorColumns(partSheet.data, detailPart, '') : []),
+    [detailPart, partSheet.data],
+  );
+  const detailValues = useMemo(() => {
+    const values = new Map<string, (number | null)[]>();
+    if (detailPart && partSheet.data)
+      for (const student of partSheet.data.students)
+        values.set(
+          student.id,
+          partEditorColumns(partSheet.data, detailPart, student.id).map((column) => column.value),
+        );
+    return values;
+  }, [detailPart, partSheet.data]);
+  const [editing, setEditing] = useState<PartSelection | null>(null);
+  // Columna calificada sin planificar que el docente está uniendo a su actividad.
+  const [assigning, setAssigning] = useState<string | null>(null);
+  const assigningColumn =
+    detailPart !== null ? (detailColumns.find((column) => column.id === assigning) ?? null) : null;
+  const linkedColumns = detailColumns.filter((column) => column.activityId).length;
+  const [lastSave, setLastSave] = useState<LastPartSave | null>(null);
+  const [saveNotice, setSaveNotice] = useState('');
+  const [savedCell, setSavedCell] = useState('');
+  const [undoing, setUndoing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  useEffect(() => {
+    if (!savedCell) return;
+    const timer = window.setTimeout(() => setSavedCell(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [savedCell]);
+  const cellKey = (studentId: string, partNumber: number) => `${studentId}:${partNumber}`;
+  const selectionFor = (row: (typeof partRows)[number], partNumber: number): PartSelection => ({
+    courseId: row.course.id,
+    courseCode: row.course.code,
+    studentId: row.student.id,
+    studentName: row.student.name,
+    studentNumber: row.student.number,
+    partNumber,
+  });
+  const editingIndex = editing
+    ? partRows.findIndex(
+        (row) => row.student.id === editing.studentId && row.course.id === editing.courseId,
+      )
+    : -1;
+  const nextRow = editingIndex >= 0 ? partRows[editingIndex + 1] : undefined;
+  const editingKey = editing ? cellKey(editing.studentId, editing.partNumber) : '';
+  useEffect(() => {
+    // Al pasar al siguiente estudiante, su fila queda a la vista.
+    if (editingKey)
+      document
+        .querySelector<HTMLElement>(`[data-part-cell="${editingKey}"]`)
+        ?.closest('tr')
+        ?.scrollIntoView({ block: 'nearest' });
+  }, [editingKey]);
+  function focusCell(key: string) {
+    window.requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-part-cell="${key}"]`)?.focus(),
+    );
+  }
+  function closeEditor() {
+    if (editing) focusCell(cellKey(editing.studentId, editing.partNumber));
+    setEditing(null);
+  }
+  async function partSaved(result: PartSaveResult, next: boolean) {
+    const selection = editing;
+    if (!selection) return;
+    if (result.cells.length) {
+      setLastSave({ ...result, selection, period: selectedPeriod });
+      setSaveNotice(
+        `Guardado: ${selection.partNumber}.ª parte de N.º ${selection.studentNumber} (${partLabel(result.before)} → ${partLabel(result.after)}).`,
+      );
+      setSavedCell(cellKey(selection.studentId, selection.partNumber));
+      await Promise.all([remote.refresh(), detailPart !== null ? partSheet.refresh() : null]);
+    }
+    if (next && nextRow)
+      setEditing({
+        ...selectionFor(nextRow, selection.partNumber),
+        focusColumnId: selection.focusColumnId,
+      });
+    else {
+      if (next) setSaveNotice((notice) => `${notice} Era el último estudiante de la lista.`.trim());
+      closeEditor();
+    }
+  }
+  async function undoLastSave() {
+    if (!lastSave) return;
+    setUndoing(true);
+    try {
+      await apiPost('quick-grade-save-student', {
+        courseId: lastSave.selection.courseId,
+        period: lastSave.period,
+        studentId: lastSave.selection.studentId,
+        cells: undoCells(lastSave.cells),
+      });
+      setSaveNotice(
+        `Se deshizo el cambio en la ${lastSave.selection.partNumber}.ª parte de N.º ${lastSave.selection.studentNumber}.`,
+      );
+      setSavedCell(cellKey(lastSave.selection.studentId, lastSave.selection.partNumber));
+      setLastSave(null);
+      setRefreshKey((key) => key + 1);
+      await Promise.all([remote.refresh(), detailPart !== null ? partSheet.refresh() : null]);
+    } catch (problem) {
+      setSaveNotice(
+        problem instanceof Error ? problem.message : 'No se pudo deshacer el último cambio.',
+      );
+    } finally {
+      setUndoing(false);
+    }
+  }
 
   return (
     <>
@@ -179,7 +312,11 @@ export default function TeacherLedgerPanel({
               <select
                 aria-label="Filtrar curso"
                 value={selectedCourse}
-                onChange={(event) => setCourse(event.target.value)}
+                onChange={(event) => {
+                  setEditing(null);
+                  setAssigning(null);
+                  setCourse(event.target.value);
+                }}
               >
                 <option value="all">Todos los cursos</option>
                 {courses.map((item) => (
@@ -195,7 +332,13 @@ export default function TeacherLedgerPanel({
             <select
               aria-label="Período de calificaciones"
               value={selectedPeriod}
-              onChange={(event) => setPeriod(event.target.value)}
+              onChange={(event) => {
+                setEditing(null);
+                setAssigning(null);
+                setLastSave(null);
+                setSaveNotice('');
+                setPeriod(event.target.value);
+              }}
             >
               {(remote.data?.availablePeriods ?? [selectedPeriod]).map((item) => (
                 <option key={item} value={item}>
@@ -204,6 +347,27 @@ export default function TeacherLedgerPanel({
               ))}
             </select>
           </label>
+          {usesParts && (
+            <label>
+              Parte
+              <select
+                aria-label="Parte del período"
+                value={String(partFilter)}
+                onChange={(event) => {
+                  setEditing(null);
+                  setAssigning(null);
+                  setPartFilter(event.target.value === 'all' ? 'all' : Number(event.target.value));
+                }}
+              >
+                <option value="all">Las cuatro partes</option>
+                {[1, 2, 3, 4].map((number) => (
+                  <option key={number} value={number}>
+                    {number}.ª parte
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <span className="pill">{rows.length} estudiantes</span>
         </div>
         {remote.loading && !remote.data && (
@@ -223,56 +387,183 @@ export default function TeacherLedgerPanel({
                 <div className="ledger-development-heading">
                   <div>
                     <p className="eyebrow">LIBRO OFICIAL · {selectedPeriod}</p>
-                    <h2 id="period-parts-title">Cuatro partes de 25 puntos</h2>
+                    <h2 id="period-parts-title">
+                      {partFilter === 'all'
+                        ? 'Cuatro partes de 25 puntos'
+                        : `${partFilter}.ª parte · 25 puntos`}
+                    </h2>
                     <p className="muted">
                       Estas partes determinan el acumulado del curso. Las categorías y actividades
                       de abajo se conservan como respaldo y no se suman otra vez.
                     </p>
+                    <p className="part-grade-intro">
+                      <Pencil size={14} aria-hidden="true" />
+                      {detailPart !== null
+                        ? ' Toca cualquier nota para corregirla sin salir del libro.'
+                        : ' Toca la nota de una parte para corregir sus columnas sin salir del libro. Elige una parte arriba para ver sus columnas.'}
+                    </p>
+                    {detailPart !== null && detailColumns.length > 0 && (
+                      <p className="part-grade-intro">
+                        <Link2 size={14} aria-hidden="true" /> Si calificaste sin planificar, usa
+                        «Asignar actividad» en cada columna cuando tengas su actividad.{' '}
+                        <strong>
+                          {linkedColumns} de {detailColumns.length}
+                        </strong>{' '}
+                        {detailColumns.length === 1 ? 'columna ya tiene' : 'columnas ya tienen'}{' '}
+                        actividad.
+                      </p>
+                    )}
                   </div>
                 </div>
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        {showCourse && <th>Curso</th>}
-                        <th>N.º</th>
-                        <th>Estudiante</th>
-                        {[1, 2, 3, 4].map((number) => (
-                          <th key={number}>
-                            {number}.ª parte<small>25 puntos</small>
-                          </th>
-                        ))}
-                        <th>Acumulado / 100</th>
-                        <th>Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {partRows.map((row) => (
-                        <tr key={row.student.id}>
-                          {showCourse && <td>{row.course.code}</td>}
-                          <td>{row.student.number}</td>
-                          <td className="student-name">{row.student.name}</td>
-                          {row.parts!.map((part) => (
-                            <td key={part.number}>
-                              {part.points === null ? (
-                                <strong className="pending-label">Pendiente</strong>
-                              ) : (
-                                <strong>{fmt.format(part.points)} / 25</strong>
-                              )}
-                            </td>
+                {saveNotice && (
+                  <div className="part-grade-saved" role="status">
+                    <span>{saveNotice}</span>
+                    {lastSave && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={undoing}
+                        onClick={() => void undoLastSave()}
+                      >
+                        {undoing ? 'Deshaciendo…' : 'Deshacer'}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {assigningColumn && partSheet.data && detailPart !== null && (
+                  <PartActivityAssign
+                    key={assigningColumn.id}
+                    column={assigningColumn}
+                    sheet={partSheet.data}
+                    part={detailPart}
+                    period={selectedPeriod}
+                    courseCode={partRows[0]?.course.code ?? ''}
+                    onClose={() => setAssigning(null)}
+                    onAssigned={async (result) => {
+                      const label = assigningColumn.label;
+                      await Promise.all([remote.refresh(), partSheet.refresh()]);
+                      setRefreshKey((key) => key + 1);
+                      setAssigning(null);
+                      setLastSave(null);
+                      setSaveNotice(
+                        `«${label}» quedó unida a «${result.title}» con ${result.savedRows} notas. Las correcciones desde el libro también se guardan en la actividad.`,
+                      );
+                    }}
+                  />
+                )}
+                <div className={editing ? 'part-grade-layout editing' : 'part-grade-layout'}>
+                  {detailPart !== null ? (
+                    <PartDetailTable
+                      assigning={assigning}
+                      onAssign={(columnId) => {
+                        closeEditor();
+                        setAssigning((current) => (current === columnId ? null : columnId));
+                      }}
+                      part={detailPart}
+                      courseCode={partRows[0]?.course.code ?? ''}
+                      courseId={selectedCourse}
+                      rows={partRows}
+                      columns={detailColumns}
+                      values={detailValues}
+                      loading={partSheet.loading && !partSheet.data}
+                      error={partSheet.error}
+                      editing={editing}
+                      savedCell={savedCell}
+                      onOpenCapture={onOpenCapture}
+                      onEdit={(row, focusColumnId) => {
+                        const selected =
+                          editing?.studentId === row.student.id &&
+                          editing.partNumber === detailPart;
+                        setAssigning(null);
+                        if (selected && !focusColumnId) closeEditor();
+                        else setEditing({ ...selectionFor(row, detailPart), focusColumnId });
+                      }}
+                    />
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            {showCourse && <th>Curso</th>}
+                            <th>N.º</th>
+                            <th>Estudiante</th>
+                            {visibleParts.map((number) => (
+                              <th key={number}>
+                                {number}.ª parte<small>25 puntos</small>
+                              </th>
+                            ))}
+                            <th>Acumulado / 100</th>
+                            <th>Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {partRows.map((row) => (
+                            <tr key={row.student.id}>
+                              {showCourse && <td>{row.course.code}</td>}
+                              <td>{row.student.number}</td>
+                              <td className="student-name">{row.student.name}</td>
+                              {row
+                                .parts!.filter((part) => visibleParts.includes(part.number))
+                                .map((part) => {
+                                  const key = cellKey(row.student.id, part.number);
+                                  const selected =
+                                    editing?.studentId === row.student.id &&
+                                    editing.courseId === row.course.id &&
+                                    editing.partNumber === part.number;
+                                  return (
+                                    <td key={part.number}>
+                                      <button
+                                        type="button"
+                                        className={
+                                          'part-grade-cell' +
+                                          (selected ? ' selected' : '') +
+                                          (savedCell === key ? ' saved' : '')
+                                        }
+                                        data-part-cell={key}
+                                        aria-expanded={selected}
+                                        aria-controls={selected ? 'part-grade-panel' : undefined}
+                                        aria-label={`Corregir la ${part.number}.ª parte de ${row.student.name}: ${part.points === null ? 'pendiente' : `${fmt.format(part.points)} de 25`}`}
+                                        onClick={() =>
+                                          selected
+                                            ? closeEditor()
+                                            : setEditing(selectionFor(row, part.number))
+                                        }
+                                      >
+                                        {part.points === null ? (
+                                          <span className="pending-label">Pendiente</span>
+                                        ) : (
+                                          <strong>{fmt.format(part.points)} / 25</strong>
+                                        )}
+                                        <Pencil size={12} aria-hidden="true" />
+                                      </button>
+                                    </td>
+                                  );
+                                })}
+                              <td>
+                                <strong>{fmt.format(row.weightedTotal ?? 0)} / 100</strong>
+                              </td>
+                              <td>
+                                <span className="pill provisional">
+                                  {row.finalized ? 'Completo' : 'En proceso'}
+                                </span>
+                              </td>
+                            </tr>
                           ))}
-                          <td>
-                            <strong>{fmt.format(row.weightedTotal ?? 0)} / 100</strong>
-                          </td>
-                          <td>
-                            <span className="pill provisional">
-                              {row.finalized ? 'Completo' : 'En proceso'}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {editing && (
+                    <PartGradePanel
+                      selection={editing}
+                      period={selectedPeriod}
+                      hasNext={Boolean(nextRow)}
+                      refreshKey={refreshKey}
+                      onClose={closeEditor}
+                      onSaved={partSaved}
+                      onOpenCapture={onOpenCapture}
+                    />
+                  )}
                 </div>
               </section>
             )}
@@ -748,5 +1039,178 @@ export default function TeacherLedgerPanel({
         )}
       </section>
     </>
+  );
+}
+
+function partLabel(points: number | null) {
+  return points === null ? 'pendiente' : `${fmt.format(points)} / 25`;
+}
+
+type LedgerRow = TeacherLedgerSummary['rows'][number];
+
+/** Una parte del período con sus columnas, como en la hoja del docente. */
+function PartDetailTable({
+  part,
+  courseCode,
+  courseId,
+  rows,
+  columns,
+  values,
+  loading,
+  error,
+  editing,
+  savedCell,
+  assigning,
+  onAssign,
+  onOpenCapture,
+  onEdit,
+}: {
+  part: number;
+  courseCode: string;
+  courseId: string;
+  rows: LedgerRow[];
+  columns: PartEditorColumn[];
+  values: Map<string, (number | null)[]>;
+  loading: boolean;
+  error: string;
+  editing: PartSelection | null;
+  savedCell: string;
+  assigning: string | null;
+  onAssign: (columnId: string) => void;
+  onOpenCapture?: (courseId: string) => void;
+  onEdit: (row: LedgerRow, focusColumnId?: string) => void;
+}) {
+  if (error)
+    return (
+      <div className="notice warning" role="alert">
+        {error}
+      </div>
+    );
+  if (loading)
+    return (
+      <div className="loading-state" role="status">
+        <LoaderCircle className="spin" aria-hidden="true" /> Cargando las columnas de la {part}.ª
+        parte…
+      </div>
+    );
+  if (!columns.length)
+    return (
+      <div className="part-grade-empty part-detail-empty">
+        <p>
+          La {part}.ª parte todavía no tiene columnas en {courseCode}. Créalas en Calificar y luego
+          podrás verlas y corregirlas aquí.
+        </p>
+        {onOpenCapture && (
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => onOpenCapture(courseId)}
+          >
+            <ClipboardList size={16} aria-hidden="true" /> Ir a Calificar
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <div className="table-wrap">
+      <table className="data-table part-detail-table">
+        <thead>
+          <tr>
+            <th>N.º</th>
+            <th>Estudiante</th>
+            {columns.map((column) => (
+              <th key={column.id} className="part-detail-head">
+                {column.label}
+                <small>de {fmt.format(column.maxPoints)}</small>
+                {column.activityId ? (
+                  <span
+                    className="part-detail-activity"
+                    title={`Unida a «${column.activityTitle ?? 'su actividad'}»`}
+                  >
+                    <Link2 size={12} aria-hidden="true" />
+                    <span>{column.activityTitle ?? 'Con actividad'}</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="part-detail-assign"
+                    aria-label={`Asignar actividad a ${column.label}`}
+                    aria-expanded={assigning === column.id}
+                    onClick={() => onAssign(column.id)}
+                  >
+                    <Link2 size={12} aria-hidden="true" /> Asignar actividad
+                  </button>
+                )}
+              </th>
+            ))}
+            <th>
+              Total de la parte<small>25 puntos</small>
+            </th>
+            <th>Acumulado / 100</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const points = row.parts?.find((item) => item.number === part)?.points ?? null;
+            const rowValues = values.get(row.student.id) ?? [];
+            const editingRow = editing?.studentId === row.student.id && editing.partNumber === part;
+            const key = `${row.student.id}:${part}`;
+            return (
+              <tr key={row.student.id} className={editingRow ? 'part-detail-editing' : undefined}>
+                <td>{row.student.number}</td>
+                <td className="student-name">{row.student.name}</td>
+                {columns.map((column, index) => {
+                  const value = rowValues[index] ?? null;
+                  const selected = editingRow && editing?.focusColumnId === column.id;
+                  return (
+                    <td key={column.id}>
+                      <button
+                        type="button"
+                        className={
+                          'part-grade-cell part-detail-cell' + (selected ? ' selected' : '')
+                        }
+                        aria-label={`Corregir ${column.label} de ${row.student.name}: ${value === null ? 'sin nota' : `${fmt.format(value)} de ${fmt.format(column.maxPoints)}`}`}
+                        onClick={() => onEdit(row, column.id)}
+                      >
+                        {value === null ? (
+                          <span className="pending-label">Sin nota</span>
+                        ) : (
+                          fmt.format(value)
+                        )}
+                      </button>
+                    </td>
+                  );
+                })}
+                <td>
+                  <button
+                    type="button"
+                    className={
+                      'part-grade-cell' +
+                      (editingRow && !editing?.focusColumnId ? ' selected' : '') +
+                      (savedCell === key ? ' saved' : '')
+                    }
+                    data-part-cell={key}
+                    aria-expanded={editingRow}
+                    aria-controls={editingRow ? 'part-grade-panel' : undefined}
+                    aria-label={`Corregir la ${part}.ª parte de ${row.student.name}: ${points === null ? 'pendiente' : `${fmt.format(points)} de 25`}`}
+                    onClick={() => onEdit(row)}
+                  >
+                    {points === null ? (
+                      <span className="pending-label">Pendiente</span>
+                    ) : (
+                      <strong>{fmt.format(points)} / 25</strong>
+                    )}
+                    <Pencil size={12} aria-hidden="true" />
+                  </button>
+                </td>
+                <td>
+                  <strong>{fmt.format(row.weightedTotal ?? 0)} / 100</strong>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

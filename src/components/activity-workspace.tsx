@@ -42,6 +42,13 @@ import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { proposeActivities, proposeSequenceFromPdfPages } from '@/lib/sequence-import';
 import type { ImportedRubricCriterion } from '@/lib/rubric-import';
 import { allocateRubricPoints } from '@/lib/rubric-allocation';
+import {
+  SCALE_PRESETS,
+  presetLevels,
+  scaleLevelScore,
+  usesPreset,
+  type ScalePreset,
+} from '@/lib/scale-presets';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import {
   allowedMethod,
@@ -360,6 +367,11 @@ function AlternativeInstrumentEditor({
       },
     ]);
   }
+  function applyPreset(criterion: SelectedCriterionDraft, preset: ScalePreset) {
+    const levels = presetLevels(preset);
+    const highest = Math.max(...levels.map((level) => level.points));
+    onChange([{ ...criterion, levels, weight: maximum / highest }]);
+  }
   function addScaleLevel(criterion: SelectedCriterionDraft) {
     if (criterion.levels.length >= 6) return;
     const last = criterion.levels.length - 1;
@@ -470,6 +482,34 @@ function AlternativeInstrumentEditor({
                 onChange={(event) => update(criterion.id, { label: event.target.value })}
               />
             </label>
+            <div className="scale-presets" role="group" aria-label="Escalas listas para usar">
+              <span>Escalas listas:</span>
+              {SCALE_PRESETS.map((preset) => {
+                const active = usesPreset(criterion.levels, preset);
+                return (
+                  <button
+                    type="button"
+                    key={preset.key}
+                    className={'scale-preset' + (active ? ' selected' : '')}
+                    aria-pressed={active}
+                    onClick={() => applyPreset(criterion, preset)}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="scale-preview">
+              {SCALE_PRESETS.find((preset) => usesPreset(criterion.levels, preset))?.hint} Con{' '}
+              {pointText(maximum)} puntos:{' '}
+              {[...criterion.levels]
+                .reverse()
+                .map(
+                  (level) =>
+                    `${level.label || 'Nivel'} ${pointText(scaleLevelScore(level.points, criterion.levels, maximum))}`,
+                )
+                .join(' · ')}
+            </p>
             <div className="criterion-level-grid">
               {criterion.levels.map((level, index) => (
                 <div className={`criterion-level level-${index}`} key={`${criterion.id}:${index}`}>

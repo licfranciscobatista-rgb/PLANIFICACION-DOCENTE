@@ -12880,6 +12880,10 @@ a.button {
 .rubric-pills-cell {
   min-width: 12rem;
 }
+/* Una escala tiene una sola columna: sus niveles caben en una o dos filas. */
+.rubric-pills-cell.scale-cell {
+  min-width: 26rem;
+}
 .rubric-pill-group {
   display: flex;
   flex-wrap: wrap;
@@ -12891,9 +12895,9 @@ a.button {
   gap: 0.3rem;
   padding: 0.28rem 0.55rem;
   border-radius: 999px;
-  border: 1px solid var(--border, #d4d9dd);
-  background: var(--surface-alt, #f6f8f9);
-  color: inherit;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
   font-size: 0.78rem;
   cursor: pointer;
   transition:
@@ -12905,12 +12909,13 @@ a.button {
   opacity: 0.75;
   font-weight: 600;
 }
-.rubric-level-pill:hover {
-  border-color: var(--accent, #1f6f78);
+.rubric-level-pill:hover,
+.rubric-level-pill:focus-visible {
+  border-color: var(--teal);
 }
 .rubric-level-pill.selected {
-  background: var(--accent, #1f6f78);
-  border-color: var(--accent, #1f6f78);
+  background: var(--teal-dark);
+  border-color: var(--teal-dark);
   color: #fff;
 }
 .rubric-level-pill.selected small {
@@ -13085,4 +13090,367 @@ a.button {
 }
 .home-overdue-panel {
   padding-left: 1.25rem;
+}
+
+/* Corrección de partes desde el libro oficial */
+.part-grade-intro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.part-grade-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px dashed #b9c9ce;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.part-grade-cell svg {
+  color: var(--muted);
+}
+.part-grade-cell:hover,
+.part-grade-cell:focus-visible {
+  border-style: solid;
+  border-color: var(--teal);
+  background: var(--teal-pale);
+}
+.part-grade-cell:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.part-grade-cell.selected {
+  border: 2px solid var(--teal);
+  background: var(--teal-pale);
+}
+.part-grade-cell.saved {
+  border-style: solid;
+  border-color: var(--teal);
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+}
+.part-grade-panel {
+  /* Flota sobre el libro, como una bandeja lateral, para que la tabla conserve su ancho. */
+  position: fixed;
+  top: 84px;
+  right: 24px;
+  z-index: 30;
+  width: 300px;
+  max-height: calc(100vh - 108px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  padding: 16px 18px;
+  box-shadow: 0 18px 48px #17303833;
+}
+.part-grade-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.part-grade-head h3 {
+  margin: 2px 0 0;
+  font-size: 15px;
+}
+.part-grade-close {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px;
+  cursor: pointer;
+}
+.part-grade-close:hover,
+.part-grade-close:focus-visible {
+  background: var(--teal-pale);
+  color: var(--ink);
+}
+.part-grade-fields {
+  display: grid;
+  gap: 10px;
+}
+.part-grade-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 44px;
+  align-items: center;
+  gap: 4px 10px;
+}
+.part-grade-field label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.part-grade-field input {
+  margin-top: 0;
+  text-align: right;
+  font-size: 14px;
+}
+.part-grade-field input[aria-invalid='true'] {
+  border-color: #c2412f;
+  box-shadow: 0 0 0 2px #c2412f22;
+}
+.part-grade-max {
+  font-size: 12px;
+  color: var(--muted);
+}
+.part-grade-locked {
+  text-align: right;
+  font-weight: 600;
+}
+.part-grade-note,
+.part-grade-field-error {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.part-grade-note {
+  color: var(--muted);
+}
+.part-grade-field-error,
+.part-grade-error {
+  color: #a33a2e;
+}
+.part-grade-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.part-grade-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.part-grade-total strong {
+  font-size: 16px;
+}
+.part-grade-warning {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #896730;
+}
+.part-grade-hint,
+.part-grade-keys {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.part-grade-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+}
+.part-grade-actions .text-button {
+  font-size: 12px;
+  color: var(--teal-dark);
+}
+.part-grade-empty p {
+  margin: 0 0 12px;
+}
+.part-grade-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #e9f7ed;
+  color: #2f6a3d;
+  font-size: 12.5px;
+}
+.part-grade-saved .text-button {
+  padding: 0;
+  font-size: 12px;
+  color: #24552f;
+  text-decoration: underline;
+}
+@media (max-width: 900px) {
+  .part-grade-panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 70vh;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -10px 32px #17303833;
+  }
+}
+.part-detail-cell {
+  min-width: 52px;
+  justify-content: flex-end;
+}
+.data-table tr.part-detail-editing td {
+  background: var(--teal-pale);
+}
+.part-detail-empty {
+  padding: 4px 0 8px;
+}
+.ledger-development .data-table th small {
+  display: block;
+  margin-top: 2px;
+}
+.part-detail-table th,
+.part-detail-table td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.part-detail-table .student-name {
+  min-width: 140px;
+  white-space: normal;
+}
+/* Unir columnas calificadas sin planificar a su actividad */
+.part-detail-head {
+  vertical-align: top;
+}
+.part-detail-activity,
+.part-detail-assign {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  max-width: 150px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.part-detail-activity {
+  color: var(--teal-dark);
+}
+.part-detail-activity span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.part-detail-assign {
+  border: 1px dashed var(--teal);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--teal-dark);
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.part-detail-assign:hover,
+.part-detail-assign:focus-visible,
+.part-detail-assign[aria-expanded='true'] {
+  background: var(--teal-pale);
+}
+.part-activity-assign {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--teal);
+  border-radius: 14px;
+  background: var(--panel);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+.part-activity-assign-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.part-activity-assign h3 {
+  margin: 4px 0 6px;
+  font-size: 17px;
+}
+.part-activity-assign h3:focus {
+  outline: none;
+}
+.part-activity-assign form {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+.part-activity-modes {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+.part-activity-modes legend {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.part-activity-modes .check-label {
+  margin: 0;
+  padding: 4px 0;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.part-activity-modes input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+}
+.part-activity-modes .part-grade-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+.part-activity-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.part-activity-field {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .part-activity-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Escalas de valoración listas para usar */
+.scale-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.scale-preset {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.scale-preset:hover,
+.scale-preset:focus-visible {
+  border-color: var(--teal);
+}
+.scale-preset.selected {
+  border-color: var(--teal);
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+}
+.scale-preview {
+  margin: 4px 0 12px;
+  font-size: 12px;
+  color: var(--muted);
 }
