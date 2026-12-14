@@ -13025,3 +13025,12 @@ a.button {
   gap: 0.45rem;
   margin-top: 0.75rem;
 }
+.activity-level-descriptions {
+  margin-top: 0.5rem;
+}
+.activity-level-descriptions > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  opacity: 0.82;
+  margin-bottom: 0.4rem;
+}
