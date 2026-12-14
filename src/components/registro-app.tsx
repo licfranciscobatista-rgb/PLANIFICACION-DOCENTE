@@ -222,10 +222,7 @@ export default function RegistroApp({
   }, [data?.courses.length, view]);
   useEffect(() => {
     if (view !== 'activities' || !data || activityEntryInitialized) return;
-    const sequence = data.curriculumSequence;
-    setActivitySection(
-      sequence?.reviewed || sequence?.planningMode === 'manual' ? 'all' : 'sequence',
-    );
+    setActivitySection('all');
     setActivityEntryInitialized(true);
   }, [view, data, activityEntryInitialized]);
   useEffect(() => {
@@ -332,12 +329,9 @@ export default function RegistroApp({
     go('course-config', id);
   }
   function openActivities(courseScope?: string) {
-    const sequence = data?.curriculumSequence;
     setActivityCourseScopeId(courseScope ?? null);
     setActivityPeriod(data?.plan.period ?? 'P2');
-    setActivitySection(
-      sequence?.reviewed || sequence?.planningMode === 'manual' ? 'all' : 'sequence',
-    );
+    setActivitySection('all');
     setActivityEntryInitialized(true);
     setActivitiesOpen(true);
     go('activities', courseScope);
@@ -546,32 +540,6 @@ export default function RegistroApp({
                   <button
                     type="button"
                     aria-current={
-                      view === 'activities' && activitySection === 'sequence' ? 'page' : undefined
-                    }
-                    className={
-                      'nav-subitem' +
-                      (view === 'activities' && activitySection === 'sequence' ? ' active' : '')
-                    }
-                    onClick={() => openActivitySection('sequence')}
-                  >
-                    Secuencia y revisión
-                  </button>
-                  <button
-                    type="button"
-                    aria-current={
-                      view === 'activities' && activitySection === 'indicators' ? 'page' : undefined
-                    }
-                    className={
-                      'nav-subitem' +
-                      (view === 'activities' && activitySection === 'indicators' ? ' active' : '')
-                    }
-                    onClick={() => openActivitySection('indicators')}
-                  >
-                    Indicadores de logro
-                  </button>
-                  <button
-                    type="button"
-                    aria-current={
                       view === 'activities' && activitySection === 'all' ? 'page' : undefined
                     }
                     className={
@@ -585,16 +553,52 @@ export default function RegistroApp({
                   <button
                     type="button"
                     aria-current={
-                      view === 'activities' && activitySection === 'criteria' ? 'page' : undefined
+                      view === 'activities' && activitySection === 'sequence' ? 'page' : undefined
                     }
                     className={
                       'nav-subitem' +
-                      (view === 'activities' && activitySection === 'criteria' ? ' active' : '')
+                      (view === 'activities' && activitySection === 'sequence' ? ' active' : '')
                     }
-                    onClick={() => openActivitySection('criteria')}
+                    onClick={() => openActivitySection('sequence')}
                   >
-                    Plantillas opcionales
+                    Secuencia y revisión
                   </button>
+                  {profileConfig.grading.methods.includes('rubric') && (
+                    <>
+                      <button
+                        type="button"
+                        aria-current={
+                          view === 'activities' && activitySection === 'indicators'
+                            ? 'page'
+                            : undefined
+                        }
+                        className={
+                          'nav-subitem' +
+                          (view === 'activities' && activitySection === 'indicators'
+                            ? ' active'
+                            : '')
+                        }
+                        onClick={() => openActivitySection('indicators')}
+                      >
+                        Indicadores de logro
+                      </button>
+                      <button
+                        type="button"
+                        aria-current={
+                          view === 'activities' && activitySection === 'criteria'
+                            ? 'page'
+                            : undefined
+                        }
+                        className={
+                          'nav-subitem' +
+                          (view === 'activities' && activitySection === 'criteria' ? ' active' : '')
+                        }
+                        onClick={() => openActivitySection('criteria')}
+                      >
+                        Plantillas opcionales
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>

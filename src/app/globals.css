@@ -12992,3 +12992,24 @@ a.button {
 .recovery-orig.is-risk {
   color: #b91c1c;
 }
+
+/* Focused activity creation controls */
+.activity-point-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+}
+.activity-method-picker,
+.activity-course-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+.activity-course-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
