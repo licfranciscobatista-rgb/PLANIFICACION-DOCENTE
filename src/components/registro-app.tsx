@@ -47,7 +47,7 @@ import StudentPanel, { RosterWorkbookImportPanel } from './students';
 import { ActivityWorkspace } from './activity-workspace';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { defaultEvaluationProfile, quickCaptureEnabled } from '@/lib/evaluation-profile';
-import { defaultProfileForLevel } from '@/lib/minerd';
+import { defaultProfileForLevel, getEducationLevelSpec } from '@/lib/minerd';
 import { EvaluationProfileContext } from './evaluation-profile-context';
 import { EvaluationProfilePanel } from './evaluation-profile-panel';
 import { SpecificCompetenciesPanel } from './specific-competencies-panel';
@@ -1707,62 +1707,100 @@ function Home({
       </section>
       <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
       <div className="metrics home-metrics">
-        <div className="metric">
+        <button
+          type="button"
+          className="metric metric-interactive"
+          onClick={() => go('students-general')}
+        >
           <span>
-            <UsersRound size={17} /> Estudiantes en lista
+            <span className="metric-icon-badge">
+              <UsersRound size={16} />
+            </span>
+            Estudiantes en lista
           </span>
           <strong>{total}</strong>
           <small>Identidad estable por matrícula</small>
-        </div>
-        <div className="metric">
+        </button>
+        <button type="button" className="metric metric-interactive" onClick={() => go('courses')}>
           <span>
-            <GraduationCap size={17} /> Cursos
+            <span className="metric-icon-badge">
+              <GraduationCap size={16} />
+            </span>
+            Cursos activos
           </span>
           <strong>{data.courses.length}</strong>
-          <small>Una captura independiente por curso</small>
-        </div>
-        <div className="metric">
+          <small>Configuración MINERD por curso</small>
+        </button>
+        <button
+          type="button"
+          className="metric metric-interactive"
+          onClick={() => go('activities')}
+        >
           <span>
-            <BookOpenCheck size={17} /> Actividades preparadas
+            <span className="metric-icon-badge">
+              <BookOpenCheck size={16} />
+            </span>
+            Actividades preparadas
           </span>
           <strong>{preparedActivities}</strong>
-          <small>Plan común para los tres cursos</small>
-        </div>
-        <div className="metric">
+          <small>
+            {data.courses.length === 1
+              ? 'En tu curso activo'
+              : `Distribuidas en ${data.courses.length} cursos`}
+          </small>
+        </button>
+        <button type="button" className="metric metric-interactive" onClick={() => go('settings')}>
           <span>
-            <ShieldCheck size={17} /> Período
+            <span className="metric-icon-badge">
+              <ShieldCheck size={16} />
+            </span>
+            Período activo
           </span>
           <strong>{data.plan.period}</strong>
-          <small>Plan de evaluación provisional</small>
-        </div>
+          <small>
+            {data.plan.status === 'confirmed' ? 'Período confirmado' : 'Período en preparación'}
+          </small>
+        </button>
       </div>
       <div className="subheading">
         <h2>Captura por curso</h2>
-        <span className="muted">La lista seleccionada queda vinculada a cada guardado</span>
+        <span className="muted">Acceso directo a asistencia y calificaciones de cada sección</span>
       </div>
       <div className="course-grid">
-        {data.courses.map((c, i) => (
-          <article key={c.id} className={'course-card course-tone-' + i}>
-            <div className="course-card-top">
-              <span className="course-emblem">{c.code}</span>
-              <span className="course-student-count">{c.students.length} estudiantes</span>
-            </div>
-            <h3>{c.name}</h3>
-            <p>Asistencia diaria y notas por actividad.</p>
-            <div className="course-card-capture-actions">
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => go('attendance', c.id)}
-              >
-                <CalendarCheck2 size={15} /> Asistencia
-              </button>
-              <button type="button" className="button secondary" onClick={() => go('grades', c.id)}>
-                <ClipboardList size={15} /> Calificaciones
-              </button>
-            </div>
-          </article>
-        ))}
+        {data.courses.map((c, i) => {
+          const levelSpec = getEducationLevelSpec(c.educationLevel);
+          return (
+            <article key={c.id} className={'course-card course-tone-' + (i % 4)}>
+              <div className="course-card-top">
+                <span className="course-emblem">{c.code}</span>
+                <span className="course-student-count">{c.students.length} estudiantes</span>
+              </div>
+              <h3>{c.name}</h3>
+              <p className="course-card-meta">
+                {levelSpec ? (
+                  <span className="course-level-tag">{levelSpec.shortLabel}</span>
+                ) : null}
+                <span>{c.subject || 'Asistencia diaria y notas por actividad.'}</span>
+              </p>
+              <div className="course-card-capture-actions">
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => go('attendance', c.id)}
+                >
+                  <CalendarCheck2 size={15} /> Asistencia
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => go('grades', c.id)}
+                >
+                  <ClipboardList size={15} /> Calificar
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </>
   );

@@ -13641,3 +13641,82 @@ a.button {
     display: none;
   }
 }
+/* Pulido estético de Inicio: hero elevado, tarjetas interactivas y badges de nivel */
+.home-hero {
+  box-shadow: 0 12px 32px rgba(23, 69, 57, 0.06);
+}
+.hero-secondary {
+  border: 1px solid rgba(45, 114, 93, 0.28);
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(6px);
+}
+.hero-secondary:hover,
+.hero-secondary:focus-visible {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: var(--teal);
+}
+.hero-date {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 16px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(23, 69, 57, 0.07);
+}
+.metric-interactive {
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.metric-interactive:hover,
+.metric-interactive:focus-visible {
+  transform: translateY(-2px);
+  border-color: rgba(45, 114, 93, 0.42);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.07);
+}
+.metric-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+  flex: none;
+}
+.course-card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.course-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08);
+}
+.course-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.course-level-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+}
+[data-theme='dark'] .hero-date {
+  background: rgba(15, 23, 42, 0.45);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+[data-theme='dark'] .hero-secondary {
+  background: rgba(15, 23, 42, 0.35);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+}
+[data-theme='dark'] .hero-secondary:hover {
+  background: rgba(15, 23, 42, 0.65);
+}
