@@ -3233,7 +3233,17 @@ function ActivityDrawer({
   onSubmit: (event: React.FormEvent, evaluation: ActivityEvaluationDraft) => void;
 }) {
   const profile = useEvaluationProfile();
-  const allowedMethods = SCORING_METHODS.filter((method) => isMethodAllowed(profile, method));
+  const isExamCategory = category === 'exam';
+  const allowedMethods = SCORING_METHODS.filter(
+    (method) =>
+      isMethodAllowed(profile, method) &&
+      (!isExamCategory || method !== 'rubric' || !isMethodAllowed(profile, 'points')),
+  );
+  useEffect(() => {
+    if (isExamCategory && scoringMode === 'rubric' && isMethodAllowed(profile, 'points')) {
+      setScoringMode('points');
+    }
+  }, [isExamCategory, scoringMode, profile, setScoringMode]);
   const usesCategories = profile.periodGrade === 'weighted_categories';
   const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(() =>
     courseScopeId ? [courseScopeId] : courses.map((item) => item.id),
@@ -3812,10 +3822,24 @@ function ActivityDrawer({
                       </button>
                     ))}
                   </div>
+                  {isExamCategory && (
+                    <small className="muted">
+                      Los exámenes se califican con puntaje directo (sin indicadores de logro).
+                    </small>
+                  )}
                 </div>
               ) : (
                 <p className="muted">
-                  Método activo de tu perfil: <strong>{METHOD_LABELS[scoringMode]}</strong>
+                  {isExamCategory ? (
+                    <>
+                      Método para exámenes: <strong>{METHOD_LABELS[scoringMode]}</strong> (sin
+                      indicadores de logro).
+                    </>
+                  ) : (
+                    <>
+                      Método activo de tu perfil: <strong>{METHOD_LABELS[scoringMode]}</strong>
+                    </>
+                  )}
                 </p>
               )}
               {!courseScopeId && courses.length > 1 && !alreadyCreated && (
