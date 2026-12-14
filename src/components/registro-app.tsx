@@ -835,7 +835,13 @@ export default function RegistroApp({
                       ))}
                     </div>
                   )}
-                  {view !== 'activities' && view !== 'teacher-profile' && (
+                  {![
+                    'activities',
+                    'teacher-profile',
+                    'attendance',
+                    'attendance-summary',
+                    'attendance-weekly',
+                  ].includes(view) && (
                     <label className="period-label">
                       <span className="period-dot" />
                       <span className="sr-only">Período activo</span>
