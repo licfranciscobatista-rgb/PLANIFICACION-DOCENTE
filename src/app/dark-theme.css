@@ -999,3 +999,12 @@ html[data-theme='dark'] .rubric-level-pill.selected {
   border-color: #63c8ba;
   color: #0e1b1e;
 }
+/* Actividades atrasadas en Inicio: tarjetas legibles en modo oscuro */
+html[data-theme='dark'] .overdue-activity-card {
+  background: #1a2428;
+  border-color: #2d3b40;
+  color: var(--ink);
+}
+html[data-theme='dark'] .overdue-postpone-form {
+  border-top-color: #2d3b40;
+}
