@@ -24,6 +24,7 @@ import {
   ActivityCategoryKey,
   ActivityIndicatorPoint,
   ActivityInput,
+  ActivityScheduleLogEntry,
   AppError,
   AttendanceImportEntry,
   AttendanceImportRecord,
@@ -730,11 +731,13 @@ function activity(r: Row): Activity {
     evaluationConfigured: Boolean(r.evaluation_configured),
     gradingStarted: Boolean(r.grading_started),
     specificCompetencyId: str(r.specific_competency_id) || null,
+    gradedCount: Number(r.graded_count ?? 0),
+    scheduleLog: json<ActivityScheduleLogEntry[]>(r.schedule_log, []),
     revision: Number(r.revision),
   };
 }
 const activityFields =
-  "id,course_id,shared_id,period,category,title,activity_date::text AS date,created_at::text AS created_at,block,max_points,scoring_mode,rubric,indicator_points,description,sequence_code,sequence_activity_id,sequence_planned_period,evidence,instrument,activity_purpose,competency,indicator,active_for_grading,quick_capture,evaluation_configured,specific_competency_id,revision,EXISTS(SELECT 1 FROM grades g WHERE g.activity_id=activities.id AND (g.score IS NOT NULL OR (jsonb_typeof(g.criterion_levels)='object' AND g.criterion_levels<>'{}'::jsonb))) AS grading_started";
+  "id,course_id,shared_id,period,category,title,activity_date::text AS date,created_at::text AS created_at,block,max_points,scoring_mode,rubric,indicator_points,description,sequence_code,sequence_activity_id,sequence_planned_period,evidence,instrument,activity_purpose,competency,indicator,active_for_grading,quick_capture,evaluation_configured,specific_competency_id,schedule_log,revision,EXISTS(SELECT 1 FROM grades g WHERE g.activity_id=activities.id AND (g.score IS NOT NULL OR (jsonb_typeof(g.criterion_levels)='object' AND g.criterion_levels<>'{}'::jsonb))) AS grading_started,(SELECT COUNT(*)::integer FROM grades g WHERE g.activity_id=activities.id AND g.score IS NOT NULL) AS graded_count";
 const defaultCompetency: Record<ActivityCategoryKey, CompetencyKey> = {
   exam: 'logico_matematica',
   participation: 'desarrollo_personal',
@@ -7750,5 +7753,89 @@ export class RegistroService {
       );
     });
     return this.annualRecovery(ownerId, value.courseId);
+  }
+
+  async postponeActivity(ownerId: string, input: unknown): Promise<Activity> {
+    const schema = z.object({
+      activityId: uid,
+      newDate: z.string(),
+      reason: z
+        .string()
+        .trim()
+        .min(1, 'Escribe brevemente el motivo para postergar la actividad.')
+        .max(500),
+      applyToShared: z.boolean().optional().default(false),
+    });
+    const value = parse(schema, input);
+    requireDate(value.newDate);
+    await this.ensureOwner(ownerId);
+    const today = this.today();
+    return this.db.transaction(async (tx) => {
+      const targetRow = (
+        await tx.query(`SELECT ${activityFields} FROM activities WHERE owner_id=$1 AND id=$2`, [
+          ownerId,
+          value.activityId,
+        ])
+      ).rows[0];
+      if (!targetRow) throw new AppError(404, 'No se encontró la actividad.');
+      const target = activity(targetRow);
+      const rowsToUpdate =
+        value.applyToShared && target.sharedId
+          ? (
+              await tx.query(
+                `SELECT ${activityFields} FROM activities WHERE owner_id=$1 AND shared_id=$2`,
+                [ownerId, target.sharedId],
+              )
+            ).rows.map(activity)
+          : [target];
+
+      let updatedTarget: Activity = target;
+      for (const item of rowsToUpdate) {
+        if (item.id !== target.id && (item.gradedCount ?? 0) > 0) continue;
+        const baseLog: ActivityScheduleLogEntry[] = item.scheduleLog?.length
+          ? [...item.scheduleLog]
+          : [
+              {
+                kind: 'created',
+                recordedAt: item.createdAt?.slice(0, 10) || item.date,
+                fromDate: null,
+                toDate: item.date,
+                reason: 'Actividad creada y propuesta',
+              },
+            ];
+        const nextLog: ActivityScheduleLogEntry[] = [
+          ...baseLog,
+          {
+            kind: 'postponed',
+            recordedAt: today,
+            fromDate: item.date,
+            toDate: value.newDate,
+            reason: value.reason,
+          },
+        ];
+        await tx.query(
+          'UPDATE activities SET activity_date=$3::date,schedule_log=$4::jsonb,revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=$2',
+          [ownerId, item.id, value.newDate, JSON.stringify(nextLog)],
+        );
+        await this.log(
+          tx,
+          ownerId,
+          'activity.postponed',
+          item.id,
+          { date: item.date },
+          { date: value.newDate, reason: value.reason },
+        );
+        if (item.id === target.id) {
+          const refreshed = (
+            await tx.query(`SELECT ${activityFields} FROM activities WHERE owner_id=$1 AND id=$2`, [
+              ownerId,
+              item.id,
+            ])
+          ).rows[0];
+          if (refreshed) updatedTarget = activity(refreshed);
+        }
+      }
+      return updatedTarget;
+    });
   }
 }

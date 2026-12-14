@@ -323,6 +323,9 @@ export async function POST(req: NextRequest) {
       case 'activity-grading-state':
         data = await service.setActivityGradingState(owner, body.input);
         break;
+      case 'postpone-activity':
+        data = await service.postponeActivity(owner, body.input);
+        break;
       case 'criterion':
         data = await service.saveEvaluationCriterion(owner, body.input);
         break;

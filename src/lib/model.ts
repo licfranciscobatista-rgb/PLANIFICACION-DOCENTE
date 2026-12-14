@@ -519,6 +519,13 @@ export interface EvaluationCriterion {
   levels: RubricLevel[];
   active: boolean;
 }
+export interface ActivityScheduleLogEntry {
+  kind: 'created' | 'postponed';
+  recordedAt: string;
+  fromDate: string | null;
+  toDate: string;
+  reason: string;
+}
 export interface Activity {
   id: string;
   courseId: string;
@@ -547,6 +554,8 @@ export interface Activity {
   evaluationConfigured?: boolean;
   gradingStarted?: boolean;
   specificCompetencyId?: string | null;
+  gradedCount?: number;
+  scheduleLog?: ActivityScheduleLogEntry[];
   revision: number;
 }
 export interface ActivityInput {
