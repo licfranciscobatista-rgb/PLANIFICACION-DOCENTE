@@ -13034,3 +13034,47 @@ a.button {
   opacity: 0.82;
   margin-bottom: 0.4rem;
 }
+
+/* Home overdue activities & bitacora */
+.home-overdue-panel {
+  border-left: 4px solid #b7791f;
+  margin-bottom: 1.25rem;
+}
+.overdue-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.overdue-activity-card {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border, #d4d9dd);
+  border-radius: 10px;
+  background: var(--surface-alt, #f8fafb);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.overdue-activity-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.overdue-postpone-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--border, #d4d9dd);
+}
+.overdue-bitacora summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  opacity: 0.8;
+}
+.overdue-bitacora ul {
+  margin: 0.4rem 0 0 1.1rem;
+  padding: 0;
+  font-size: 0.85rem;
+}

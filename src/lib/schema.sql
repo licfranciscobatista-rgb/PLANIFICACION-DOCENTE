@@ -408,3 +408,5 @@ CREATE TABLE IF NOT EXISTS student_recoveries (
  PRIMARY KEY(owner_id,course_id,student_id),
  FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
 );
+
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS schedule_log jsonb NOT NULL DEFAULT '[]'::jsonb;

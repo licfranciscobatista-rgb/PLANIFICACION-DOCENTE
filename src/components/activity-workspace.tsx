@@ -3714,15 +3714,19 @@ function ActivityDrawer({
                   )}
                 </label>
                 <label>
-                  Fecha de evaluación
+                  Fecha propuesta
                   <input
-                    aria-label="Fecha de evaluación"
+                    aria-label="Fecha propuesta"
                     type="date"
                     value={date}
                     disabled={alreadyCreated}
                     required
                     onChange={(event) => setDate(event.target.value)}
                   />
+                  <small>
+                    Fecha orientativa: si el aula cambia, podrás postergarla desde Inicio con su
+                    bitácora.
+                  </small>
                 </label>
                 {usesCategories && (
                   <label>
