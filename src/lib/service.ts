@@ -1734,7 +1734,7 @@ export class RegistroService {
     )
       throw new AppError(
         400,
-        'Usa los cuatro niveles del Excel en su orden y con valores crecientes; el valor inicial sugerido para Insuficiente es 0.',
+        'Usa los cuatro niveles del Excel en su orden y con valores crecientes; el valor sugerido es Insuficiente 1, Suficiente 2, Bueno 3 y Excelente 4, como en el Excel.',
       );
     const levels = value.levels.map((level, index) => ({
       ...level,
@@ -1810,12 +1810,12 @@ export class RegistroService {
           (level, index) =>
             level.label.trim() !== expectedLabels[index] || !level.description.trim(),
         ) ||
-        points[0] !== 0 ||
+        points[0] !== 1 ||
         points.some((point, index) => index > 0 && point <= points[index - 1]!)
       )
         throw new AppError(
           400,
-          `El criterio “${item.label}” debe tener cuatro descriptores completos en el orden Insuficiente, Suficiente, Bueno y Excelente; Insuficiente vale 0 y los demás valores deben crecer.`,
+          `El criterio “${item.label}” debe tener cuatro descriptores completos en el orden Insuficiente, Suficiente, Bueno y Excelente; Insuficiente vale 1 y los demás valores deben crecer.`,
         );
       return {
         label: item.label.trim(),
@@ -1849,7 +1849,7 @@ export class RegistroService {
             existingLevels.every(
               (level, index) =>
                 level.label === item.levels[index]?.label &&
-                level.points === index + 1 &&
+                level.points === index &&
                 level.description === item.levels[index]?.description,
             );
           if ((!same && !legacyDefault) || !old.active)
@@ -7621,7 +7621,14 @@ export class RegistroService {
     const availablePlans = new Set(plansRes.rows.map((r) => str(r.period)));
     const periodMaps = new Map<
       RecoveryPeriodKey,
-      Map<string, { score: number | null; inProgress: boolean }>
+      Map<
+        string,
+        {
+          score: number | null;
+          inProgress: boolean;
+          competencies: { key: string; label: string; score: number | null }[];
+        }
+      >
     >();
     for (const period of RECOVERY_PERIODS) {
       if (!availablePlans.has(period)) {
@@ -7634,10 +7641,26 @@ export class RegistroService {
         new Map(
           ledger.rows.map((row) => {
             const score = row.profileGrade?.score ?? row.weightedTotal ?? null;
+            // Each competency of the period, so RP and the final grade work per competency.
+            const competencies = row.profileGrade?.specificCompetencies?.length
+              ? row.profileGrade.specificCompetencies.map((item) => ({
+                  key: (item.code || item.label).trim().toUpperCase(),
+                  label: item.code || item.label,
+                  score: item.score,
+                }))
+              : (row.profileGrade?.competencies ?? []).map((item) => ({
+                  key: item.key,
+                  label: item.label,
+                  score: item.score,
+                }));
             // A partial sum while the period runs must not ask for RP nor lower the CF.
             return [
               row.student.id,
-              { score, inProgress: score !== null && comparablePeriodScore(row) === null },
+              {
+                score,
+                inProgress: score !== null && comparablePeriodScore(row) === null,
+                competencies,
+              },
             ];
           }),
         ),
@@ -7673,6 +7696,12 @@ export class RegistroService {
           P2: periodOf('P2', studentItem.id)?.inProgress ?? false,
           P3: periodOf('P3', studentItem.id)?.inProgress ?? false,
           P4: periodOf('P4', studentItem.id)?.inProgress ?? false,
+        },
+        periodCompetencies: {
+          P1: periodOf('P1', studentItem.id)?.competencies ?? [],
+          P2: periodOf('P2', studentItem.id)?.competencies ?? [],
+          P3: periodOf('P3', studentItem.id)?.competencies ?? [],
+          P4: periodOf('P4', studentItem.id)?.competencies ?? [],
         },
         recovery: recoveryByStudent.get(studentItem.id) ?? emptyRecoveryRecord(studentItem.id),
         attendancePercent: attendanceByStudent.get(studentItem.id) ?? null,
