@@ -1,16 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  ArrowRight,
-  BookOpenCheck,
-  LoaderCircle,
-  Plus,
-  Table2,
-  UsersRound,
-} from 'lucide-react';
+import { ListChecks, LoaderCircle, Pencil, Plus, UsersRound } from 'lucide-react';
 import { PERIOD_START } from '@/lib/model';
-import type { Activity, Course, EvaluationPlan, TeacherProfile } from '@/lib/model';
+import type { Course, TeacherProfile } from '@/lib/model';
 import {
   COMMON_MINERD_SUBJECTS,
   EDUCATION_LEVEL_KEYS,
@@ -24,56 +17,39 @@ import {
   type SchoolShiftKey,
 } from '@/lib/minerd';
 import { apiPost, errorText } from '@/lib/client';
-import TeacherLedgerPanel from './ledger';
-import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
-import StudentPanel from './students';
 
 const startDefault = PERIOD_START;
 const endDefault = '2027-06-30';
-type InlinePanel = 'attendance' | 'grades' | 'roster';
-const blankPanels: Record<InlinePanel, boolean> = {
-  attendance: false,
-  grades: false,
-  roster: false,
-};
 
+/** Nivel, asignatura y tanda en una sola línea, para identificar el curso. */
+function courseIdentity(course: Course) {
+  return [
+    getEducationLevelSpec(course.educationLevel)?.shortLabel,
+    course.subject,
+    course.shift ? SCHOOL_SHIFT_LABELS[course.shift] : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/**
+ * Administrar cursos: crear cursos y verlos todos. Sus datos se editan en Configurar cursos y
+ * sus listas en Estudiantes; la asistencia y las calificaciones tienen su propio menú.
+ */
 export default function CoursesPanel({
   courses,
   onCreated,
-  onChange,
-  plan,
-  activities,
-  today,
-  demo,
   teacherProfile,
-  onConfigurePlan,
   onConfigureCourse,
-  onOpenActivities,
-  onConfigureActivity,
-  onPrepareActivity,
+  onOpenRoster,
 }: {
   courses: Course[];
   onCreated: (course: Course) => void;
-  onChange: () => void;
-  plan: EvaluationPlan;
-  activities: Activity[];
-  today: string;
-  demo: boolean;
   teacherProfile: TeacherProfile;
-  onConfigurePlan: (period: string) => void;
   onConfigureCourse: (courseId: string) => void;
-  onOpenActivities: (courseId?: string) => void;
-  onConfigureActivity: (activityId: string, courseId: string) => void;
-  onPrepareActivity: (courseId: string) => void;
+  onOpenRoster: (courseId: string) => void;
 }) {
   const [creating, setCreating] = useState(courses.length === 0);
-  const [courseId, setCourseId] = useState('');
-  const [openPanels, setOpenPanels] = useState<Record<InlinePanel, boolean>>(blankPanels);
-  const [attendanceView, setAttendanceView] = useState<'daily' | 'month' | 'week'>('daily');
-  const [registerDate, setRegisterDate] = useState(today);
-  const [registerBlock, setRegisterBlock] = useState(1);
-  const [gradeMode, setGradeMode] = useState<'activities' | 'quick'>('activities');
-  const [gradeActivityId] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [educationLevel, setEducationLevel] = useState<EducationLevelKey>('primaria_c2');
@@ -81,7 +57,6 @@ export default function CoursesPanel({
   const [section, setSection] = useState('A');
   const [subject, setSubject] = useState(teacherProfile.subject || 'Matemática');
   const [shift, setShift] = useState<SchoolShiftKey>('jornada_extendida');
-  const [preloadCompetencies, setPreloadCompetencies] = useState(true);
   const [copyRosterFromCourseId, setCopyRosterFromCourseId] = useState('');
   const [startDate, setStartDate] = useState(startDefault);
   const [endDate, setEndDate] = useState(endDefault);
@@ -89,10 +64,6 @@ export default function CoursesPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const selected = courses.find((course) => course.id === courseId);
-  const courseActivities = selected
-    ? activities.filter((item) => item.courseId === selected.id)
-    : [];
   const levelSpec = EDUCATION_LEVEL_SPECS[educationLevel];
 
   function applySuggestedIdentity(
@@ -137,7 +108,8 @@ export default function CoursesPanel({
         subject,
         shift,
         evaluationProfile: defaultProfileForLevel(educationLevel),
-        preloadCompetencies,
+        // Las competencias del nivel quedan listas para cuando se configure la calificación.
+        preloadCompetencies: true,
         ...(copyRosterFromCourseId ? { copyRosterFromCourseId } : {}),
         startDate,
         endDate,
@@ -145,15 +117,13 @@ export default function CoursesPanel({
       });
       setSuccess(
         course.students.length
-          ? `${course.code} quedó creado con ${course.students.length} estudiantes copiados y reglas de ${levelSpec.shortLabel}.`
-          : `${course.code} quedó creado con reglas de ${levelSpec.shortLabel}. La lista aún está pendiente; ábrelo para añadir estudiantes.`,
+          ? `${course.code} quedó creado con ${course.students.length} estudiantes copiados.`
+          : `${course.code} quedó creado. Su lista aún está pendiente: ábrela con «Lista de estudiantes».`,
       );
       setCode('');
       setName('');
       setCopyRosterFromCourseId('');
       setCreating(false);
-      setCourseId(course.id);
-      setOpenPanels({ ...blankPanels, roster: course.students.length === 0 });
       onCreated(course);
     } catch (cause) {
       setError(errorText(cause));
@@ -167,74 +137,18 @@ export default function CoursesPanel({
     (sum, course) => sum + course.students.filter((student) => student.active).length,
     0,
   );
-  function openCourse(id: string) {
-    setCourseId(id);
-    setOpenPanels(blankPanels);
-  }
-  function expand(panel: InlinePanel) {
-    setOpenPanels((current) => ({ ...current, [panel]: true }));
-    window.setTimeout(
-      () =>
-        document
-          .getElementById(`course-${panel}-${courseId}`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-      60,
-    );
-  }
-  function details(
-    panel: InlinePanel,
-    label: string,
-    title: string,
-    description: string,
-    children: React.ReactNode,
-    count?: string,
-  ) {
-    return (
-      <details
-        id={`course-${panel}-${selected?.id}`}
-        className="panel course-inline-panel"
-        open={openPanels[panel]}
-        onToggle={(event) => {
-          const isOpen = event.currentTarget.open;
-          setOpenPanels((current) => ({ ...current, [panel]: isOpen }));
-        }}
-      >
-        <summary>
-          <div>
-            <p className="eyebrow">{label}</p>
-            <h3>{title}</h3>
-            <p className="muted">{description}</p>
-          </div>
-          <span className="course-inline-state">
-            {openPanels[panel] ? 'Cerrar' : 'Abrir'}
-            {count ? ` · ${count}` : ''}
-          </span>
-        </summary>
-        {openPanels[panel] && <div className="course-inline-content">{children}</div>}
-      </details>
-    );
-  }
-
   return (
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">
-            {selected ? `CURSO · ${selected.code}` : 'ADMINISTRACIÓN DE CURSOS'}
-          </p>
-          <h1>{selected ? selected.name : 'Cursos'}</h1>
+          <p className="eyebrow">ADMINISTRACIÓN DE CURSOS</p>
+          <h1>Cursos</h1>
           <p className="muted">
-            {selected
-              ? 'Administra su lista y consulta sus capturas y calificaciones. La selección de actividades evaluativas se organiza en Configurar cursos.'
-              : 'Crea y administra cursos y sus listas. La configuración de evaluaciones tiene una sección independiente.'}
+            Crea tus cursos y míralos todos juntos. Sus datos se cambian en Configurar cursos y sus
+            listas en Estudiantes.
           </p>
         </div>
         <div className="toolbar">
-          {selected && (
-            <button type="button" className="button secondary" onClick={() => setCourseId('')}>
-              Cambiar curso
-            </button>
-          )}
           <button
             type="button"
             className="button secondary"
@@ -248,14 +162,14 @@ export default function CoursesPanel({
           </button>
         </div>
       </div>
-      {!selected && courses.length > 0 && (
+      {courses.length > 0 && (
         <div className="metrics compact course-summary-metrics">
           <div className="metric">
             <span>
-              <UsersRound size={16} /> Cursos configurados
+              <UsersRound size={16} /> Cursos creados
             </span>
             <strong>{courses.length}</strong>
-            <small>Espacios de trabajo independientes</small>
+            <small>Cada uno con su propia lista</small>
           </div>
           <div className="metric">
             <span>Estudiantes en las listas</span>
@@ -400,25 +314,7 @@ export default function CoursesPanel({
                 />
               </label>
             </div>
-            <div className="notice" role="status">
-              <div>
-                <strong>Normativa aplicada automáticamente · {levelSpec.shortLabel}</strong>
-                <p className="muted">{levelSpec.summary}</p>
-              </div>
-            </div>
             <div className="form-grid">
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={preloadCompetencies}
-                  onChange={(event) => setPreloadCompetencies(event.target.checked)}
-                />
-                Pre-cargar{' '}
-                {levelSpec.usesLearningOutcomes
-                  ? 'los 4 Resultados de Aprendizaje (RA1–RA4)'
-                  : 'los 4 bloques oficiales MINERD (C1–C4)'}{' '}
-                editables
-              </label>
               {courses.length > 0 && (
                 <label>
                   Copiar lista de estudiantes desde otro curso (opcional)
@@ -465,269 +361,78 @@ export default function CoursesPanel({
           </form>
         </section>
       )}
-      {!selected && (
-        <section className="panel course-overview-panel">
-          <div className="table-toolbar">
-            <div>
-              <p className="eyebrow">SELECCIÓN DE CURSO</p>
-              <h2>Cursos configurados</h2>
-              <p className="muted">Cada curso mantiene su propia planificación, nómina y matriz.</p>
-            </div>
-            <span className="pill">{courses.length} cursos</span>
+      <section className="panel course-overview-panel">
+        <div className="table-toolbar">
+          <div>
+            <p className="eyebrow">SELECCIÓN DE CURSO</p>
+            <h2>Tus cursos</h2>
+            <p className="muted">Cada curso con sus datos y su lista de estudiantes.</p>
           </div>
-          {courses.length ? (
-            <div className="course-manage-grid">
-              {courses.map((course) => {
-                const active = course.students.filter((student) => student.active).length;
-                return (
-                  <article className="course-manage-card course-overview-card" key={course.id}>
-                    <div className="course-overview-identity">
-                      <span className="course-overview-icon">
-                        <UsersRound size={19} />
-                      </span>
-                      <div>
-                        <h3>{course.code}</h3>
-                        <p>{course.name}</p>
-                        {(course.educationLevel || course.subject) && (
-                          <small className="muted">
-                            {[
-                              getEducationLevelSpec(course.educationLevel)?.shortLabel,
-                              course.subject,
-                              course.shift ? SCHOOL_SHIFT_LABELS[course.shift] : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </small>
-                        )}
-                      </div>
-                    </div>
-                    <div className="course-overview-stats">
-                      <strong>{course.students.length}</strong>
-                      <span>estudiantes</span>
-                      <small>
-                        {active} activos
-                        {course.students.length > active
-                          ? ` · ${course.students.length - active} inactivos`
-                          : ''}
-                      </small>
-                    </div>
-                    <span
-                      className={
-                        'course-list-status ' + (course.students.length ? 'ready' : 'pending')
-                      }
-                    >
-                      {course.students.length ? 'Lista cargada' : 'Lista pendiente'}
+          <span className="pill">{courses.length} cursos</span>
+        </div>
+        {courses.length ? (
+          <div className="course-manage-grid">
+            {courses.map((course) => {
+              const active = course.students.filter((student) => student.active).length;
+              return (
+                <article className="course-manage-card course-overview-card" key={course.id}>
+                  <div className="course-overview-identity">
+                    <span className="course-overview-icon">
+                      <UsersRound size={19} />
                     </span>
+                    <div>
+                      <h3>{course.code}</h3>
+                      <p>{course.name}</p>
+                      {courseIdentity(course) && (
+                        <small className="muted">{courseIdentity(course)}</small>
+                      )}
+                    </div>
+                  </div>
+                  <div className="course-overview-stats">
+                    <strong>{course.students.length}</strong>
+                    <span>estudiantes</span>
+                    <small>
+                      {active} activos
+                      {course.students.length > active
+                        ? ` · ${course.students.length - active} inactivos`
+                        : ''}
+                    </small>
+                  </div>
+                  <span
+                    className={
+                      'course-list-status ' + (course.students.length ? 'ready' : 'pending')
+                    }
+                  >
+                    {course.students.length ? 'Lista cargada' : 'Lista pendiente'}
+                  </span>
+                  <div className="course-overview-actions">
                     <button
                       type="button"
                       className="button secondary"
-                      onClick={() => openCourse(course.id)}
+                      onClick={() => onOpenRoster(course.id)}
+                      aria-label={`Lista de estudiantes de ${course.code}`}
                     >
-                      Abrir centro de {course.code} <ArrowRight size={15} />
+                      <ListChecks size={15} /> Lista de estudiantes
                     </button>
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="empty-state compact">
-              Todavía no hay cursos. Crea uno para comenzar y luego carga su lista de estudiantes.
-            </div>
-          )}
-        </section>
-      )}
-      {selected && (
-        <>
-          <nav className="course-switcher" aria-label="Cambiar curso">
-            {courses.map((course) => (
-              <button
-                type="button"
-                aria-current={selected.id === course.id ? 'page' : undefined}
-                className={selected.id === course.id ? 'selected' : ''}
-                key={course.id}
-                onClick={() => openCourse(course.id)}
-              >
-                {course.code}
-                <span>{course.students.length}</span>
-              </button>
-            ))}
-          </nav>
-          <section id={`administrar-${selected.id}`} className="course-control-center">
-            <header className="course-center-header">
-              <div>
-                <p className="eyebrow">REGISTROS INDEPENDIENTES · {selected.code}</p>
-                <h2>
-                  {selected.name} <span>{selected.code}</span>
-                </h2>
-                <p>
-                  {selected.students.length} estudiantes ·{' '}
-                  {selected.students.filter((student) => student.active).length} activos ·
-                  asistencia y calificaciones guardadas en el curso correcto.
-                </p>
-                <div className="toolbar">
-                  <button
-                    type="button"
-                    className="button primary"
-                    onClick={() => onPrepareActivity(selected.id)}
-                  >
-                    <BookOpenCheck size={16} /> Preparar actividad para {selected.code}
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => onConfigureCourse(selected.id)}
-                  >
-                    Datos del curso
-                  </button>
-                </div>
-              </div>
-              <div className="course-center-overview">
-                <span>
-                  <strong>{courseActivities.length}</strong> actividades preparadas
-                </span>
-                <span>
-                  <strong>
-                    {
-                      courseActivities.filter((activity) => activity.activeForGrading ?? true)
-                        .length
-                    }
-                  </strong>{' '}
-                  incluidas en calificaciones
-                </span>
-                <span>
-                  <strong>{selected.students.length}</strong> estudiantes en su matriz
-                </span>
-              </div>
-            </header>
-
-            <section className="panel course-matrix-workspace">
-              <div className="course-workspace-section-heading">
-                <div>
-                  <p className="eyebrow">LIBRO DE CALIFICACIONES · {selected.code}</p>
-                  <h3>
-                    <Table2 size={19} /> Matriz del curso
-                  </h3>
-                  <p className="muted">
-                    Una fila por estudiante y columnas por actividad, criterio y categoría. Las
-                    calificaciones directas y por competencias llegan al mismo resumen.
-                  </p>
-                </div>
-              </div>
-              <TeacherLedgerPanel courseId={selected.id} courseCode={selected.code} />
-            </section>
-
-            {details(
-              'attendance',
-              'CAPTURA DIARIA',
-              'Asistencia, participación y comportamiento',
-              'El horario docente detecta el bloque cuando hay una franja definida; cambia el bloque solo si hubo una excepción.',
-              <>
-                <div
-                  className="course-subnav"
-                  role="tablist"
-                  aria-label={`Vistas de asistencia de ${selected.code}`}
-                >
-                  {(
-                    [
-                      ['daily', 'Captura diaria'],
-                      ['week', 'Resumen semanal'],
-                      ['month', 'Registro mensual'],
-                    ] as const
-                  ).map(([key, label]) => (
                     <button
                       type="button"
-                      key={key}
-                      role="tab"
-                      aria-selected={attendanceView === key}
-                      className={attendanceView === key ? 'selected' : ''}
-                      onClick={() => setAttendanceView(key)}
+                      className="button secondary"
+                      onClick={() => onConfigureCourse(course.id)}
+                      aria-label={`Datos de ${course.code}`}
                     >
-                      {label}
+                      <Pencil size={15} /> Datos
                     </button>
-                  ))}
-                </div>
-                {attendanceView === 'daily' ? (
-                  <AttendancePanel
-                    course={selected}
-                    today={today}
-                    date={registerDate || today}
-                    onDateChange={setRegisterDate}
-                    block={registerBlock}
-                    onBlockChange={setRegisterBlock}
-                  />
-                ) : (
-                  <AttendanceSummaryPanel
-                    course={selected}
-                    courses={courses}
-                    demo={demo}
-                    section={attendanceView}
-                    teacherProfile={teacherProfile}
-                  />
-                )}
-              </>,
-              'captura y reportes',
-            )}
-
-            {details(
-              'grades',
-              'CALIFICACIONES',
-              'Capturar notas',
-              'Elige una actividad ya preparada o anota una calificación directa; ambas se reflejan en la matriz del curso.',
-              <>
-                <div
-                  className="course-subnav"
-                  role="tablist"
-                  aria-label={`Modos de calificación de ${selected.code}`}
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={gradeMode === 'activities'}
-                    className={gradeMode === 'activities' ? 'selected' : ''}
-                    onClick={() => setGradeMode('activities')}
-                  >
-                    Actividades preparadas
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={gradeMode === 'quick'}
-                    className={gradeMode === 'quick' ? 'selected' : ''}
-                    onClick={() => setGradeMode('quick')}
-                  >
-                    Captura directa
-                  </button>
-                </div>
-                <GradesPanel
-                  mode={gradeMode}
-                  course={selected}
-                  activities={courseActivities}
-                  selectedActivityId={gradeActivityId}
-                  period={plan.period}
-                  onOpenActivities={() => onOpenActivities(selected.id)}
-                  onConfigureActivity={(activityId) => onConfigureActivity(activityId, selected.id)}
-                  onOpenPlan={() => onConfigurePlan(plan.period)}
-                  onChange={onChange}
-                />
-              </>,
-              'actividad o nota directa',
-            )}
-
-            {details(
-              'roster',
-              'LISTA DEL CURSO',
-              'Estudiantes',
-              'Administra la nómina que alimenta las capturas y la matriz de este curso.',
-              <StudentPanel
-                course={selected}
-                onChange={onChange}
-                onOpenAttendance={() => expand('attendance')}
-              />,
-              `${selected.students.length} estudiantes`,
-            )}
-          </section>
-        </>
-      )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="empty-state compact">
+            Todavía no hay cursos. Crea uno para comenzar y luego carga su lista de estudiantes.
+          </div>
+        )}
+      </section>
     </>
   );
 }

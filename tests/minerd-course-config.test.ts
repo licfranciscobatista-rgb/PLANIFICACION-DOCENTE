@@ -371,7 +371,10 @@ test('configurar la ficha de un curso conserva su escala y matrícula y valida e
   assert.equal(updated.section, 'B');
   assert.equal(updated.shift, 'vespertina');
   assert.equal(updated.evaluationProfile?.grading.defaultMethod, 'points');
-  assert.deepEqual(updated.students.map((item) => item.id), [student!.id]);
+  assert.deepEqual(
+    updated.students.map((item) => item.id),
+    [student!.id],
+  );
   assert.equal(customized.evaluationProfile?.grading.defaultMethod, 'points');
   await assert.rejects(
     () =>
@@ -382,4 +385,72 @@ test('configurar la ficha de un curso conserva su escala y matrícula y valida e
       }),
     (error: unknown) => error instanceof AppError && error.code === 'INVALID_COURSE_GRADE',
   );
+});
+
+test('cambiar el nivel de un curso trae las reglas y competencias del nivel nuevo, salvo reglas personalizadas', async () => {
+  const owner = `course-level-change-${randomUUID()}`;
+  const boot = await service.bootstrap(owner);
+  const base = {
+    educationLevel: 'primaria_c1',
+    gradeLevel: '3.º',
+    subject: 'Matemática',
+    // The course screen sends the level's rules when it creates a course.
+    evaluationProfile: defaultProfileForLevel('primaria_c1'),
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  };
+  const plain = await service.createCourse(owner, {
+    ...base,
+    code: '3A',
+    name: '3.º A',
+    section: 'A',
+  });
+  const custom = await service.createCourse(owner, {
+    ...base,
+    code: '3B',
+    name: '3.º B',
+    section: 'B',
+  });
+  const bare = await service.createCourse(owner, {
+    code: 'SN',
+    name: 'Sin nivel',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+  const customProfile = defaultProfileForLevel('primaria_c1');
+  customProfile.grading.defaultMethod = 'points';
+  const customized = await service.updateCourse(owner, {
+    courseId: custom.id,
+    name: custom.name,
+    educationLevel: 'primaria_c1',
+    gradeLevel: '3.º',
+    section: 'B',
+    subject: 'Matemática',
+    evaluationProfile: customProfile,
+  });
+  assert.notDeepEqual(defaultProfileForLevel('primaria_c1'), defaultProfileForLevel('primaria_c2'));
+
+  const moved = await service.configureCourse(owner, {
+    courseId: plain.id,
+    educationLevel: 'primaria_c2',
+    gradeLevel: '4.º',
+  });
+  const kept = await service.configureCourse(owner, {
+    courseId: custom.id,
+    educationLevel: 'primaria_c2',
+    gradeLevel: '4.º',
+  });
+  await service.configureCourse(owner, {
+    courseId: bare.id,
+    educationLevel: 'primaria_c2',
+    gradeLevel: '4.º',
+  });
+
+  assert.deepEqual(moved.evaluationProfile, defaultProfileForLevel('primaria_c2'));
+  assert.deepEqual(kept.evaluationProfile, customized.evaluationProfile);
+  const after = await service.bootstrap(owner);
+  const stored = (id: string) => after.courses.find((item) => item.id === id)?.evaluationProfile;
+  assert.deepEqual(stored(plain.id), defaultProfileForLevel('primaria_c2'));
+  assert.deepEqual(stored(custom.id), customized.evaluationProfile);
+  assert.ok(after.specificCompetencies.some((item) => item.courseId === bare.id));
 });
