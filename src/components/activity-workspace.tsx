@@ -22,6 +22,7 @@ import {
   type ActivityIndicatorPoint,
   type Bootstrap,
   type CompetencyKey,
+  type Course,
   type CourseSequencePlanView,
   type EvaluationCriterion,
   type EvaluationPeriodKey,
@@ -68,12 +69,25 @@ type ActivityEvaluationDraft = {
   manualIndicators: SequenceIndicator[];
   indicatorPoints: ActivityIndicatorPoint[];
   rubric: RubricCriterion[];
+  courseIds?: string[];
+  activeForGrading?: boolean;
 };
 const LEVELS: LevelDraft[] = [
   { label: 'Insuficiente', points: 0, description: '' },
   { label: 'Suficiente', points: 1, description: '' },
   { label: 'Bueno', points: 2, description: '' },
   { label: 'Excelente', points: 3, description: '' },
+];
+const MINERD_4_LEVELS: LevelDraft[] = [
+  { label: 'Insuficiente', points: 0, description: '' },
+  { label: 'En proceso', points: 1, description: '' },
+  { label: 'Logrado', points: 2, description: '' },
+  { label: 'Destacado', points: 3, description: '' },
+];
+const MINERD_LPI_LEVELS: LevelDraft[] = [
+  { label: 'Iniciado (I)', points: 1, description: '' },
+  { label: 'En proceso (P)', points: 2, description: '' },
+  { label: 'Logrado (L)', points: 3, description: '' },
 ];
 const CATEGORY_LABELS: Record<ActivityCategoryKey, string> = ACTIVITY_CATEGORY_LABELS;
 const PURPOSE_LABELS: Record<EvaluationPurpose, string> = {
@@ -953,21 +967,29 @@ export function ActivityWorkspace({
         instrument: evaluation.scoringMode === 'points' ? 'Puntaje directo' : '',
         scoringMode: evaluation.scoringMode,
         rubric: [],
-        activeForGrading: false,
+        activeForGrading: evaluation.activeForGrading ?? true,
         requestId: activityRequestId,
       };
+      const targetCourseIds =
+        evaluation.courseIds && evaluation.courseIds.length
+          ? evaluation.courseIds
+          : courseScopeId
+            ? [courseScopeId]
+            : courses.map((course) => course.id);
       const created =
         pendingCreatedActivities ??
-        (courseScopeId
+        (targetCourseIds.length === 1
           ? [
               await apiPost<Activity>('activity', {
                 ...draft,
-                courseId: courseScopeId,
-                ...(coursePlanToPrepare ? { coursePlanId: coursePlanToPrepare.id } : {}),
+                courseId: targetCourseIds[0]!,
+                ...(coursePlanToPrepare && targetCourseIds[0] === courseScopeId
+                  ? { coursePlanId: coursePlanToPrepare.id }
+                  : {}),
               }),
             ]
           : await apiPost<Activity[]>('shared-activity', {
-              courseIds: courses.map((course) => course.id),
+              courseIds: targetCourseIds,
               activity: draft,
             }));
       copiesBeingConfigured = created;
@@ -1780,6 +1802,8 @@ export function ActivityWorkspace({
           key={activityCode}
           period={period}
           plan={periodPlan}
+          courses={courses}
+          courseScopeId={courseScopeId}
           sequence={{ ...sequenceDraft, activities: periodSequenceActivities }}
           criteria={criteria}
           courseScopeCode={selectedCourseCode}
@@ -3083,6 +3107,8 @@ function CriteriaSection({
 function ActivityDrawer({
   period,
   plan,
+  courses,
+  courseScopeId,
   sequence,
   criteria,
   courseScopeCode,
@@ -3108,6 +3134,8 @@ function ActivityDrawer({
 }: {
   period: string;
   plan: EvaluationPlan;
+  courses: Course[];
+  courseScopeId?: string | null;
   sequence: SequencePlan;
   criteria: EvaluationCriterion[];
   courseScopeCode?: string;
@@ -3132,6 +3160,12 @@ function ActivityDrawer({
   onSubmit: (event: React.FormEvent, evaluation: ActivityEvaluationDraft) => void;
 }) {
   const profile = useEvaluationProfile();
+  const allowedMethods = SCORING_METHODS.filter((method) => isMethodAllowed(profile, method));
+  const usesCategories = profile.periodGrade === 'weighted_categories';
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(() =>
+    courseScopeId ? [courseScopeId] : courses.map((item) => item.id),
+  );
+  const [activeForGrading, setActiveForGrading] = useState(true);
   const options = plan.categories.map((item) => ({ key: item.key, label: item.label }));
   const linkedSequence = sequence.activities.find((item) => item.id === code);
   const sequenceIndicators = useMemo(
@@ -3233,16 +3267,10 @@ function ActivityDrawer({
   }, [scoringMode, sequenceIndicators.length, manualIndicators.length, defaultCompetency]);
   const availableIndicators = sequenceIndicators.length ? sequenceIndicators : manualIndicators;
   const activeCriteria = selectedCriteria;
-  const selectedIndicators = availableIndicators.filter((indicator) =>
-    activeCriteria.some((item) => item.indicatorId === indicator.id),
-  );
   const criteriaValueTotal = activeCriteria.reduce(
     (sum, item) => sum + criterionMaximumPoints(item),
     0,
   );
-  const allocations =
-    scoringMode === 'rubric' ? allocateRubricPoints(activeCriteria, selectedIndicators, max) : [];
-  const allocationTotal = allocations.reduce((sum, item) => sum + item.points, 0);
   const catalogAvailable = criteria.filter(
     (item) => item.active && !selectedCriteria.some((selected) => selected.templateId === item.id),
   );
@@ -3333,7 +3361,7 @@ function ActivityDrawer({
     );
     setCatalogPick('');
   }
-  function addNewCriterion() {
+  function addNewCriterion(templateLevels: LevelDraft[] = LEVELS, origin = 'Nuevo') {
     setSelectedCriteria((current) =>
       equalCriterionValues(
         [
@@ -3341,7 +3369,7 @@ function ActivityDrawer({
           {
             id: `draft:${newId()}`,
             label: '',
-            levels: LEVELS.map((level) => ({ ...level })),
+            levels: templateLevels.map((level) => ({ ...level })),
             indicatorId:
               sequenceIndicators.length === 1
                 ? sequenceIndicators[0]!.id
@@ -3349,7 +3377,7 @@ function ActivityDrawer({
                   ? manualIndicators[0]!.id
                   : suggestedIndicator,
             weight: 1,
-            originLabel: 'Nuevo',
+            originLabel: origin,
           },
         ],
         max || 10,
@@ -3413,37 +3441,55 @@ function ActivityDrawer({
     );
   }
 
+  const effectiveManualIndicators = useMemo(
+    () =>
+      manualIndicators.map((item) => ({
+        ...item,
+        label: item.label.trim() || title.trim() || 'Indicador de la actividad',
+        competency: item.competency ?? defaultCompetency,
+      })),
+    [manualIndicators, title, defaultCompetency],
+  );
+  const effectiveAvailableIndicators = sequenceIndicators.length
+    ? sequenceIndicators
+    : effectiveManualIndicators;
   const incompleteCriterion = activeCriteria.some(
     (item) =>
       !item.label.trim() ||
       !item.indicatorId ||
-      !availableIndicators.some((indicator) => indicator.id === item.indicatorId) ||
+      !effectiveAvailableIndicators.some((indicator) => indicator.id === item.indicatorId) ||
       item.levels.length < 2 ||
       item.levels.length > 6 ||
-      item.levels.some(
-        (level) =>
-          !level.label.trim() || !Number.isFinite(level.points) || !level.description?.trim(),
-      ) ||
+      item.levels.some((level) => !level.label.trim() || !Number.isFinite(level.points)) ||
       item.levels.some(
         (level, index) => index > 0 && level.points <= item.levels[index - 1]!.points,
       ) ||
       criterionMaximumPoints(item) <= 0,
   );
+  const effectiveAllocations =
+    scoringMode === 'rubric'
+      ? allocateRubricPoints(
+          activeCriteria,
+          effectiveAvailableIndicators.filter((indicator) =>
+            activeCriteria.some((item) => item.indicatorId === indicator.id),
+          ),
+          max,
+        )
+      : [];
+  const effectiveAllocationTotal = effectiveAllocations.reduce((sum, item) => sum + item.points, 0);
   const rubricProblem =
     scoringMode !== 'rubric'
       ? null
       : !activeCriteria.length
-        ? 'Añade al menos un criterio de la secuencia o del catálogo.'
-        : manualIndicators.some((item) => !item.label.trim() || !item.competency)
-          ? 'Completa el indicador y la competencia de esta actividad.'
-          : incompleteCriterion
-            ? 'Cada criterio necesita un indicador, descriptores y valores de nivel crecientes.'
-            : Math.round(criteriaValueTotal * 100) / 100 !== Math.round(max * 100) / 100
-              ? `Distribuye los ${max} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
-              : !allocations.length ||
-                  Math.round(allocationTotal * 100) / 100 !== Math.round(max * 100) / 100
-                ? 'Revisa la distribución de puntos por indicador.'
-                : null;
+        ? 'Añade al menos un criterio (o usa la plantilla MINERD en 1 clic).'
+        : incompleteCriterion
+          ? 'Cada criterio necesita un nombre y valores de nivel crecientes.'
+          : Math.round(criteriaValueTotal * 100) / 100 !== Math.round(max * 100) / 100
+            ? `Distribuye los ${max} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
+            : !effectiveAllocations.length ||
+                Math.round(effectiveAllocationTotal * 100) / 100 !== Math.round(max * 100) / 100
+              ? 'Revisa la distribución de puntos por indicador.'
+              : null;
   const rubricReady = scoringMode === 'rubric' && !rubricProblem;
   const alternativeProblem =
     scoringMode === 'checklist' || scoringMode === 'scale'
@@ -3465,9 +3511,11 @@ function ActivityDrawer({
       scoringMode,
       instrument,
       manualIndicators:
-        scoringMode === 'rubric' && !sequenceIndicators.length ? manualIndicators : [],
-      indicatorPoints: scoringMode === 'rubric' ? allocations : [],
+        scoringMode === 'rubric' && !sequenceIndicators.length ? effectiveManualIndicators : [],
+      indicatorPoints: scoringMode === 'rubric' ? effectiveAllocations : [],
       rubric: scoringMode === 'points' ? [] : selectedRubric,
+      courseIds: selectedCourseIds,
+      activeForGrading,
     });
   const close = () => {
     if (
@@ -3579,25 +3627,141 @@ function ActivityDrawer({
                     required
                     onChange={(event) => setMax(Number(event.target.value))}
                   />
+                  {!alreadyCreated && (
+                    <div className="activity-point-chips" role="group" aria-label="Valores rápidos">
+                      {[10, 15, 20, 25, 100].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={'rubric-level-pill' + (max === preset ? ' selected' : '')}
+                          onClick={() => setMax(preset)}
+                        >
+                          {preset} pts
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </label>
                 <label>
-                  ¿Cómo calificarás?
-                  <select
-                    aria-label="Forma de calificar"
-                    value={scoringMode}
-                    disabled={alreadyCreated || profile.grading.methods.length === 1}
-                    onChange={(event) => chooseMode(event.target.value as ScoringMethod)}
-                  >
-                    {SCORING_METHODS.filter((method) => isMethodAllowed(profile, method)).map(
-                      (method) => (
-                        <option key={method} value={method}>
-                          {METHOD_LABELS[method]}
-                        </option>
-                      ),
-                    )}
-                  </select>
+                  Fecha de evaluación
+                  <input
+                    aria-label="Fecha de evaluación"
+                    type="date"
+                    value={date}
+                    disabled={alreadyCreated}
+                    required
+                    onChange={(event) => setDate(event.target.value)}
+                  />
                 </label>
+                {usesCategories && (
+                  <label>
+                    Categoría de evaluación
+                    <select
+                      value={category}
+                      disabled={alreadyCreated}
+                      onChange={(event) => setCategory(event.target.value as ActivityCategoryKey)}
+                    >
+                      {options.map((item) => (
+                        <option key={item.key} value={item.key}>
+                          {item.label}
+                        </option>
+                      ))}
+                      <option value="extra">Puntos extra</option>
+                    </select>
+                  </label>
+                )}
               </div>
+              {allowedMethods.length > 1 ? (
+                <div className="activity-method-picker">
+                  <span className="muted">
+                    <strong>¿Cómo calificarás esta actividad?</strong> (Al elegir un método, solo
+                    verás sus campos)
+                  </span>
+                  <div
+                    className="rubric-pill-group"
+                    role="radiogroup"
+                    aria-label="Forma de calificar"
+                  >
+                    {allowedMethods.map((method) => (
+                      <button
+                        key={method}
+                        type="button"
+                        role="radio"
+                        aria-checked={scoringMode === method}
+                        disabled={alreadyCreated}
+                        className={
+                          'rubric-level-pill' + (scoringMode === method ? ' selected' : '')
+                        }
+                        onClick={() => chooseMode(method)}
+                      >
+                        {METHOD_LABELS[method]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="muted">
+                  Método activo de tu perfil: <strong>{METHOD_LABELS[scoringMode]}</strong>
+                </p>
+              )}
+              {!courseScopeId && courses.length > 1 && !alreadyCreated && (
+                <div className="activity-course-picker">
+                  <div className="activity-course-picker-head">
+                    <strong>¿Para qué cursos aplica?</strong>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() =>
+                        setSelectedCourseIds(
+                          selectedCourseIds.length === courses.length
+                            ? [courses[0]!.id]
+                            : courses.map((item) => item.id),
+                        )
+                      }
+                    >
+                      {selectedCourseIds.length === courses.length
+                        ? 'Dejar solo el primero'
+                        : 'Marcar todos'}
+                    </button>
+                  </div>
+                  <div className="rubric-pill-group" role="group" aria-label="Cursos destino">
+                    {courses.map((item) => {
+                      const checked = selectedCourseIds.includes(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={checked}
+                          className={'rubric-level-pill' + (checked ? ' selected' : '')}
+                          onClick={() =>
+                            setSelectedCourseIds((current) => {
+                              if (current.includes(item.id)) {
+                                return current.length > 1
+                                  ? current.filter((id) => id !== item.id)
+                                  : current;
+                              }
+                              return [...current, item.id];
+                            })
+                          }
+                        >
+                          {item.code}
+                          {item.subject ? ` · ${item.subject}` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {!alreadyCreated && (
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={activeForGrading}
+                    onChange={(event) => setActiveForGrading(event.target.checked)}
+                  />
+                  Incluir de inmediato en Calificar
+                </label>
+              )}
             </section>
             {scoringMode === 'rubric' && (
               <section className="activity-design-section">
@@ -3650,18 +3814,18 @@ function ActivityDrawer({
                     </div>
                     {manualIndicators.map((indicator, index) => (
                       <div className="activity-design-indicator-row" key={indicator.id}>
-                        <label>
-                          Indicador {index + 1}
-                          <input
-                            required
-                            maxLength={500}
-                            value={indicator.label}
-                            onChange={(event) =>
-                              updateManualIndicator(indicator.id, { label: event.target.value })
-                            }
-                            placeholder={title || 'Ej.: Representa y compara vectores'}
-                          />
-                        </label>
+                    <label>
+                      Indicador {index + 1} (opcional: si lo dejas vacío usa el nombre de la
+                      actividad)
+                      <input
+                        maxLength={500}
+                        value={indicator.label}
+                        onChange={(event) =>
+                          updateManualIndicator(indicator.id, { label: event.target.value })
+                        }
+                        placeholder={title || 'Ej.: Representa y compara vectores'}
+                      />
+                    </label>
                         <label>
                           Competencia
                           <select
@@ -3713,7 +3877,25 @@ function ActivityDrawer({
                     </small>
                   </div>
                   <div className="activity-design-criterion-actions">
-                    <button className="button secondary" type="button" onClick={addNewCriterion}>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => addNewCriterion(MINERD_4_LEVELS, 'MINERD 4 niveles')}
+                    >
+                      <Plus size={14} /> Criterio MINERD (4 niveles)
+                    </button>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => addNewCriterion(MINERD_LPI_LEVELS, 'MINERD L/P/I')}
+                    >
+                      <Plus size={14} /> Criterio L / P / I
+                    </button>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => addNewCriterion()}
+                    >
                       <Plus size={14} /> Crear criterio
                     </button>
                     <label className="activity-design-add-criterion">
@@ -3866,8 +4048,7 @@ function ActivityDrawer({
                                 </div>
                                 <textarea
                                   aria-label={`${level.label}, descripción para ${item.label}`}
-                                  required
-                                  rows={3}
+                                  rows={2}
                                   maxLength={1000}
                                   value={level.description ?? ''}
                                   onChange={(event) =>
@@ -3875,7 +4056,7 @@ function ActivityDrawer({
                                       description: event.target.value,
                                     })
                                   }
-                                  placeholder="Describe lo que demuestra el estudiante en este nivel"
+                                  placeholder="Descriptor opcional"
                                 />
                               </label>
                             ))}
@@ -3909,35 +4090,28 @@ function ActivityDrawer({
               />
             )}
             <details className="activity-advanced-options">
-              <summary>Opciones de asignación · fecha, categoría, secuencia y evidencia</summary>
+              <summary>
+                Opciones adicionales ·{' '}
+                {usesCategories ? 'secuencia y consigna' : 'categoría, secuencia y consigna'}
+              </summary>
               <div className="activity-advanced-grid">
-                <label>
-                  Fecha de evaluación
-                  <input
-                    aria-label="Fecha de evaluación"
-                    type="date"
-                    value={date}
-                    disabled={alreadyCreated}
-                    required
-                    onChange={(event) => setDate(event.target.value)}
-                  />
-                  <small>La fecha de creación se registra automáticamente.</small>
-                </label>
-                <label>
-                  Categoría de evaluación
-                  <select
-                    value={category}
-                    disabled={alreadyCreated}
-                    onChange={(event) => setCategory(event.target.value as ActivityCategoryKey)}
-                  >
-                    {options.map((item) => (
-                      <option key={item.key} value={item.key}>
-                        {item.label}
-                      </option>
-                    ))}
-                    <option value="extra">Puntos extra</option>
-                  </select>
-                </label>
+                {!usesCategories && (
+                  <label>
+                    Categoría de respaldo
+                    <select
+                      value={category}
+                      disabled={alreadyCreated}
+                      onChange={(event) => setCategory(event.target.value as ActivityCategoryKey)}
+                    >
+                      {options.map((item) => (
+                        <option key={item.key} value={item.key}>
+                          {item.label}
+                        </option>
+                      ))}
+                      <option value="extra">Puntos extra</option>
+                    </select>
+                  </label>
+                )}
                 {!linkedSequence && (
                   <label>
                     Vínculo con la secuencia
