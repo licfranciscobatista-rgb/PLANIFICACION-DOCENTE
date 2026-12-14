@@ -147,7 +147,8 @@ export default function RegistroApp({
   const [studentsOpen, setStudentsOpen] = useState(
     ['students-general', 'students', 'student-profile'].includes(initialView),
   );
-  const [activitiesOpen, setActivitiesOpen] = useState(initialView === 'activities');
+  const [activitiesOpen, setActivitiesOpen] = useState<boolean>(initialView === 'activities');
+  const [planningOpen, setPlanningOpen] = useState<boolean>(false);
   const [gradesOpen, setGradesOpen] = useState(
     ['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(initialView),
   );
@@ -218,6 +219,7 @@ export default function RegistroApp({
       setStudentsOpen(false);
       setAttendanceOpen(false);
       setActivitiesOpen(false);
+      setPlanningOpen(false);
       setGradesOpen(false);
     }
   }, [data?.courses.length, view]);
@@ -235,6 +237,7 @@ export default function RegistroApp({
         setStudentsOpen(false);
         setAttendanceOpen(false);
         setActivitiesOpen(false);
+        setPlanningOpen(false);
         setGradesOpen(false);
       }
     };
@@ -253,7 +256,14 @@ export default function RegistroApp({
     setAttendanceOpen(
       !compact && ['attendance', 'attendance-summary', 'attendance-weekly'].includes(v),
     );
-    setActivitiesOpen(!compact && v === 'activities');
+    setActivitiesOpen(
+      !compact && v === 'activities' && (activitySection === 'all' || activitySection === 'criteria'),
+    );
+    setPlanningOpen(
+      !compact &&
+        v === 'activities' &&
+        (activitySection === 'sequence' || activitySection === 'indicators'),
+    );
     setGradesOpen(
       !compact && ['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(v),
     );
@@ -265,7 +275,7 @@ export default function RegistroApp({
     go('student-profile', targetCourseId);
   }
   function toggleNavGroup(
-    group: 'courses' | 'teacher' | 'students' | 'attendance' | 'activities' | 'grades',
+    group: 'courses' | 'teacher' | 'students' | 'attendance' | 'planning' | 'activities' | 'grades',
     trigger: HTMLButtonElement,
   ) {
     if (window.matchMedia('(max-width: 800px)').matches) {
@@ -281,13 +291,16 @@ export default function RegistroApp({
             ? !studentsOpen
             : group === 'attendance'
               ? !attendanceOpen
-              : group === 'activities'
-                ? !activitiesOpen
-                : !gradesOpen;
+              : group === 'planning'
+                ? !planningOpen
+                : group === 'activities'
+                  ? !activitiesOpen
+                  : !gradesOpen;
     setCoursesOpen(group === 'courses' && nextOpen);
     setTeacherOpen(group === 'teacher' && nextOpen);
     setStudentsOpen(group === 'students' && nextOpen);
     setAttendanceOpen(group === 'attendance' && nextOpen);
+    setPlanningOpen(group === 'planning' && nextOpen);
     setActivitiesOpen(group === 'activities' && nextOpen);
     setGradesOpen(group === 'grades' && nextOpen);
   }
@@ -341,8 +354,18 @@ export default function RegistroApp({
     setActivityCourseScopeId(null);
     setActivitySection(section);
     setActivityEntryInitialized(true);
-    setActivitiesOpen(true);
-    go('activities');
+    const isPlanning = section === 'sequence' || section === 'indicators';
+    setView('activities');
+    setReportStudentId('');
+    const compact = window.matchMedia('(max-width: 800px)').matches;
+    setCoursesOpen(false);
+    setTeacherOpen(false);
+    setStudentsOpen(false);
+    setAttendanceOpen(false);
+    setPlanningOpen(!compact && isPlanning);
+    setActivitiesOpen(!compact && !isPlanning);
+    setGradesOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   const globalProfileConfig = data?.evaluationProfile?.config ?? defaultEvaluationProfile().config;
   const profileConfig =
@@ -517,9 +540,82 @@ export default function RegistroApp({
             <div className="nav-group">
               <button
                 type="button"
+                aria-label="Planificación por período"
+                title="Planificación por período"
+                className={
+                  'nav-item nav-group-button' +
+                  ((view === 'activities' &&
+                    (activitySection === 'sequence' || activitySection === 'indicators')) ||
+                  view === 'settings'
+                    ? ' active'
+                    : '')
+                }
+                aria-expanded={planningOpen}
+                aria-controls="planning-nav-submenu"
+                onClick={(event) => toggleNavGroup('planning', event.currentTarget)}
+              >
+                <CalendarCheck2 size={19} />
+                <span>Planificación por período</span>
+                <ChevronDown
+                  size={15}
+                  className={planningOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {planningOpen && (
+                <div
+                  id="planning-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  <button
+                    type="button"
+                    aria-current={
+                      view === 'activities' && activitySection === 'sequence' ? 'page' : undefined
+                    }
+                    className={
+                      'nav-subitem' +
+                      (view === 'activities' && activitySection === 'sequence' ? ' active' : '')
+                    }
+                    onClick={() => openActivitySection('sequence')}
+                  >
+                    Secuencia didáctica
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={
+                      view === 'activities' && activitySection === 'indicators' ? 'page' : undefined
+                    }
+                    className={
+                      'nav-subitem' +
+                      (view === 'activities' && activitySection === 'indicators' ? ' active' : '')
+                    }
+                    onClick={() => openActivitySection('indicators')}
+                  >
+                    Indicadores de logro
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={view === 'settings' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'settings' ? ' active' : '')}
+                    onClick={() => go('settings')}
+                  >
+                    Configurar períodos (P1–P4)
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="nav-group">
+              <button
+                type="button"
                 aria-label="Actividades"
                 title="Actividades"
-                className={'nav-item nav-group-button' + (view === 'activities' ? ' active' : '')}
+                className={
+                  'nav-item nav-group-button' +
+                  (view === 'activities' &&
+                  (activitySection === 'all' || activitySection === 'criteria')
+                    ? ' active'
+                    : '')
+                }
                 aria-expanded={activitiesOpen}
                 aria-controls="activities-nav-submenu"
                 onClick={(event) => toggleNavGroup('activities', event.currentTarget)}
@@ -549,56 +645,22 @@ export default function RegistroApp({
                     }
                     onClick={() => openActivitySection('all')}
                   >
-                    Períodos<small>P1–P4</small>
-                  </button>
-                  <button
-                    type="button"
-                    aria-current={
-                      view === 'activities' && activitySection === 'sequence' ? 'page' : undefined
-                    }
-                    className={
-                      'nav-subitem' +
-                      (view === 'activities' && activitySection === 'sequence' ? ' active' : '')
-                    }
-                    onClick={() => openActivitySection('sequence')}
-                  >
-                    Secuencia y revisión
+                    Mis actividades
                   </button>
                   {profileConfig.grading.methods.includes('rubric') && (
-                    <>
-                      <button
-                        type="button"
-                        aria-current={
-                          view === 'activities' && activitySection === 'indicators'
-                            ? 'page'
-                            : undefined
-                        }
-                        className={
-                          'nav-subitem' +
-                          (view === 'activities' && activitySection === 'indicators'
-                            ? ' active'
-                            : '')
-                        }
-                        onClick={() => openActivitySection('indicators')}
-                      >
-                        Indicadores de logro
-                      </button>
-                      <button
-                        type="button"
-                        aria-current={
-                          view === 'activities' && activitySection === 'criteria'
-                            ? 'page'
-                            : undefined
-                        }
-                        className={
-                          'nav-subitem' +
-                          (view === 'activities' && activitySection === 'criteria' ? ' active' : '')
-                        }
-                        onClick={() => openActivitySection('criteria')}
-                      >
-                        Plantillas opcionales
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      aria-current={
+                        view === 'activities' && activitySection === 'criteria' ? 'page' : undefined
+                      }
+                      className={
+                        'nav-subitem' +
+                        (view === 'activities' && activitySection === 'criteria' ? ' active' : '')
+                      }
+                      onClick={() => openActivitySection('criteria')}
+                    >
+                      Plantillas de criterios
+                    </button>
                   )}
                 </div>
               )}
@@ -796,7 +858,17 @@ export default function RegistroApp({
           <header className="topbar">
             <div className="breadcrumb">
               Mi registro <ChevronRight size={14} />
-              <strong>{viewLabel[view]}</strong>
+              <strong>
+                {view === 'activities'
+                  ? activitySection === 'sequence'
+                    ? 'Planificación por período · Secuencia'
+                    : activitySection === 'indicators'
+                      ? 'Planificación por período · Indicadores'
+                      : activitySection === 'criteria'
+                        ? 'Actividades · Plantillas de criterios'
+                        : 'Mis actividades'
+                  : viewLabel[view]}
+              </strong>
             </div>
             <div className="topbar-right">
               <span className="year-pill">
