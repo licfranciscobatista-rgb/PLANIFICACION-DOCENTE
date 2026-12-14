@@ -328,3 +328,58 @@ test('Técnico-Profesional pre-carga RA1-RA4, permite copiar lista entre asignat
   assert.equal(profile.district, '15-03');
   assert.equal(profile.schoolCode, '00123');
 });
+
+test('configurar la ficha de un curso conserva su escala y matrícula y valida el grado', async () => {
+  const owner = `course-configuration-${randomUUID()}`;
+  const boot = await service.bootstrap(owner);
+  const created = await service.createCourse(owner, {
+    code: '5B',
+    name: '5.º B · Matemática',
+    educationLevel: 'primaria_c2',
+    gradeLevel: '5.º',
+    section: 'B',
+    subject: 'Matemática',
+    shift: 'matutina',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+  const [student] = await service.importRoster(owner, created.id, [
+    { externalId: 'course-config-student-1', number: 1, name: 'Estudiante de prueba' },
+  ]);
+  const customProfile = defaultProfileForLevel('primaria_c2');
+  customProfile.grading.defaultMethod = 'points';
+  const customized = await service.updateCourse(owner, {
+    courseId: created.id,
+    name: created.name,
+    educationLevel: created.educationLevel,
+    gradeLevel: created.gradeLevel,
+    section: created.section,
+    subject: created.subject,
+    shift: created.shift,
+    evaluationProfile: customProfile,
+  });
+
+  const updated = await service.configureCourse(owner, {
+    courseId: created.id,
+    educationLevel: 'primaria_c2',
+    gradeLevel: '5.º',
+    section: ' b ',
+    subject: 'Matemática',
+    shift: 'vespertina',
+  });
+  assert.equal(updated.name, created.name);
+  assert.equal(updated.section, 'B');
+  assert.equal(updated.shift, 'vespertina');
+  assert.equal(updated.evaluationProfile?.grading.defaultMethod, 'points');
+  assert.deepEqual(updated.students.map((item) => item.id), [student!.id]);
+  assert.equal(customized.evaluationProfile?.grading.defaultMethod, 'points');
+  await assert.rejects(
+    () =>
+      service.configureCourse(owner, {
+        courseId: created.id,
+        educationLevel: 'primaria_c2',
+        gradeLevel: '1.º',
+      }),
+    (error: unknown) => error instanceof AppError && error.code === 'INVALID_COURSE_GRADE',
+  );
+});

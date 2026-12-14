@@ -4,11 +4,8 @@ import { useState } from 'react';
 import {
   ArrowRight,
   BookOpenCheck,
-  Check,
   LoaderCircle,
   Plus,
-  Save,
-  Settings2,
   Table2,
   UsersRound,
 } from 'lucide-react';
@@ -26,7 +23,6 @@ import {
   type EducationLevelKey,
   type SchoolShiftKey,
 } from '@/lib/minerd';
-import { describeEvaluationProfile } from '@/lib/evaluation-profile';
 import { apiPost, errorText } from '@/lib/client';
 import TeacherLedgerPanel from './ledger';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
@@ -34,12 +30,11 @@ import StudentPanel from './students';
 
 const startDefault = PERIOD_START;
 const endDefault = '2027-06-30';
-type InlinePanel = 'attendance' | 'grades' | 'roster' | 'minerd';
+type InlinePanel = 'attendance' | 'grades' | 'roster';
 const blankPanels: Record<InlinePanel, boolean> = {
   attendance: false,
   grades: false,
   roster: false,
-  minerd: false,
 };
 
 export default function CoursesPanel({
@@ -52,7 +47,9 @@ export default function CoursesPanel({
   demo,
   teacherProfile,
   onConfigurePlan,
-  onConfigureActivities,
+  onConfigureCourse,
+  onOpenActivities,
+  onConfigureActivity,
   onPrepareActivity,
 }: {
   courses: Course[];
@@ -64,7 +61,9 @@ export default function CoursesPanel({
   demo: boolean;
   teacherProfile: TeacherProfile;
   onConfigurePlan: (period: string) => void;
-  onConfigureActivities: (courseId: string, activityId?: string) => void;
+  onConfigureCourse: (courseId: string) => void;
+  onOpenActivities: (courseId?: string) => void;
+  onConfigureActivity: (activityId: string, courseId: string) => void;
   onPrepareActivity: (courseId: string) => void;
 }) {
   const [creating, setCreating] = useState(courses.length === 0);
@@ -576,9 +575,9 @@ export default function CoursesPanel({
                   <button
                     type="button"
                     className="button secondary"
-                    onClick={() => onConfigureActivities(selected.id)}
+                    onClick={() => onConfigureCourse(selected.id)}
                   >
-                    Configurar qué se califica
+                    Datos del curso
                   </button>
                 </div>
               </div>
@@ -705,28 +704,13 @@ export default function CoursesPanel({
                   activities={courseActivities}
                   selectedActivityId={gradeActivityId}
                   period={plan.period}
-                  onOpenActivities={() => onConfigureActivities(selected.id)}
-                  onConfigureActivity={(activityId) =>
-                    onConfigureActivities(selected.id, activityId)
-                  }
+                  onOpenActivities={() => onOpenActivities(selected.id)}
+                  onConfigureActivity={(activityId) => onConfigureActivity(activityId, selected.id)}
                   onOpenPlan={() => onConfigurePlan(plan.period)}
                   onChange={onChange}
                 />
               </>,
               'actividad o nota directa',
-            )}
-
-            {details(
-              'minerd',
-              'CONFIGURACIÓN DEL CURSO',
-              'Nivel MINERD, asignatura y escala propia',
-              'Cada curso puede tener su propio nivel (Inicial, Primaria o Secundaria), asignatura y regla de evaluación sin afectar a los demás.',
-              <CourseMinerdEditor
-                key={`${selected.id}:${selected.educationLevel ?? ''}:${selected.subject ?? ''}`}
-                course={selected}
-                onSaved={onChange}
-              />,
-              getEducationLevelSpec(selected.educationLevel)?.shortLabel ?? 'Sin definir',
             )}
 
             {details(
@@ -745,187 +729,5 @@ export default function CoursesPanel({
         </>
       )}
     </>
-  );
-}
-
-function CourseMinerdEditor({ course, onSaved }: { course: Course; onSaved: () => void }) {
-  const [name, setName] = useState(course.name);
-  const [educationLevel, setEducationLevel] = useState<EducationLevelKey | ''>(
-    course.educationLevel ?? '',
-  );
-  const [gradeLevel, setGradeLevel] = useState(course.gradeLevel ?? '');
-  const [section, setSection] = useState(course.section ?? '');
-  const [subject, setSubject] = useState(course.subject ?? '');
-  const [shift, setShift] = useState<SchoolShiftKey | ''>(course.shift ?? '');
-  const [preloadCompetencies, setPreloadCompetencies] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-
-  const spec = educationLevel ? EDUCATION_LEVEL_SPECS[educationLevel] : null;
-  const effectiveProfile =
-    course.evaluationProfile ?? (spec ? defaultProfileForLevel(spec.key) : null);
-
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      const nextLevel = educationLevel || null;
-      await apiPost<Course>('course-update', {
-        courseId: course.id,
-        name,
-        educationLevel: nextLevel,
-        gradeLevel,
-        section,
-        subject,
-        shift: shift || null,
-        evaluationProfile: nextLevel ? defaultProfileForLevel(nextLevel) : null,
-        preloadCompetencies,
-      });
-      setMessage('Configuración MINERD del curso guardada.');
-      onSaved();
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={save}>
-      <div className="form-grid">
-        <label>
-          Nombre visible
-          <input
-            required
-            maxLength={120}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label>
-          Nivel y modalidad (MINERD)
-          <select
-            value={educationLevel}
-            onChange={(event) => {
-              const next = event.target.value as EducationLevelKey | '';
-              setEducationLevel(next);
-              if (next) {
-                const nextSpec = EDUCATION_LEVEL_SPECS[next];
-                if (!nextSpec.grades.includes(gradeLevel)) setGradeLevel(nextSpec.grades[0] ?? '');
-              }
-            }}
-          >
-            <option value="">Usar perfil general de la cuenta</option>
-            {EDUCATION_LEVEL_KEYS.map((key) => (
-              <option key={key} value={key}>
-                {EDUCATION_LEVEL_SPECS[key].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Grado
-          {spec ? (
-            <select value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)}>
-              {spec.grades.map((grade) => (
-                <option key={grade} value={grade}>
-                  {grade}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              maxLength={40}
-              value={gradeLevel}
-              onChange={(event) => setGradeLevel(event.target.value)}
-              placeholder="Ej.: 5.º"
-            />
-          )}
-        </label>
-        <label>
-          Sección
-          <input
-            maxLength={20}
-            value={section}
-            onChange={(event) => setSection(event.target.value.toUpperCase())}
-            placeholder="Ej.: A"
-          />
-        </label>
-        <label>
-          Asignatura o área
-          <input
-            list="minerd-subjects-edit-list"
-            maxLength={120}
-            value={subject}
-            onChange={(event) => setSubject(event.target.value)}
-            placeholder="Ej.: Matemática"
-          />
-          <datalist id="minerd-subjects-edit-list">
-            {COMMON_MINERD_SUBJECTS.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </datalist>
-        </label>
-        <label>
-          Tanda
-          <select
-            value={shift}
-            onChange={(event) => setShift(event.target.value as SchoolShiftKey | '')}
-          >
-            <option value="">Sin especificar</option>
-            {SCHOOL_SHIFT_KEYS.map((key) => (
-              <option key={key} value={key}>
-                {SCHOOL_SHIFT_LABELS[key]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {spec && (
-        <div className="notice" role="status">
-          <div>
-            <strong>
-              <Settings2 size={15} /> {spec.label}
-            </strong>
-            <p className="muted">{spec.summary}</p>
-            {effectiveProfile && (
-              <small className="muted">{describeEvaluationProfile(effectiveProfile)}</small>
-            )}
-          </div>
-        </div>
-      )}
-      {spec && (
-        <label className="check-label">
-          <input
-            type="checkbox"
-            checked={preloadCompetencies}
-            onChange={(event) => setPreloadCompetencies(event.target.checked)}
-          />
-          Si este curso aún no tiene competencias específicas, cargar automáticamente{' '}
-          {spec.usesLearningOutcomes ? 'RA1–RA4' : 'C1–C4'}
-        </label>
-      )}
-      {error && (
-        <div className="notice warning" role="alert">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div className="notice success" role="status">
-          <Check size={15} /> {message}
-        </div>
-      )}
-      <div className="toolbar">
-        <button type="submit" className="button primary" disabled={busy}>
-          {busy ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />} Guardar
-          configuración del curso
-        </button>
-      </div>
-    </form>
   );
 }

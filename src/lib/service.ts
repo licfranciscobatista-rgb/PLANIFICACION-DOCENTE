@@ -533,6 +533,14 @@ const courseUpdateSchema = z.object({
   evaluationProfile: evaluationProfileConfigSchema.nullable().optional(),
   preloadCompetencies: z.boolean().optional(),
 });
+const configureCourseSchema = z.object({
+  courseId: uid,
+  educationLevel: educationLevelKeySchema,
+  gradeLevel: z.string().trim().min(1).max(40),
+  section: z.string().trim().max(20).optional().default(''),
+  subject: z.string().trim().max(120).optional().default(''),
+  shift: schoolShiftKeySchema.nullable().optional(),
+});
 const teacherProfileSchema = z.object({
   revision: z.number().int().min(0),
   profile: z.object({
@@ -2204,6 +2212,73 @@ export class RegistroService {
         },
         {
           name: after.name,
+          educationLevel: after.educationLevel,
+          gradeLevel: after.gradeLevel,
+          section: after.section,
+          subject: after.subject,
+          shift: after.shift,
+        },
+      );
+      return after;
+    });
+  }
+
+  async configureCourse(ownerId: string, input: unknown): Promise<Course> {
+    const value = parse(configureCourseSchema, input);
+    await this.ensureOwner(ownerId);
+    const spec = getEducationLevelSpec(value.educationLevel);
+    if (!spec?.grades.includes(value.gradeLevel))
+      throw new AppError(
+        400,
+        'El grado seleccionado no pertenece al nivel educativo del curso.',
+        'INVALID_COURSE_GRADE',
+      );
+    return this.db.transaction(async (tx) => {
+      const existing = (
+        await tx.query(
+          'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile FROM courses WHERE owner_id=$1 AND id=$2 FOR UPDATE',
+          [ownerId, value.courseId],
+        )
+      ).rows[0];
+      if (!existing) throw new AppError(404, 'No se encontró el curso.');
+      const section = value.section.trim().toUpperCase();
+      const subject = value.subject.trim();
+      const shift: SchoolShiftKey | null = value.shift ?? null;
+      await tx.query(
+        'UPDATE courses SET education_level=$3,grade_level=$4,section=$5,subject=$6,shift=$7 WHERE owner_id=$1 AND id=$2',
+        [ownerId, value.courseId, value.educationLevel, value.gradeLevel, section, subject, shift],
+      );
+      const students = (
+        await tx.query(
+          'SELECT id,course_id,external_id,number,name,active FROM students WHERE owner_id=$1 AND course_id=$2 ORDER BY number,id',
+          [ownerId, value.courseId],
+        )
+      ).rows.map(student);
+      const after: Course = {
+        id: str(existing.id),
+        code: str(existing.code),
+        name: str(existing.name),
+        educationLevel: value.educationLevel,
+        gradeLevel: value.gradeLevel,
+        section,
+        subject,
+        shift,
+        evaluationProfile: json(existing.evaluation_profile, null),
+        students,
+      };
+      await this.log(
+        tx,
+        ownerId,
+        'course.academic-configuration-updated',
+        value.courseId,
+        {
+          educationLevel: existing.education_level,
+          gradeLevel: str(existing.grade_level),
+          section: str(existing.section),
+          subject: str(existing.subject),
+          shift: existing.shift,
+        },
+        {
           educationLevel: after.educationLevel,
           gradeLevel: after.gradeLevel,
           section: after.section,
