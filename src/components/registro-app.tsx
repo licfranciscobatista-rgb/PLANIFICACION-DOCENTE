@@ -19,6 +19,7 @@ import {
   House,
   LoaderCircle,
   LogOut,
+  Search,
   Settings2,
   ShieldCheck,
   Table2,
@@ -186,6 +187,21 @@ export default function RegistroApp({
     'reports',
     'executive-report',
   ].includes(view);
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [quickJumpQuery, setQuickJumpQuery] = useState('');
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setQuickJumpOpen((current) => !current);
+        setQuickJumpQuery('');
+      } else if (event.key === 'Escape') {
+        setQuickJumpOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const effectiveTeacherName = data?.teacherProfile.fullName || teacherName;
   const viewLabel: Record<View, string> = {
     home: 'Inicio',
@@ -720,7 +736,7 @@ export default function RegistroApp({
                 title="Calificaciones"
                 className={
                   'nav-item nav-group-button' +
-                  (['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(view)
+                  (['grades', 'quick-grades', 'general', 'recovery'].includes(view)
                     ? ' active'
                     : '')
                 }
@@ -743,7 +759,6 @@ export default function RegistroApp({
                 >
                   {(
                     [
-                      ['settings', 'Plan de evaluación'],
                       ['grades', 'Calificar'],
                       ['general', 'Libro de calificaciones'],
                       ['recovery', 'Recuperación y cierre anual'],
@@ -857,7 +872,15 @@ export default function RegistroApp({
         <div className="app-main">
           <header className="topbar">
             <div className="breadcrumb">
-              Mi registro <ChevronRight size={14} />
+              <button
+                type="button"
+                className="breadcrumb-home-link"
+                onClick={() => go('home')}
+                title="Volver a Inicio"
+              >
+                Mi registro
+              </button>{' '}
+              <ChevronRight size={14} />
               <strong>
                 {view === 'activities'
                   ? activitySection === 'sequence'
@@ -867,10 +890,25 @@ export default function RegistroApp({
                       : activitySection === 'criteria'
                         ? 'Actividades · Plantillas de criterios'
                         : 'Mis actividades'
-                  : viewLabel[view]}
+                  : view === 'settings'
+                    ? 'Planificación por período · Configurar períodos (P1–P4)'
+                    : viewLabel[view]}
               </strong>
             </div>
             <div className="topbar-right">
+              <button
+                type="button"
+                className="quick-jump-trigger"
+                onClick={() => {
+                  setQuickJumpOpen(true);
+                  setQuickJumpQuery('');
+                }}
+                title="Salto rápido a cualquier módulo o curso (Ctrl+K)"
+              >
+                <Search size={14} />
+                <span>Ir rápido…</span>
+                <kbd>Ctrl+K</kbd>
+              </button>
               <span className="year-pill">
                 {(
                   data?.teacherProfile.schoolYear ??
@@ -1229,6 +1267,233 @@ export default function RegistroApp({
             <span>Los guardados se confirman con un comprobante.</span>
           </footer>
         </div>
+        {quickJumpOpen && (
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setQuickJumpOpen(false);
+            }}
+          >
+            <section
+              className="quick-jump-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Salto rápido a módulos y cursos"
+            >
+              {(() => {
+                const items: {
+                  id: string;
+                  group: string;
+                  label: string;
+                  hint?: string;
+                  run: () => void;
+                }[] = [
+                  {
+                    id: 'home',
+                    group: 'Hub central',
+                    label: 'Inicio',
+                    hint: 'Clases de hoy y alertas vencidas',
+                    run: () => go('home'),
+                  },
+                  {
+                    id: 'activities:all',
+                    group: 'Planificación · Actividades',
+                    label: 'Mis actividades',
+                    hint: 'Crear actividad o examen',
+                    run: () => openActivitySection('all'),
+                  },
+                  {
+                    id: 'activities:criteria',
+                    group: 'Planificación · Actividades',
+                    label: 'Plantillas de criterios',
+                    hint: 'Criterios reutilizables para rúbricas',
+                    run: () => openActivitySection('criteria'),
+                  },
+                  {
+                    id: 'activities:sequence',
+                    group: 'Planificación por período',
+                    label: 'Secuencia didáctica',
+                    run: () => openActivitySection('sequence'),
+                  },
+                  {
+                    id: 'activities:indicators',
+                    group: 'Planificación por período',
+                    label: 'Indicadores de logro',
+                    run: () => openActivitySection('indicators'),
+                  },
+                  {
+                    id: 'settings',
+                    group: 'Planificación por período',
+                    label: 'Configurar períodos (P1–P4)',
+                    hint: 'Períodos, pesos y competencias específicas',
+                    run: () => go('settings'),
+                  },
+                  {
+                    id: 'attendance',
+                    group: 'Registro · Asistencia',
+                    label: 'Asistencia · Registro diario',
+                    run: () => go('attendance'),
+                  },
+                  {
+                    id: 'attendance-summary',
+                    group: 'Registro · Asistencia',
+                    label: 'Asistencia · Registro oficial mensual',
+                    run: () => go('attendance-summary'),
+                  },
+                  {
+                    id: 'attendance-weekly',
+                    group: 'Registro · Asistencia',
+                    label: 'Asistencia · Resumen semanal',
+                    run: () => go('attendance-weekly'),
+                  },
+                  {
+                    id: 'grades',
+                    group: 'Registro · Calificaciones',
+                    label: 'Calificar',
+                    hint: 'Captura rápida de notas',
+                    run: () => go('grades'),
+                  },
+                  {
+                    id: 'general',
+                    group: 'Registro · Calificaciones',
+                    label: 'Libro de calificaciones',
+                    hint: 'Consolidado y exportar Excel (CSV)',
+                    run: () => go('general'),
+                  },
+                  {
+                    id: 'recovery',
+                    group: 'Registro · Calificaciones',
+                    label: 'Recuperación y cierre anual',
+                    hint: 'RP1–RP4, CF, Completivo y Extraordinario',
+                    run: () => go('recovery'),
+                  },
+                  {
+                    id: 'courses',
+                    group: 'Cursos y Estudiantes',
+                    label: 'Administrar cursos',
+                    run: () => go('courses'),
+                  },
+                  {
+                    id: 'course-config',
+                    group: 'Cursos y Estudiantes',
+                    label: 'Configurar cursos',
+                    run: () => go('course-config'),
+                  },
+                  {
+                    id: 'students-general',
+                    group: 'Cursos y Estudiantes',
+                    label: 'Estudiantes · Lista general',
+                    run: () => go('students-general'),
+                  },
+                  {
+                    id: 'teacher-profile',
+                    group: 'Docente',
+                    label: 'Perfil docente',
+                    run: () => go('teacher-profile'),
+                  },
+                  {
+                    id: 'timetable',
+                    group: 'Docente',
+                    label: 'Mi jornada (horario)',
+                    run: () => go('timetable'),
+                  },
+                  {
+                    id: 'reports',
+                    group: 'Informes',
+                    label: 'Informe por estudiante',
+                    run: () => go('reports'),
+                  },
+                  {
+                    id: 'executive-report',
+                    group: 'Informes',
+                    label: 'Reporte a Dirección',
+                    run: () => go('executive-report'),
+                  },
+                  {
+                    id: 'history',
+                    group: 'Herramientas',
+                    label: 'Historial y respaldo',
+                    run: () => go('history'),
+                  },
+                  ...(data?.courses ?? []).map((item) => ({
+                    id: `course:${item.id}`,
+                    group: 'Cambiar a curso',
+                    label: `${item.code} · ${item.name}`,
+                    hint: `${item.students.length} estudiantes`,
+                    run: () => {
+                      setCourseId(item.id);
+                      if (view === 'home' || view === 'courses') go('grades', item.id);
+                    },
+                  })),
+                ];
+                const needle = quickJumpQuery.trim().toLowerCase();
+                const filtered = needle
+                  ? items.filter((item) =>
+                      `${item.label} ${item.group} ${item.hint ?? ''}`
+                        .toLowerCase()
+                        .includes(needle),
+                    )
+                  : items;
+                return (
+                  <>
+                    <div className="quick-jump-head">
+                      <Search size={16} />
+                      <input
+                        autoFocus
+                        type="text"
+                        className="quick-jump-input"
+                        placeholder="Ir a un módulo o curso… (ej. Calificar, Examen, Recuperación, 2.º A)"
+                        value={quickJumpQuery}
+                        onChange={(event) => setQuickJumpQuery(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && filtered[0]) {
+                            event.preventDefault();
+                            filtered[0].run();
+                            setQuickJumpOpen(false);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="Cerrar salto rápido"
+                        onClick={() => setQuickJumpOpen(false)}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                    <div className="quick-jump-list" role="listbox">
+                      {filtered.length ? (
+                        filtered.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="quick-jump-item"
+                            onClick={() => {
+                              item.run();
+                              setQuickJumpOpen(false);
+                            }}
+                          >
+                            <div>
+                              <strong>{item.label}</strong>
+                              {item.hint && <small>{item.hint}</small>}
+                            </div>
+                            <span className="quick-jump-group">{item.group}</span>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="muted quick-jump-empty">
+                          No hay módulos o cursos que coincidan con «{quickJumpQuery}».
+                        </p>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+            </section>
+          </div>
+        )}
       </div>
     </EvaluationProfileContext.Provider>
   );
