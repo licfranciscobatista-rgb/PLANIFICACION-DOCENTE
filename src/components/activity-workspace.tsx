@@ -1026,7 +1026,12 @@ export function ActivityWorkspace({
           (sourceActivity?.evaluationPurpose
             ? PURPOSE_LABELS[sourceActivity.evaluationPurpose]
             : ''),
-        instrument: evaluation.scoringMode === 'points' ? 'Puntaje directo' : '',
+        instrument:
+          evaluation.scoringMode === 'points'
+            ? category === 'exam'
+              ? 'Prueba escrita (calificación directa)'
+              : 'Puntaje directo'
+            : '',
         scoringMode: evaluation.scoringMode,
         competency: evaluation.competency ?? null,
         ...(evaluation.indicatorText ? { indicator: evaluation.indicatorText } : {}),
@@ -3236,17 +3241,16 @@ function ActivityDrawer({
 }) {
   const profile = useEvaluationProfile();
   const isExamCategory = category === 'exam';
-  const allowedMethods = SCORING_METHODS.filter(
-    (method) =>
-      isMethodAllowed(profile, method) &&
-      (!isExamCategory || method !== 'rubric' || !isMethodAllowed(profile, 'points')),
-  );
+  const usesCompetencyGrading =
+    profile.periodGrade === 'specific_competencies' || profile.periodGrade === 'by_competency';
+  const allowedMethods = isExamCategory
+    ? (['points'] as ScoringMethod[])
+    : SCORING_METHODS.filter((method) => isMethodAllowed(profile, method));
   useEffect(() => {
-    if (isExamCategory && scoringMode === 'rubric' && isMethodAllowed(profile, 'points')) {
+    if (isExamCategory && scoringMode !== 'points') {
       setScoringMode('points');
     }
-  }, [isExamCategory, scoringMode, profile, setScoringMode]);
-  const usesCategories = profile.periodGrade === 'weighted_categories';
+  }, [isExamCategory, scoringMode, setScoringMode]);
   const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(() =>
     courseScopeId ? [courseScopeId] : courses.map((item) => item.id),
   );
@@ -3794,23 +3798,21 @@ function ActivityDrawer({
                     bitácora.
                   </small>
                 </label>
-                {usesCategories && (
-                  <label>
-                    Categoría de evaluación
-                    <select
-                      value={category}
-                      disabled={alreadyCreated}
-                      onChange={(event) => setCategory(event.target.value as ActivityCategoryKey)}
-                    >
-                      {options.map((item) => (
-                        <option key={item.key} value={item.key}>
-                          {item.label}
-                        </option>
-                      ))}
-                      <option value="extra">Puntos extra</option>
-                    </select>
-                  </label>
-                )}
+                <label>
+                  Tipo de actividad
+                  <select
+                    value={category}
+                    disabled={alreadyCreated}
+                    onChange={(event) => setCategory(event.target.value as ActivityCategoryKey)}
+                  >
+                    {options.map((item) => (
+                      <option key={item.key} value={item.key}>
+                        {item.label}
+                      </option>
+                    ))}
+                    <option value="extra">Puntos extra</option>
+                  </select>
+                </label>
               </div>
               {allowedMethods.length > 1 ? (
                 <div className="activity-method-picker">
@@ -3839,18 +3841,15 @@ function ActivityDrawer({
                       </button>
                     ))}
                   </div>
-                  {isExamCategory && (
-                    <small className="muted">
-                      Los exámenes se califican con puntaje directo (sin indicadores de logro).
-                    </small>
-                  )}
                 </div>
               ) : (
                 <p className="muted">
                   {isExamCategory ? (
                     <>
-                      Método para exámenes: <strong>{METHOD_LABELS[scoringMode]}</strong> (sin
-                      indicadores de logro).
+                      <strong>Examen · Calificación directa</strong> (0 a {max} pts, sin rúbrica).{' '}
+                      {usesCompetencyGrading
+                        ? `El sistema convierte automáticamente el puntaje al avance de la competencia seleccionada en ${period}.`
+                        : 'La nota entra directo al registro del período.'}
                     </>
                   ) : (
                     <>
@@ -4457,28 +4456,8 @@ function ActivityDrawer({
               />
             )}
             <details className="activity-advanced-options">
-              <summary>
-                Opciones adicionales ·{' '}
-                {usesCategories ? 'secuencia y consigna' : 'categoría, secuencia y consigna'}
-              </summary>
+              <summary>Opciones adicionales · secuencia y consigna</summary>
               <div className="activity-advanced-grid">
-                {!usesCategories && (
-                  <label>
-                    Categoría de respaldo
-                    <select
-                      value={category}
-                      disabled={alreadyCreated}
-                      onChange={(event) => setCategory(event.target.value as ActivityCategoryKey)}
-                    >
-                      {options.map((item) => (
-                        <option key={item.key} value={item.key}>
-                          {item.label}
-                        </option>
-                      ))}
-                      <option value="extra">Puntos extra</option>
-                    </select>
-                  </label>
-                )}
                 {!linkedSequence && (
                   <label>
                     Vínculo con la secuencia
