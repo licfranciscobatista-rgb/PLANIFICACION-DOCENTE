@@ -13040,56 +13040,45 @@ a.button {
   margin-bottom: 0.4rem;
 }
 
-/* Home overdue activities & bitacora (compact sleek strip + focus modal) */
-.home-overdue-strip {
+/* Home overdue activities & bitacora (small compact reminder pills + focus modal) */
+.home-overdue-pills {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 14px;
-  margin-bottom: 14px;
-  border: 1px solid rgba(183, 121, 31, 0.28);
-  border-radius: 12px;
-  background: var(--panel);
-  font-size: 13px;
-}
-.home-overdue-strip-info {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
-  color: var(--ink);
+  margin-bottom: 12px;
 }
-.home-overdue-strip-info svg {
-  color: #b7791f;
-  flex: none;
-}
-.home-overdue-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #d69e2e;
-  flex: none;
-}
-.home-overdue-strip-btn {
+.home-overdue-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid rgba(183, 121, 31, 0.34);
   border-radius: 999px;
-  background: var(--bg);
+  background: var(--panel);
   color: var(--ink);
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-.home-overdue-strip-btn:hover,
-.home-overdue-strip-btn:focus-visible {
+.home-overdue-pill svg {
+  color: #b7791f;
+  flex: none;
+}
+.home-overdue-pill:hover,
+.home-overdue-pill:focus-visible {
   border-color: var(--teal);
-  color: var(--teal-dark);
   background: var(--teal-pale);
+  color: var(--teal-dark);
+}
+.home-overdue-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #d69e2e;
+  flex: none;
 }
 .home-overdue-modal {
   width: min(760px, calc(100vw - 32px));

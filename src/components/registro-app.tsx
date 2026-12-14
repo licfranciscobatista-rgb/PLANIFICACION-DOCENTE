@@ -1830,37 +1830,48 @@ function OverdueActivitiesPanel({
     }
   }
 
-  const oldestDate = overdue[0]?.date;
+  const groupedByCourse = new Map<string, { code: string; count: number; firstTitle: string }>();
+  for (const item of overdue) {
+    const code = courseById.get(item.courseId)?.code ?? 'Curso';
+    const existing = groupedByCourse.get(item.courseId);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      groupedByCourse.set(item.courseId, { code, count: 1, firstTitle: item.title });
+    }
+  }
+  const reminderButtons = [...groupedByCourse.entries()];
 
   return (
     <>
-      <div className="home-overdue-strip" role="status" aria-live="polite">
-        <div className="home-overdue-strip-info">
-          <span className="home-overdue-dot" aria-hidden="true" />
-          <Clock3 size={15} />
-          <span>
-            <strong>
-              {overdue.length}{' '}
-              {overdue.length === 1
-                ? 'actividad pendiente por calificar'
-                : 'actividades pendientes por calificar'}
-            </strong>
-            {oldestDate && (
-              <span className="muted"> · fecha propuesta más antigua: {formatDate(oldestDate)}</span>
-            )}
-          </span>
-        </div>
-        <button
-          type="button"
-          className="home-overdue-strip-btn"
-          onClick={() => {
-            setError('');
-            setDrawerOpen(true);
-          }}
-        >
-          Revisar ({overdue.length})
-          <ChevronRight size={14} />
-        </button>
+      <div
+        className="home-overdue-pills"
+        role="region"
+        aria-label="Recordatorios de actividades por calificar"
+      >
+        {reminderButtons.map(([cid, info]) => (
+          <button
+            key={cid}
+            type="button"
+            className="home-overdue-pill"
+            title={`${info.code}: ${info.count === 1 ? info.firstTitle : `${info.count} actividades pendientes por calificar`}`}
+            onClick={() => {
+              setError('');
+              setDrawerOpen(true);
+            }}
+          >
+            <span className="home-overdue-dot" aria-hidden="true" />
+            <Clock3 size={13} />
+            <span>
+              <strong>{info.code}</strong> ·{' '}
+              {info.count === 1
+                ? info.firstTitle.length > 26
+                  ? `${info.firstTitle.slice(0, 26)}…`
+                  : info.firstTitle
+                : `${info.count} por calificar`}
+            </span>
+          </button>
+        ))}
       </div>
 
       {drawerOpen && (
