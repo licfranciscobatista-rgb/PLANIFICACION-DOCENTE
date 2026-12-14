@@ -540,6 +540,67 @@ export default function RegistroApp({
             <div className="nav-group">
               <button
                 type="button"
+                aria-label="Actividades"
+                title="Actividades"
+                className={
+                  'nav-item nav-group-button' +
+                  (view === 'activities' &&
+                  (activitySection === 'all' || activitySection === 'criteria')
+                    ? ' active'
+                    : '')
+                }
+                aria-expanded={activitiesOpen}
+                aria-controls="activities-nav-submenu"
+                onClick={(event) => toggleNavGroup('activities', event.currentTarget)}
+              >
+                <BookOpenCheck size={19} />
+                <span>Actividades</span>
+                <small className="nav-phase" aria-hidden="true" data-phase="02"></small>
+                <ChevronDown
+                  size={15}
+                  className={activitiesOpen ? 'nav-chevron open' : 'nav-chevron'}
+                />
+              </button>
+              {activitiesOpen && (
+                <div
+                  id="activities-nav-submenu"
+                  className="nav-submenu"
+                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
+                >
+                  <button
+                    type="button"
+                    aria-current={
+                      view === 'activities' && activitySection === 'all' ? 'page' : undefined
+                    }
+                    className={
+                      'nav-subitem' +
+                      (view === 'activities' && activitySection === 'all' ? ' active' : '')
+                    }
+                    onClick={() => openActivitySection('all')}
+                  >
+                    Mis actividades
+                  </button>
+                  {profileConfig.grading.methods.includes('rubric') && (
+                    <button
+                      type="button"
+                      aria-current={
+                        view === 'activities' && activitySection === 'criteria' ? 'page' : undefined
+                      }
+                      className={
+                        'nav-subitem' +
+                        (view === 'activities' && activitySection === 'criteria' ? ' active' : '')
+                      }
+                      onClick={() => openActivitySection('criteria')}
+                    >
+                      Plantillas de criterios
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="nav-group">
+              <button
+                type="button"
                 aria-label="Planificación por período"
                 title="Planificación por período"
                 className={
@@ -601,67 +662,6 @@ export default function RegistroApp({
                   >
                     Configurar períodos (P1–P4)
                   </button>
-                </div>
-              )}
-            </div>
-            <div className="nav-group">
-              <button
-                type="button"
-                aria-label="Actividades"
-                title="Actividades"
-                className={
-                  'nav-item nav-group-button' +
-                  (view === 'activities' &&
-                  (activitySection === 'all' || activitySection === 'criteria')
-                    ? ' active'
-                    : '')
-                }
-                aria-expanded={activitiesOpen}
-                aria-controls="activities-nav-submenu"
-                onClick={(event) => toggleNavGroup('activities', event.currentTarget)}
-              >
-                <BookOpenCheck size={19} />
-                <span>Actividades</span>
-                <small className="nav-phase" aria-hidden="true" data-phase="02"></small>
-                <ChevronDown
-                  size={15}
-                  className={activitiesOpen ? 'nav-chevron open' : 'nav-chevron'}
-                />
-              </button>
-              {activitiesOpen && (
-                <div
-                  id="activities-nav-submenu"
-                  className="nav-submenu"
-                  style={{ '--nav-popover-top': `${navPopoverTop}px` } as CSSProperties}
-                >
-                  <button
-                    type="button"
-                    aria-current={
-                      view === 'activities' && activitySection === 'all' ? 'page' : undefined
-                    }
-                    className={
-                      'nav-subitem' +
-                      (view === 'activities' && activitySection === 'all' ? ' active' : '')
-                    }
-                    onClick={() => openActivitySection('all')}
-                  >
-                    Mis actividades
-                  </button>
-                  {profileConfig.grading.methods.includes('rubric') && (
-                    <button
-                      type="button"
-                      aria-current={
-                        view === 'activities' && activitySection === 'criteria' ? 'page' : undefined
-                      }
-                      className={
-                        'nav-subitem' +
-                        (view === 'activities' && activitySection === 'criteria' ? ' active' : '')
-                      }
-                      onClick={() => openActivitySection('criteria')}
-                    >
-                      Plantillas de criterios
-                    </button>
-                  )}
                 </div>
               )}
             </div>
