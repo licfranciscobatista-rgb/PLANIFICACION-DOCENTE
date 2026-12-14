@@ -12,6 +12,7 @@ import {
   computeCourseBenchmark,
   filterFollowupsForAudience,
   gradedActivities,
+  isGeneratedStudentId,
   neighbours,
   periodGrade,
   studentRadarData,
@@ -186,6 +187,13 @@ test('las actividades calificadas excluyen las pendientes y van de la más recie
     list.map((item) => item.title),
     ['Proyecto', 'Examen'],
   );
+});
+
+test('el identificador creado al importar desde Excel se reconoce y la matrícula real no', () => {
+  assert.equal(isGeneratedStudentId('workbook-5A-df5f2003b55fd59cbaaa2512'), true);
+  assert.equal(isGeneratedStudentId('workbook-1RO-SEC-0123456789abcdef01234567'), true);
+  for (const real of ['E-1', '20231234', '5A-01', 'workbook', 'workbook-5A-corto', 'MAT-2026-015'])
+    assert.equal(isGeneratedStudentId(real), false, real);
 });
 
 test('anterior y siguiente siguen el número de lista', () => {

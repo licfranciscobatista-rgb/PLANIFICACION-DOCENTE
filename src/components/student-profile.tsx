@@ -35,6 +35,7 @@ import {
   attendanceEvents,
   filterFollowupsForAudience,
   gradedActivities,
+  isGeneratedStudentId,
   neighbours,
   numericPeriodScore,
   pendingActivities,
@@ -327,7 +328,9 @@ function StudentProfileContent({
             <p className="eyebrow">ESTUDIANTES · PERFIL 360° · {course.code}</p>
             <h1 id="student-profile-title">{student.name}</h1>
             <p className="muted">
-              N.º {student.number} · ID {student.externalId} · {course.name}
+              N.º {student.number}
+              {isGeneratedStudentId(student.externalId) ? '' : ` · ID ${student.externalId}`} ·{' '}
+              {course.name}
             </p>
           </div>
           <span className={'pill ' + (student.active ? '' : 'provisional')}>
@@ -470,7 +473,8 @@ function StudentProfileContent({
           <div className="profile-formal-student">
             <strong>{student.name}</strong>
             <span>
-              Curso {course.code} ({course.name}) · N.º {student.number} · ID {student.externalId}
+              Curso {course.code} ({course.name}) · N.º {student.number}
+              {isGeneratedStudentId(student.externalId) ? '' : ` · ID ${student.externalId}`}
             </span>
             <span>
               Período {report.plan.period} ({formatDate(report.plan.startDate)} al{' '}
