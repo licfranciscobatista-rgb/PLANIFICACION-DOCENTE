@@ -343,6 +343,9 @@ export async function POST(req: NextRequest) {
       case 'course-update':
         data = await service.updateCourse(owner, body.input);
         break;
+      case 'configure-course':
+        data = await service.configureCourse(owner, body.input);
+        break;
       case 'evaluation-profile':
         data = await service.saveEvaluationProfile(owner, body.input);
         break;

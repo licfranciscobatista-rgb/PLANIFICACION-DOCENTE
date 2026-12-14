@@ -10325,6 +10325,54 @@ input[type='checkbox'] {
   color: var(--muted);
   margin-top: 9px;
 }
+.course-academic-settings {
+  padding: 20px;
+  margin-bottom: 16px;
+}
+.course-academic-form {
+  display: grid;
+  gap: 16px;
+  padding-top: 18px;
+}
+.course-academic-form .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.course-academic-form label > small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.45;
+}
+.course-academic-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.course-academic-actions > small {
+  color: var(--muted);
+}
+.activity-course-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 4px 0;
+}
+.activity-course-actions .pill {
+  max-width: 100%;
+  font-size: 9px;
+  white-space: normal;
+}
+.activity-course-actions .text-button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  font-size: 10px;
+  padding: 3px 0;
+}
 @media (max-width: 760px) {
   .course-config-heading,
   .course-config-period-heading,
@@ -10348,6 +10396,16 @@ input[type='checkbox'] {
   .course-config-timetable,
   .course-config-workspace {
     padding: 14px;
+  }
+  .course-academic-settings {
+    padding: 14px;
+  }
+  .course-academic-form .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .course-academic-actions {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 @media (max-width: 430px) {

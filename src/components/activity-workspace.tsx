@@ -630,7 +630,6 @@ export function ActivityWorkspace({
   onConfigure,
   onChange,
   onGrade,
-  onOpenCourseConfiguration,
 }: {
   courses: Bootstrap['courses'];
   activities: Activity[];
@@ -646,7 +645,6 @@ export function ActivityWorkspace({
   coursePlanToPrepare?: CourseSequencePlanView | null;
   onCoursePlanPrepared?: () => void;
   onConsumeConfigureActivity?: () => void;
-  onOpenCourseConfiguration?: (courseId: string) => void;
   onPeriod: (period: string) => void;
   onSection: (section: Section) => void;
   onConfigure: (period: string) => void;
@@ -682,6 +680,8 @@ export function ActivityWorkspace({
   const [showCriterionForm, setShowCriterionForm] = useState(false);
   const [activityBusy, setActivityBusy] = useState(false);
   const [activityError, setActivityError] = useState('');
+  const [gradingBusyId, setGradingBusyId] = useState<string | null>(null);
+  const [gradingError, setGradingError] = useState('');
   const [activityRequestId, setActivityRequestId] = useState(newId);
   const [pendingCreatedActivities, setPendingCreatedActivities] = useState<Activity[] | null>(null);
   const pendingCreatedActivity = pendingCreatedActivities?.[0] ?? null;
@@ -1047,6 +1047,24 @@ export function ActivityWorkspace({
     }
   }
 
+  async function setIncludedForGrading(activity: Activity, active: boolean) {
+    setGradingBusyId(activity.id);
+    setGradingError('');
+    try {
+      await apiPost<Activity>('activity-grading-state', {
+        activityId: activity.id,
+        revision: activity.revision,
+        active,
+        requestId: newId(),
+      });
+      onChange();
+    } catch (error) {
+      setGradingError(errorText(error));
+    } finally {
+      setGradingBusyId(null);
+    }
+  }
+
   async function importSequence(file?: File) {
     if (!file) return;
     setFileBusy(true);
@@ -1402,19 +1420,10 @@ export function ActivityWorkspace({
       {courseScopeId && (
         <div className="notice course-scope-notice">
           <div>
-            <strong>Espacio de {selectedCourseCode ?? 'este curso'}.</strong> Prepara aquí una
-            actividad solo para este curso. Al guardarla, decide en Configurar cursos si contará
-            para sus notas.
+            <strong>Espacio de {selectedCourseCode ?? 'este curso'}.</strong> Prepara aquí sus
+            actividades. En esta sección también decides si cada una se incluye en las
+            calificaciones del curso.
           </div>
-          {onOpenCourseConfiguration && (
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => onOpenCourseConfiguration(courseScopeId)}
-            >
-              Configurar curso
-            </button>
-          )}
         </div>
       )}
       {visibleSection !== 'all' && (
@@ -1729,8 +1738,11 @@ export function ActivityWorkspace({
               plan={periodPlan}
               criteria={criteria}
               sequenceReviewed={sequenceDraft.reviewed}
+              gradingBusyId={gradingBusyId}
+              gradingError={gradingError}
               onReviewSequence={() => onSection('sequence')}
               onConfigure={setShowEvaluation}
+              onToggleGrading={(activity, active) => void setIncludedForGrading(activity, active)}
               onGrade={onGrade}
               onCreate={() => {
                 if (!canCreateInPeriod) return;
@@ -4023,8 +4035,11 @@ function ActivityList({
   courses,
   plan,
   sequenceReviewed,
+  gradingBusyId,
+  gradingError,
   onReviewSequence,
   onConfigure,
+  onToggleGrading,
   onGrade,
   onCreate,
   onPrepareSequence,
@@ -4039,8 +4054,11 @@ function ActivityList({
   plan: EvaluationPlan;
   criteria: EvaluationCriterion[];
   sequenceReviewed: boolean;
+  gradingBusyId: string | null;
+  gradingError: string;
   onReviewSequence: () => void;
   onConfigure: (activity: Activity) => void;
+  onToggleGrading: (activity: Activity, active: boolean) => void;
   onGrade: (activityId: string, courseId: string) => void;
   onCreate: () => void;
   onPrepareSequence: (item: SequenceActivity) => void;
@@ -4053,14 +4071,19 @@ function ActivityList({
         <div>
           <h2>Actividades del período</h2>
           <p className="muted">
-            Prepara cada actividad una sola vez para el curso. Al calificar se abre una matriz con
-            toda su lista: cada estudiante ocupa una fila y el grupo se guarda en conjunto.
+            Prepara cada actividad para uno o varios cursos. Aquí ajustas su valoración y decides
+            por curso si entra al libro; al calificar, la matriz incluye toda la lista del curso.
           </p>
         </div>
         <span className="pill">
           {activities.length} evaluaciones · {plannedActivities.length} por preparar
         </span>
       </div>
+      {gradingError && (
+        <div className="notice warning" role="alert">
+          No se pudo actualizar su uso en calificaciones: {gradingError}
+        </div>
+      )}
       <div className="table-wrap">
         <table className="data-table activity-table">
           <thead>
@@ -4069,7 +4092,7 @@ function ActivityList({
               <th>Actividad y categoría</th>
               <th>Valoración</th>
               <th>Indicadores y criterios</th>
-              <th>Calificar lista del curso</th>
+              <th>Uso por curso</th>
             </tr>
           </thead>
           <tbody>
@@ -4163,23 +4186,52 @@ function ActivityList({
                                 : item.id === activity.id),
                           );
                           const ready = target && isActivityEvaluationReady(target);
+                          const included = target?.activeForGrading ?? true;
                           return (
-                            <button
-                              className="text-button"
-                              type="button"
-                              key={course.id}
-                              onClick={() => target && onGrade(target.id, course.id)}
-                              disabled={!ready}
-                              title={
-                                !target
-                                  ? 'Actividad no disponible en este curso'
-                                  : !ready
-                                    ? 'Configura cómo se calificará antes de capturar notas'
-                                    : undefined
-                              }
-                            >
-                              Calificar {course.code}
-                            </button>
+                            <div className="activity-course-actions" key={course.id}>
+                              {target ? (
+                                <>
+                                  <span className={'pill ' + (included ? '' : 'provisional')}>
+                                    {included ? 'Incluida en notas' : 'Preparada · no incluida'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="text-button"
+                                    aria-pressed={included}
+                                    disabled={gradingBusyId === target.id || (!ready && !included)}
+                                    title={
+                                      !ready && !included
+                                        ? 'Configura primero la valoración de esta actividad'
+                                        : undefined
+                                    }
+                                    onClick={() => onToggleGrading(target, !included)}
+                                  >
+                                    {gradingBusyId === target.id
+                                      ? 'Guardando…'
+                                      : included
+                                        ? `Quitar de ${course.code}`
+                                        : `Incluir en ${course.code}`}
+                                  </button>
+                                  <button
+                                    className="text-button"
+                                    type="button"
+                                    onClick={() => onGrade(target.id, course.id)}
+                                    disabled={!ready || !included}
+                                    title={
+                                      !included
+                                        ? 'Incluye la actividad en este curso antes de calificarla'
+                                        : !ready
+                                          ? 'Configura cómo se calificará antes de capturar notas'
+                                          : undefined
+                                    }
+                                  >
+                                    Calificar lista
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="muted">No preparada para {course.code}</span>
+                              )}
+                            </div>
                           );
                         })}
                       </div>

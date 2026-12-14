@@ -132,7 +132,6 @@ export default function RegistroApp({
   const [reportStudentId, setReportStudentId] = useState('');
   const [gradeActivityId, setGradeActivityId] = useState('');
   const [configureActivityId, setConfigureActivityId] = useState<string | null>(null);
-  const [courseConfigActivityId, setCourseConfigActivityId] = useState<string | null>(null);
   const [activityCourseScopeId, setActivityCourseScopeId] = useState<string | null>(null);
   const [periodBusy, setPeriodBusy] = useState(false);
   const [periodError, setPeriodError] = useState('');
@@ -291,8 +290,12 @@ export default function RegistroApp({
   function openActivityEvaluation(activityId: string, id: string) {
     const target = data?.activities.find((item) => item.id === activityId);
     if (!target) return;
-    setCourseConfigActivityId(activityId);
-    go('course-config', id);
+    setConfigureActivityId(activityId);
+    setActivityCourseScopeId(id);
+    setActivityPeriod(target.period);
+    setActivitySection('all');
+    setActivityEntryInitialized(true);
+    go('activities', id);
   }
   async function activatePeriod(period: string) {
     setPeriodBusy(true);
@@ -314,9 +317,8 @@ export default function RegistroApp({
     setPlanTargetPeriod(period);
     go('settings');
   }
-  function openCourseConfiguration(id?: string, activityId?: string) {
+  function openCourseConfiguration(id?: string) {
     if (id) setCourseId(id);
-    setCourseConfigActivityId(activityId ?? null);
     go('course-config', id);
   }
   function openCourseActivityPreparation(id: string) {
@@ -326,11 +328,6 @@ export default function RegistroApp({
     setActivityEntryInitialized(true);
     setActivitiesOpen(true);
     go('activities', id);
-  }
-  function openCourseConfigAfterPreparation(id: string) {
-    setActivityCourseScopeId(null);
-    setCourseConfigActivityId(null);
-    go('course-config', id);
   }
   function openActivities(courseScope?: string) {
     const sequence = data?.curriculumSequence;
@@ -838,7 +835,7 @@ export default function RegistroApp({
                       ))}
                     </div>
                   )}
-                  {view !== 'activities' && (
+                  {view !== 'activities' && view !== 'teacher-profile' && (
                     <label className="period-label">
                       <span className="period-dot" />
                       <span className="sr-only">Período activo</span>
@@ -921,24 +918,17 @@ export default function RegistroApp({
                     }}
                     onChange={boot.reload}
                     onConfigurePlan={configureActivityPeriod}
-                    onConfigureActivities={openCourseConfiguration}
+                    onConfigureCourse={openCourseConfiguration}
+                    onOpenActivities={openActivities}
+                    onConfigureActivity={openActivityEvaluation}
                     onPrepareActivity={openCourseActivityPreparation}
                   />
                 )}
                 {view === 'course-config' && (
                   <CourseConfigurationPanel
                     courses={data.courses}
-                    activities={data.activities}
-                    plan={data.plan}
-                    sequence={data.curriculumSequence}
-                    criteriaCatalog={data.criteriaCatalog}
                     initialCourseId={courseId}
-                    activityToConfigure={courseConfigActivityId}
-                    onConsumeActivityRequest={() => setCourseConfigActivityId(null)}
                     onChange={boot.reload}
-                    onConfigurePlan={configureActivityPeriod}
-                    onGrade={openActivityGrades}
-                    onOpenActivities={openActivities}
                   />
                 )}
                 {view === 'timetable' && <TeacherTimetablePanel courses={data.courses} />}
@@ -1070,7 +1060,6 @@ export default function RegistroApp({
                     onConfigure={configureActivityPeriod}
                     onChange={boot.reload}
                     onGrade={openActivityGrades}
-                    onOpenCourseConfiguration={openCourseConfigAfterPreparation}
                   />
                 )}
                 {view === 'students' && course && (
