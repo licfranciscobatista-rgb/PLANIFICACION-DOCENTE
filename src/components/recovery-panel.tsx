@@ -65,10 +65,21 @@ export default function RecoveryPanel({ course }: { course: Course }) {
         // `partial`, not `inProgress`: clearing a saved RP here brings the partial sum back.
         row.periods.map((cell) => [cell.period, cell.partial]),
       ) as Record<RecoveryPeriodKey, boolean>;
+      const periodCompetencies = Object.fromEntries(
+        row.periods.map((cell) => [
+          cell.period,
+          (cell.competencies ?? []).map((item) => ({
+            key: item.key,
+            label: item.label,
+            score: item.original,
+          })),
+        ]),
+      ) as Record<RecoveryPeriodKey, { key: string; label: string; score: number | null }[]>;
       return computeAnnualStudentRow({
         student: row.student,
         periodScores,
         periodsInProgress,
+        periodCompetencies,
         recovery,
         attendancePercent: row.attendancePercent,
         profile,
@@ -148,10 +159,10 @@ export default function RecoveryPanel({ course }: { course: Course }) {
           <h1 id="recovery-panel-title">Recuperación y sábana anual (P1–P4 · CF)</h1>
           <p className="muted">
             {liveSummary?.hasCompletivoExtraordinario
-              ? 'Registra RP1–RP4, Completivo (50% CF + 50% examen) y Extraordinario (30% CF + 70% examen). La nota recuperada nunca baja la calificación original.'
+              ? 'Registra RP1–RP4 (0–100), Completivo (50% CF + 50% examen) y Extraordinario (30% CF + 70% examen). Como en el Excel, la RP se aplica a cada competencia bajo 70: nota + RP × (100 − nota) / 100; la CF promedia las competencias.'
               : liveSummary?.qualitativeOnly
                 ? 'Seguimiento cualitativo por período (L · P · I) y recuperación pedagógica sin nota numérica.'
-                : 'Registra la Recuperación Pedagógica (RP1–RP4) de los estudiantes por debajo del mínimo para actualizar automáticamente su Calificación Final (CF).'}
+                : 'Registra la Recuperación Pedagógica (RP1–RP4, 0–100). Como en el Excel, se aplica a cada competencia bajo el mínimo: nota + RP × (100 − nota) / 100; la CF promedia las competencias.'}
           </p>
         </div>
         <div className="toolbar">
@@ -383,6 +394,16 @@ export default function RecoveryPanel({ course }: { course: Course }) {
                               </strong>
                               {row.annualProvisional && (
                                 <small className="muted">provisional</small>
+                              )}
+                              {!liveSummary.qualitativeOnly && row.competencyFinals?.length > 0 && (
+                                <small className="muted" title="Nota final de cada competencia">
+                                  {row.competencyFinals
+                                    .map(
+                                      (item) =>
+                                        `${item.label} ${item.score === null ? '—' : fmt.format(item.score)}`,
+                                    )
+                                    .join(' · ')}
+                                </small>
                               )}
                             </div>
                           )}

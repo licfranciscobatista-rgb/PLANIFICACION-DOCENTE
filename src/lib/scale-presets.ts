@@ -48,12 +48,12 @@ export const SCALE_PRESETS: ScalePreset[] = [
   {
     key: 'excelente',
     label: 'Insuficiente a Excelente',
-    hint: 'Insuficiente vale 0, Suficiente 1, Bueno 2 y Excelente 3, como en las rúbricas.',
+    hint: 'Insuficiente vale 1, Suficiente 2, Bueno 3 y Excelente 4, como en las rúbricas del Excel.',
     levels: [
-      { label: 'Insuficiente', points: 0, description: '' },
-      { label: 'Suficiente', points: 1, description: '' },
-      { label: 'Bueno', points: 2, description: '' },
-      { label: 'Excelente', points: 3, description: '' },
+      { label: 'Insuficiente', points: 1, description: '' },
+      { label: 'Suficiente', points: 2, description: '' },
+      { label: 'Bueno', points: 3, description: '' },
+      { label: 'Excelente', points: 4, description: '' },
     ],
   },
 ];

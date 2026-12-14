@@ -93,16 +93,16 @@ function fundamentalForCeCode(code: string): CompetencyKey {
   return 'logico_matematica';
 }
 const LEVELS: LevelDraft[] = [
-  { label: 'Insuficiente', points: 0, description: '' },
-  { label: 'Suficiente', points: 1, description: '' },
-  { label: 'Bueno', points: 2, description: '' },
-  { label: 'Excelente', points: 3, description: '' },
+  { label: 'Insuficiente', points: 1, description: '' },
+  { label: 'Suficiente', points: 2, description: '' },
+  { label: 'Bueno', points: 3, description: '' },
+  { label: 'Excelente', points: 4, description: '' },
 ];
 const MINERD_4_LEVELS: LevelDraft[] = [
-  { label: 'Insuficiente', points: 0, description: '' },
-  { label: 'En proceso', points: 1, description: '' },
-  { label: 'Logrado', points: 2, description: '' },
-  { label: 'Destacado', points: 3, description: '' },
+  { label: 'Insuficiente', points: 1, description: '' },
+  { label: 'En proceso', points: 2, description: '' },
+  { label: 'Logrado', points: 3, description: '' },
+  { label: 'Destacado', points: 4, description: '' },
 ];
 const MINERD_LPI_LEVELS: LevelDraft[] = [
   { label: 'Iniciado (I)', points: 1, description: '' },
@@ -3056,8 +3056,8 @@ function CriteriaSection({
                   <div>
                     <h3>{id ? 'Editar criterio' : 'Nuevo criterio'}</h3>
                     <p className="muted">
-                      Valor inicial: Insuficiente = 0. Ajusta los demás valores según esta
-                      actividad.
+                      Valores del Excel: Insuficiente 1, Suficiente 2, Bueno 3 y Excelente 4.
+                      Ajusta los demás valores según esta actividad.
                     </p>
                   </div>
                   <button
