@@ -22,6 +22,7 @@ import {
   getQuickGradeSheet,
   resolveQuickGradeColumn,
   saveQuickGradeScores,
+  saveQuickGradeStudentScores,
 } from '@/lib/quick-grades';
 import { linkQuickGradeParts } from '@/lib/course-period-parts';
 
@@ -395,6 +396,10 @@ export async function POST(req: NextRequest) {
       case 'quick-grade-save':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await saveQuickGradeScores(await getDatabase(), owner, body.input);
+        break;
+      case 'quick-grade-save-student':
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
+        data = await saveQuickGradeStudentScores(await getDatabase(), owner, body.input);
         break;
       case 'quick-grade-edit-column':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));

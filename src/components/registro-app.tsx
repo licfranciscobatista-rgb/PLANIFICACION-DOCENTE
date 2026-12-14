@@ -946,7 +946,9 @@ export default function RegistroApp({
                     onReload={boot.reload}
                   />
                 )}
-                {view === 'general' && <TeacherLedgerPanel />}
+                {view === 'general' && (
+                  <TeacherLedgerPanel onOpenCapture={(id) => go('quick-grades', id)} />
+                )}
                 {view === 'recovery' && course && <RecoveryPanel course={course} />}
                 {view === 'attendance' && course && (
                   <AttendancePanel
@@ -1366,11 +1368,7 @@ function Home({
           </span>
         </div>
       </section>
-      <OverdueActivitiesPanel
-        data={data}
-        onGradeActivity={onGradeActivity}
-        onReload={onReload}
-      />
+      <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
       <div className="metrics home-metrics">
         <div className="metric">
           <span>
@@ -1517,9 +1515,7 @@ function OverdueActivitiesPanel({
       <div className="overdue-activity-list">
         {overdue.map((item) => {
           const itemCourse = courseById.get(item.courseId);
-          const totalStudents = itemCourse
-            ? itemCourse.students.filter((s) => s.active).length
-            : 0;
+          const totalStudents = itemCourse ? itemCourse.students.filter((s) => s.active).length : 0;
           const graded = item.gradedCount ?? 0;
           const createdDate = item.createdAt ? item.createdAt.slice(0, 10) : item.date;
           const log = item.scheduleLog?.length

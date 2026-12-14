@@ -2180,7 +2180,13 @@ function GradeCapture({
                         activity.rubric.map((c) => {
                           const selected = r.criterionLevels?.[c.id];
                           return (
-                            <td key={c.id} className="rubric-pills-cell">
+                            <td
+                              key={c.id}
+                              className={
+                                'rubric-pills-cell' +
+                                (activity.scoringMode === 'scale' ? ' scale-cell' : '')
+                              }
+                            >
                               <div
                                 className="rubric-pill-group"
                                 role="group"
