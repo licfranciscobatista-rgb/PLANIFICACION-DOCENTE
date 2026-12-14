@@ -36,6 +36,7 @@ import {
   type SequenceIndicator,
   type SequencePlan,
   type SourceAssessmentInstrument,
+  type SpecificCompetency,
 } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { proposeActivities, proposeSequenceFromPdfPages } from '@/lib/sequence-import';
@@ -73,7 +74,17 @@ type ActivityEvaluationDraft = {
   activeForGrading?: boolean;
   belongsToSequence?: boolean;
   sequenceCode?: string;
+  competency?: CompetencyKey | null;
+  specificCompetencyCode?: string;
 };
+function fundamentalForCeCode(code: string): CompetencyKey {
+  const upper = code.trim().toUpperCase();
+  if (upper === 'C1' || upper === 'CE1') return 'comunicativa';
+  if (upper === 'C2' || upper === 'CE2') return 'logico_matematica';
+  if (upper === 'C3' || upper === 'CE3') return 'cientifica_tecnologica';
+  if (upper === 'C4' || upper === 'CE4') return 'etica_ciudadana';
+  return 'logico_matematica';
+}
 const LEVELS: LevelDraft[] = [
   { label: 'Insuficiente', points: 0, description: '' },
   { label: 'Suficiente', points: 1, description: '' },
@@ -633,6 +644,7 @@ export function ActivityWorkspace({
   plans,
   curriculumSequence,
   criteriaCatalog,
+  specificCompetencies = [],
   period,
   section,
   today,
@@ -653,6 +665,7 @@ export function ActivityWorkspace({
   plans: EvaluationPlan[];
   curriculumSequence: SequencePlan | null;
   criteriaCatalog: EvaluationCriterion[];
+  specificCompetencies?: SpecificCompetency[];
   period: string;
   section: Section;
   today: string;
@@ -974,6 +987,7 @@ export function ActivityWorkspace({
             : ''),
         instrument: evaluation.scoringMode === 'points' ? 'Puntaje directo' : '',
         scoringMode: evaluation.scoringMode,
+        competency: evaluation.competency ?? null,
         rubric: [],
         activeForGrading: evaluation.activeForGrading ?? true,
         requestId: activityRequestId,
@@ -1025,6 +1039,22 @@ export function ActivityWorkspace({
           rubric,
           applyToActivityIds: created.slice(1).map((item) => item.id),
         });
+      }
+      if (evaluation.specificCompetencyCode) {
+        for (const item of created) {
+          const match = specificCompetencies.find(
+            (ce) =>
+              ce.courseId === item.courseId &&
+              ce.code.trim().toUpperCase() ===
+                evaluation.specificCompetencyCode!.trim().toUpperCase(),
+          );
+          if (match) {
+            await apiPost('activity-specific-competency', {
+              activityId: item.id,
+              specificCompetencyId: match.id,
+            });
+          }
+        }
       }
       setShowActivity(false);
       setPendingCreatedActivities(null);
@@ -1812,6 +1842,7 @@ export function ActivityWorkspace({
           plan={periodPlan}
           courses={courses}
           courseScopeId={courseScopeId}
+          specificCompetencies={specificCompetencies}
           sequence={{ ...sequenceDraft, activities: periodSequenceActivities }}
           criteria={criteria}
           courseScopeCode={selectedCourseCode}
@@ -3117,6 +3148,7 @@ function ActivityDrawer({
   plan,
   courses,
   courseScopeId,
+  specificCompetencies,
   sequence,
   criteria,
   courseScopeCode,
@@ -3144,6 +3176,7 @@ function ActivityDrawer({
   plan: EvaluationPlan;
   courses: Course[];
   courseScopeId?: string | null;
+  specificCompetencies: SpecificCompetency[];
   sequence: SequencePlan;
   criteria: EvaluationCriterion[];
   courseScopeCode?: string;
@@ -3178,6 +3211,24 @@ function ActivityDrawer({
   const linkedSequence = sequence.activities.find((item) => item.id === code);
   const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() => Boolean(linkedSequence));
   const [sequenceNumber, setSequenceNumber] = useState<string>(() => linkedSequence?.code ?? '');
+  const availableCeOptions = useMemo(() => {
+    const seen = new Map<string, SpecificCompetency>();
+    for (const item of specificCompetencies) {
+      if (!selectedCourseIds.includes(item.courseId)) continue;
+      const key = item.code.trim().toUpperCase();
+      if (!seen.has(key)) seen.set(key, item);
+    }
+    return [...seen.values()].sort((a, b) => a.position - b.position);
+  }, [specificCompetencies, selectedCourseIds]);
+  const [selectedCeCode, setSelectedCeCode] = useState<string>(
+    () => availableCeOptions[0]?.code ?? '',
+  );
+  const [selectedCompetency, setSelectedCompetency] = useState<CompetencyKey>(
+    () =>
+      (availableCeOptions[0]
+        ? fundamentalForCeCode(availableCeOptions[0].code)
+        : plan.categories.find((item) => item.key === category)?.competency) ?? 'logico_matematica',
+  );
   useEffect(() => {
     if (linkedSequence) {
       setBelongsToSequence(true);
@@ -3534,6 +3585,8 @@ function ActivityDrawer({
       activeForGrading,
       belongsToSequence,
       sequenceCode: belongsToSequence ? sequenceNumber.trim() : '',
+      competency: selectedCompetency,
+      specificCompetencyCode: selectedCeCode || undefined,
     });
   const close = () => {
     if (
@@ -3768,6 +3821,66 @@ function ActivityDrawer({
                       );
                     })}
                   </div>
+                </div>
+              )}
+              {!alreadyCreated && (
+                <div className="activity-competency-picker">
+                  <span className="muted">
+                    <strong>Competencia que alimenta esta actividad</strong> (el puntaje se convierte
+                    automáticamente al avance de esta competencia)
+                  </span>
+                  {availableCeOptions.length > 0 && (
+                    <div
+                      className="rubric-pill-group"
+                      role="radiogroup"
+                      aria-label="Competencia específica del curso"
+                    >
+                      {availableCeOptions.map((ce) => {
+                        const active = selectedCeCode === ce.code;
+                        return (
+                          <button
+                            key={ce.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            title={ce.label}
+                            className={'rubric-level-pill' + (active ? ' selected' : '')}
+                            onClick={() => {
+                              setSelectedCeCode(ce.code);
+                              setSelectedCompetency(fundamentalForCeCode(ce.code));
+                            }}
+                          >
+                            <strong>{ce.code}</strong> ·{' '}
+                            {ce.label.length > 36 ? `${ce.label.slice(0, 36)}…` : ce.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <label>
+                    Competencia fundamental vinculada
+                    <select
+                      value={selectedCompetency}
+                      onChange={(event) =>
+                        setSelectedCompetency(event.target.value as CompetencyKey)
+                      }
+                    >
+                      {COMPETENCY_GROUPS.map((item) => (
+                        <option key={item.key} value={item.key}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <small className="muted">
+                    Cálculo automático: al calificar sobre <strong>{max} pts</strong>, el puntaje
+                    obtenido (0–100 %) pasará directo al avance de{' '}
+                    <strong>
+                      {selectedCeCode ? `${selectedCeCode} · ` : ''}
+                      {COMPETENCY_GROUPS.find((g) => g.key === selectedCompetency)?.label}
+                    </strong>{' '}
+                    en {period}.
+                  </small>
                 </div>
               )}
               {!alreadyCreated && (

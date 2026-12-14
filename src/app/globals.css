@@ -13019,3 +13019,9 @@ a.button {
   gap: 0.45rem;
   margin-top: 0.75rem;
 }
+.activity-competency-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}

@@ -1036,6 +1036,7 @@ export default function RegistroApp({
                     plans={data.plans}
                     curriculumSequence={data.curriculumSequence}
                     criteriaCatalog={data.criteriaCatalog}
+                    specificCompetencies={data.specificCompetencies ?? []}
                     period={activityPeriod}
                     section={activitySection}
                     today={data.today}
