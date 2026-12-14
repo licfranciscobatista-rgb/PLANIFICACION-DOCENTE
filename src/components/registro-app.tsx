@@ -986,7 +986,16 @@ export default function RegistroApp({
                         [
                           'grades',
                           'Actividad preparada',
-                          `${data.activities.filter((a) => a.courseId === course.id && a.period === data.plan.period && (a.activeForGrading ?? true) && isActivityEvaluationReady(a)).length} listas en ${course.code}`,
+                          (() => {
+                            const readyCount = data.activities.filter(
+                              (a) =>
+                                a.courseId === course.id &&
+                                a.period === data.plan.period &&
+                                (a.activeForGrading ?? true) &&
+                                isActivityEvaluationReady(a),
+                            ).length;
+                            return `${readyCount} ${readyCount === 1 ? 'lista' : 'listas'} en ${course.code}`;
+                          })(),
                         ],
                         ['quick-grades', 'Captura directa', 'Sin preparar la actividad'],
                       ] as [View, string, string][]
@@ -1450,6 +1459,8 @@ function OverdueActivitiesPanel({
   const overdue = data.activities
     .filter((activity) => {
       if (activity.activeForGrading === false || activity.quickCapture) return false;
+      if (!isActivityEvaluationReady(activity)) return false;
+      if (activity.period !== data.plan.period) return false;
       if (!activity.date || activity.date >= data.today) return false;
       const targetCourse = courseById.get(activity.courseId);
       const activeStudents = targetCourse

@@ -2446,8 +2446,9 @@ function RubricReference({ activity, course }: { activity: Activity; course: Cou
                       </small>
                       {c.indicator && <small>Indicador: {c.indicator}</small>}
                       <small>
-                        Peso {c.weight ?? 1} · máximo{' '}
-                        {Math.max(...c.levels.map((l) => l.points)) * (c.weight ?? 1)}
+                        Peso {Math.round((c.weight ?? 1) * 100) / 100} · máximo{' '}
+                        {Math.round(Math.max(...c.levels.map((l) => l.points)) * (c.weight ?? 1) * 100) /
+                          100}
                       </small>
                     </th>
                   ))}
@@ -2467,7 +2468,7 @@ function RubricReference({ activity, course }: { activity: Activity; course: Cou
                           <div className="rubric-descriptor-label">
                             {level?.label}{' '}
                             <span>
-                              {level?.points} pts × {c.weight ?? 1}
+                              {level?.points} pts × {Math.round((c.weight ?? 1) * 100) / 100}
                             </span>
                           </div>
                           <p>{level?.description || 'Sin descriptor definido.'}</p>
