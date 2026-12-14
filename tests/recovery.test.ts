@@ -16,7 +16,8 @@ test('calcula RP, CF, Completivo (50/50), Extraordinario (30/70) y alerta de asi
   const secProfile = defaultProfileForLevel('secundaria_c1');
   const student = { id: 's1', number: 1, name: 'Carlos', active: true };
 
-  // RP mejora P1 de 55 a 75 y nunca baja P2 (80 > 70)
+  // RP (0–100) recupera el porcentaje faltante para 100 cuando el período < 70:
+  // P1: 55 + 75 × (100 − 55) / 100 = 88.75; P2 (80 >= 70) no se altera.
   const promoted = computeAnnualStudentRow({
     student,
     periodScores: { P1: 55, P2: 80, P3: 75, P4: 80 },
@@ -25,9 +26,9 @@ test('calcula RP, CF, Completivo (50/50), Extraordinario (30/70) y alerta de asi
     profile: secProfile,
     educationLevel: 'secundaria_c1',
   });
-  assert.equal(promoted.periods[0]!.effective, 75);
+  assert.equal(promoted.periods[0]!.effective, 88.75);
   assert.equal(promoted.periods[1]!.effective, 80);
-  assert.equal(promoted.annualAverage, 77.5);
+  assert.equal(promoted.annualAverage, 80.94);
   assert.equal(promoted.status, 'promovido');
   assert.equal(promoted.attendanceWarning, false);
 
@@ -114,7 +115,7 @@ test('un período en curso no pide RP ni baja la CF hasta completarse', () => {
   assert.equal(onlyRunning.annualAverage, null);
   assert.equal(onlyRunning.statusLabel, 'En progreso');
 
-  // Con una RP registrada el período cuenta: la RP ya es una evaluación terminada.
+  // Con una RP registrada el período cuenta: 24 + 72 × (100 − 24) / 100 = 78.72.
   const recovered = computeAnnualStudentRow({
     student,
     periodScores: { P1: 90, P2: 24, P3: null, P4: null },
@@ -125,8 +126,8 @@ test('un período en curso no pide RP ni baja la CF hasta completarse', () => {
     educationLevel: 'secundaria_c1',
   });
   assert.equal(recovered.periods[1]!.inProgress, false);
-  assert.equal(recovered.periods[1]!.effective, 72);
-  assert.equal(recovered.annualAverage, 81);
+  assert.equal(recovered.periods[1]!.effective, 78.72);
+  assert.equal(recovered.annualAverage, 84.36);
   // Si luego se borra la RP en pantalla, el período abierto vuelve a ser una suma parcial.
   assert.equal(recovered.periods[1]!.partial, true);
   const cleared = computeAnnualStudentRow({
@@ -177,16 +178,43 @@ test('guarda recuperaciones en base de datos, recalcula la sábana anual y gener
   const [student] = await service.importRoster(owner, course.id, [
     { externalId: 'rec-1', number: 1, name: 'María Recuperación' },
   ]);
+  const bootAfter = await service.bootstrap(owner);
+  const comp1 = bootAfter.specificCompetencies.find((c) => c.courseId === course.id);
+  const activePeriod = boot.plan.period as 'P1' | 'P2' | 'P3' | 'P4';
+  const act = await service.createActivity(owner, {
+    requestId: randomUUID(),
+    courseId: course.id,
+    period: activePeriod,
+    category: 'exam',
+    title: `Evaluación ${activePeriod}`,
+    date: boot.plan.startDate,
+    maxPoints: 100,
+    scoringMode: 'points',
+    activeForGrading: true,
+  });
+  if (comp1) {
+    await service.assignSpecificCompetency(owner, {
+      activityId: act.id,
+      specificCompetencyId: comp1.id,
+    });
+  }
+  await service.saveGrades(owner, {
+    requestId: randomUUID(),
+    activityId: act.id,
+    revision: act.revision,
+    rows: [{ studentId: student!.id, score: 60 }],
+  });
 
+  // Con nota original 60 en el período activo y RP = 50: 60 + 50 × (100 − 60) / 100 = 80.
   const saved = await service.saveRecoveries(owner, {
     courseId: course.id,
     rows: [
       {
         studentId: student!.id,
-        rp1: 78,
-        rp2: 82,
-        rp3: 75,
-        rp4: 85,
+        rp1: 50,
+        rp2: 50,
+        rp3: 50,
+        rp4: 50,
         completivoExam: null,
         extraordinarioExam: null,
         notes: 'Completó guía de refuerzo',
@@ -197,13 +225,13 @@ test('guarda recuperaciones en base de datos, recalcula la sábana anual y gener
   assert.equal(saved.hasCompletivoExtraordinario, true);
   assert.equal(saved.rows.length, 1);
   assert.equal(saved.rows[0]!.annualAverage, 80);
-  assert.equal(saved.rows[0]!.status, 'promovido');
+  assert.equal(saved.rows[0]!.status, 'pendiente');
   assert.equal(saved.rows[0]!.recovery.notes, 'Completó guía de refuerzo');
 
   const csv = buildAnnualRecoveryCsv(saved);
   assert.ok(csv.startsWith('\uFEFF'));
   assert.match(csv, /María Recuperación/);
-  assert.match(csv, /Promovido/);
+  assert.match(csv, /80/);
 
   // El historial guarda lo que había antes y lo que quedó, y el respaldo incluye la hoja.
   await service.saveRecoveries(owner, {
@@ -212,9 +240,9 @@ test('guarda recuperaciones en base de datos, recalcula la sábana anual y gener
       {
         studentId: student!.id,
         rp1: 80,
-        rp2: 82,
-        rp3: 75,
-        rp4: 85,
+        rp2: 50,
+        rp3: 50,
+        rp4: 50,
         completivoExam: null,
         extraordinarioExam: null,
         notes: 'Completó guía de refuerzo',
@@ -225,7 +253,7 @@ test('guarda recuperaciones en base de datos, recalcula la sábana anual y gener
     (entry) => entry.operation === 'course.recoveries.saved',
   );
   assert.ok(latest);
-  assert.equal((latest.before as { rows: { rp1: number }[] }).rows[0]?.rp1, 78);
+  assert.equal((latest.before as { rows: { rp1: number }[] }).rows[0]?.rp1, 50);
   assert.equal((latest.after as { rows: { rp1: number }[] }).rows[0]?.rp1, 80);
   const exported = await service.exportData(owner);
   assert.equal(exported.studentRecoveries.length, 1);
