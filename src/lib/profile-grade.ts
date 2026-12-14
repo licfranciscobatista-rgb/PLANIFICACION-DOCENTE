@@ -217,6 +217,11 @@ export const MINERD_DESEMPENO_BANDS = [
   { min: 80, label: 'Logrado' },
 ] as const;
 
+export const MINERD_PRIMARIA_DESEMPENO_BANDS = [
+  { min: 89, label: 'Destacado' },
+  { min: 77, label: 'Logrado' },
+] as const;
+
 /** Expresses a 0–100 grade with the profile's scale. */
 export function scaleLabel(
   scale: EvaluationProfileConfig['scale'],
@@ -229,9 +234,9 @@ export function scaleLabel(
     return { label, passing };
   }
   if (scale.type === 'minerd_desempeno') {
-    const band = MINERD_DESEMPENO_BANDS.find(
-      (item) => score >= item.min && item.min >= scale.passingScore,
-    );
+    const bands =
+      scale.passingScore === 65 ? MINERD_PRIMARIA_DESEMPENO_BANDS : MINERD_DESEMPENO_BANDS;
+    const band = bands.find((item) => score >= item.min && item.min >= scale.passingScore);
     return { label: band ? band.label : passing ? 'En proceso' : 'Insuficiente', passing };
   }
   if (scale.type === 'letters_abc') {

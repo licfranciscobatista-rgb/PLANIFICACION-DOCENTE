@@ -139,9 +139,9 @@ export const EDUCATION_LEVEL_SPECS: Record<EducationLevelKey, EducationLevelSpec
     hasCompletivoExtraordinario: false,
     usesLearningOutcomes: false,
     minAttendancePercent: 80,
-    passingScore: 70,
+    passingScore: 65,
     summary:
-      'Escala cualitativa MINERD (Ordenanza 04-2023): Logrado (L), En Proceso (P) e Iniciado (I) por competencias específicas (C1–C4) en P1–P4.',
+      'Escala cualitativa MINERD (Ordenanza 04-2023): Logrado (L), En Proceso (P) e Iniciado (I) por competencias específicas (C1–C4) en P1–P4. Sin repitencia en 1.º y 2.º.',
     defaultProfile: {
       version: 1,
       preset: 'custom',
@@ -149,7 +149,7 @@ export const EDUCATION_LEVEL_SPECS: Record<EducationLevelKey, EducationLevelSpec
       quickCapture: { matrix: true, categoryNotes: true },
       periodGrade: 'specific_competencies',
       competencyEvidence: 'average',
-      scale: { type: 'minerd_lpi', passingScore: 70 },
+      scale: { type: 'minerd_lpi', passingScore: 65 },
     },
     defaultCompetencies: MINERD_COMPETENCY_BLOCKS,
   },
@@ -164,9 +164,9 @@ export const EDUCATION_LEVEL_SPECS: Record<EducationLevelKey, EducationLevelSpec
     hasCompletivoExtraordinario: false,
     usesLearningOutcomes: false,
     minAttendancePercent: 80,
-    passingScore: 70,
+    passingScore: 65,
     summary:
-      'Escala numérica 0–100 (mínimo 70) con niveles MINERD (Destacado, Logrado, En proceso, Insuficiente), 4 períodos (P1–P4), RP1–RP4 y bloques C1–C4.',
+      'Escala numérica 0–100 (mínimo 65 según Ordenanza 04-2023) con niveles MINERD (Destacado 89–100, Logrado 77–88, En proceso 65–76, Insuficiente <65), P1–P4, RP1–RP4 y bloques C1–C4.',
     defaultProfile: {
       version: 1,
       preset: 'custom',
@@ -174,7 +174,7 @@ export const EDUCATION_LEVEL_SPECS: Record<EducationLevelKey, EducationLevelSpec
       quickCapture: { matrix: true, categoryNotes: true },
       periodGrade: 'specific_competencies',
       competencyEvidence: 'average',
-      scale: { type: 'minerd_desempeno', passingScore: 70 },
+      scale: { type: 'minerd_desempeno', passingScore: 65 },
     },
     defaultCompetencies: MINERD_COMPETENCY_BLOCKS,
   },

@@ -83,6 +83,7 @@ type ActivityEvaluationDraft = {
   sequenceCode?: string;
   competency?: CompetencyKey | null;
   specificCompetencyCode?: string;
+  indicatorText?: string;
 };
 function fundamentalForCeCode(code: string): CompetencyKey {
   const upper = code.trim().toUpperCase();
@@ -1028,6 +1029,7 @@ export function ActivityWorkspace({
         instrument: evaluation.scoringMode === 'points' ? 'Puntaje directo' : '',
         scoringMode: evaluation.scoringMode,
         competency: evaluation.competency ?? null,
+        ...(evaluation.indicatorText ? { indicator: evaluation.indicatorText } : {}),
         rubric: [],
         activeForGrading: evaluation.activeForGrading ?? true,
         requestId: activityRequestId,
@@ -3271,10 +3273,24 @@ function ActivityDrawer({
         ? fundamentalForCeCode(availableCeOptions[0].code)
         : plan.categories.find((item) => item.key === category)?.competency) ?? 'logico_matematica',
   );
+  const [selectedIndicatorIds, setSelectedIndicatorIds] = useState<string[]>(() =>
+    linkedSequence?.indicatorIds?.length ? [...linkedSequence.indicatorIds] : [],
+  );
+  const selectedIndicatorText = useMemo(() => {
+    if (!selectedIndicatorIds.length) return '';
+    return sequence.indicators
+      .filter((item) => selectedIndicatorIds.includes(item.id))
+      .map((item) => `${item.code}: ${item.label}`)
+      .join(' · ')
+      .slice(0, 500);
+  }, [selectedIndicatorIds, sequence.indicators]);
   useEffect(() => {
     if (linkedSequence) {
       setBelongsToSequence(true);
       setSequenceNumber(linkedSequence.code || '');
+      if (linkedSequence.indicatorIds?.length) {
+        setSelectedIndicatorIds([...linkedSequence.indicatorIds]);
+      }
     }
   }, [linkedSequence]);
   const sequenceIndicators = useMemo(
@@ -3634,6 +3650,7 @@ function ActivityDrawer({
       sequenceCode: belongsToSequence ? sequenceNumber.trim() : '',
       competency: selectedCompetency,
       specificCompetencyCode: selectedCeCode || undefined,
+      indicatorText: selectedIndicatorText || undefined,
     });
   const close = () => {
     if (
@@ -3940,14 +3957,71 @@ function ActivityDrawer({
                     </select>
                   </label>
                   <small className="muted">
-                    Cálculo automático: al calificar sobre <strong>{max} pts</strong>, el puntaje
-                    obtenido (0–100 %) pasará directo al avance de{' '}
-                    <strong>
-                      {selectedCeCode ? `${selectedCeCode} · ` : ''}
-                      {COMPETENCY_GROUPS.find((g) => g.key === selectedCompetency)?.label}
-                    </strong>{' '}
-                    en {period}.
+                    {isExamCategory ? (
+                      <>
+                        Según la Ordenanza 04-2023 del MINERD, el examen se califica con{' '}
+                        <strong>puntos directos</strong> ({max} pts), y su resultado tributa a{' '}
+                        <strong>
+                          {selectedCeCode ? `${selectedCeCode} · ` : ''}
+                          {COMPETENCY_GROUPS.find((g) => g.key === selectedCompetency)?.label}
+                        </strong>{' '}
+                        en {period}.
+                      </>
+                    ) : (
+                      <>
+                        Cálculo automático: al calificar sobre <strong>{max} pts</strong>, el
+                        puntaje obtenido (0–100 %) pasará directo al avance de{' '}
+                        <strong>
+                          {selectedCeCode ? `${selectedCeCode} · ` : ''}
+                          {COMPETENCY_GROUPS.find((g) => g.key === selectedCompetency)?.label}
+                        </strong>{' '}
+                        en {period}.
+                      </>
+                    )}
                   </small>
+                  {sequence.indicators.length > 0 ? (
+                    <div className="activity-indicator-picker">
+                      <span className="muted">
+                        <strong>Indicador(es) de logro que evalúa</strong> (opcional · 1 clic)
+                      </span>
+                      <div
+                        className="rubric-pill-group"
+                        role="group"
+                        aria-label="Indicadores de logro de la actividad"
+                      >
+                        {sequence.indicators.map((ind) => {
+                          const active = selectedIndicatorIds.includes(ind.id);
+                          return (
+                            <button
+                              key={ind.id}
+                              type="button"
+                              aria-pressed={active}
+                              title={`${ind.code}: ${ind.label}`}
+                              className={'rubric-level-pill' + (active ? ' selected' : '')}
+                              onClick={() => {
+                                setSelectedIndicatorIds((current) =>
+                                  current.includes(ind.id)
+                                    ? current.filter((item) => item !== ind.id)
+                                    : [...current, ind.id],
+                                );
+                                if (!active && ind.competency) {
+                                  setSelectedCompetency(ind.competency);
+                                }
+                              }}
+                            >
+                              <strong>{ind.code}</strong> ·{' '}
+                              {ind.label.length > 42 ? `${ind.label.slice(0, 42)}…` : ind.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <small className="muted">
+                      Si deseas etiquetar indicadores de logro aquí, regístralos una sola vez en{' '}
+                      <strong>Planificación por período → Indicadores de logro</strong>.
+                    </small>
+                  )}
                 </div>
               )}
               {!alreadyCreated && (

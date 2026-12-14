@@ -122,6 +122,11 @@ test('la escala expresa la nota con niveles y el mínimo para aprobar', () => {
     label: '64.5',
     passing: false,
   });
+  const primariaScale = { type: 'minerd_desempeno' as const, passingScore: 65 };
+  assert.deepEqual(scaleLabel(primariaScale, 89), { label: 'Destacado', passing: true });
+  assert.deepEqual(scaleLabel(primariaScale, 77), { label: 'Logrado', passing: true });
+  assert.deepEqual(scaleLabel(primariaScale, 65), { label: 'En proceso', passing: true });
+  assert.deepEqual(scaleLabel(primariaScale, 64.9), { label: 'Insuficiente', passing: false });
   assert.deepEqual(scaleLabel(levelsScale, null), { label: 'Pendiente', passing: null });
 });
 
