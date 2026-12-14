@@ -1523,7 +1523,7 @@ export function ActivityWorkspace({
           </li>
         </ol>
       )}
-      {visibleSection === 'all' && canOpenPeriods && (
+      {visibleSection === 'all' && (
         <section className="panel activity-preparation-card">
           <div className="activity-preparation-copy">
             <p className="eyebrow">
@@ -1637,7 +1637,7 @@ export function ActivityWorkspace({
           onSave={() => saveSequence(sequenceDraft.reviewed, 'indicators')}
         />
       )}
-      {visibleSection === 'all' && canOpenPeriods && (
+      {visibleSection === 'all' && (
         <>
           {!sequenceDraft.reviewed && (
             <div className="notice">
@@ -3571,7 +3571,12 @@ function ActivityDrawer({
     label: item.label,
     ...(scoringMode === 'rubric' ? { indicatorId: item.indicatorId } : {}),
     weight: item.weight,
-    levels: item.levels,
+    levels: item.levels.map((level) => ({
+      ...level,
+      description:
+        level.description?.trim() ||
+        (scoringMode === 'rubric' ? `${level.label} (${level.points} pts)` : ''),
+    })),
   }));
   const submit = (event: React.FormEvent) =>
     onSubmit(event, {
@@ -3630,7 +3635,9 @@ function ActivityDrawer({
                 : 'Crea la actividad y deja definida aquí su forma de calificar. Las notas irán al mismo registro del período.'}{' '}
               {courseScopeCode
                 ? `Esta actividad se guardará solo para ${courseScopeCode}.`
-                : 'La actividad se prepara para el curso; no tienes que crearla alumno por alumno.'}
+                : selectedCourseIds.length === 1
+                  ? `Esta actividad se guardará solo para ${courses.find((c) => c.id === selectedCourseIds[0])?.code ?? 'el curso seleccionado'}.`
+                  : `Esta actividad se guardará en ${selectedCourseIds.length} cursos seleccionados.`}
             </p>
           </div>
           <button

@@ -38,7 +38,6 @@ export default function TeacherLedgerPanel({
 }) {
   const [period, setPeriod] = useState<string>();
   const profile = useEvaluationProfile();
-  const showProfile = profileChangesGrade(profile);
   const remote = useRemote<TeacherLedgerSummary>('teacher-ledger', {
     ...(period ? { period } : {}),
     ...(courseId ? { courseId } : {}),
@@ -64,6 +63,15 @@ export default function TeacherLedgerPanel({
       ),
     [remote.data, selectedCourse, search],
   );
+  const showProfile =
+    profileChangesGrade(profile) ||
+    rows.some(
+      (row) =>
+        row.profileGrade &&
+        (row.profileGrade.method !== 'weighted_categories' ||
+          (row.profileGrade.score !== null &&
+            row.profileGrade.label !== String(row.profileGrade.score))),
+    );
   const groups = useMemo(
     () =>
       (remote.data?.groups ?? [])

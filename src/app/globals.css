@@ -13078,3 +13078,11 @@ a.button {
   padding: 0;
   font-size: 0.85rem;
 }
+
+/* Ensure fullscreen modals sit above floating theme toggle and overdue banner has clean padding */
+.modal-backdrop.workflow-fullscreen-backdrop {
+  z-index: 1200;
+}
+.home-overdue-panel {
+  padding-left: 1.25rem;
+}
