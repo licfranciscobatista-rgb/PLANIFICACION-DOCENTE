@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   Check,
   Save,
@@ -2156,7 +2156,7 @@ function GradeCapture({
         onDiscard={draft.discard}
         onExport={() => downloadJson('borrador-notas.json', draft.value)}
       />
-      {activity.scoringMode === 'rubric' && <RubricReference activity={activity} course={course} />}
+      {activity.scoringMode === 'rubric' && <RubricReference activity={activity} />}
       <section className="panel">
         <div className="table-toolbar grade-quick-toolbar">
           <div className="search-field">
@@ -2765,115 +2765,70 @@ function GradeCapture({
   );
 }
 
-function RubricReference({ activity, course }: { activity: Activity; course: Course }) {
-  const order = (activity.rubric[0]?.levels.map((_, index) => index) ?? []).reverse();
+function RubricReference({ activity }: { activity: Activity }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const guideId = useId();
+  const detailId = `${guideId}-detalle`;
+  const criteria = activity.rubric;
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const scale = [...(criteria[0]?.levels ?? [])]
+    .sort((a, b) => b.points - a.points)
+    .map((level) => `${level.label} ${level.points}`)
+    .join(', ');
+  const open = criteria.find((criterion) => criterion.id === openId) ?? null;
   return (
-    <section
-      className="panel rubric-reference"
-      aria-label="Matriz completa de criterios y descriptores"
-    >
-      <details className="rubric-reference-details" open>
-        <summary>
-          <span>Consultar matriz completa y descriptores</span>
-          <small>
-            {activity.rubric.length} criterios, {activity.maxPoints} puntos
-          </small>
-        </summary>
-        <div className="rubric-reference-content">
-          <div className="rubric-reference-heading">
-            <div>
-              <p className="eyebrow">Matriz de evaluación, {activity.period}</p>
-              <h2>{activity.title}</h2>
-              <p>
-                {activity.description ||
-                  activity.evidence ||
-                  activity.purpose ||
-                  'Descriptores usados para valorar cada criterio.'}
-              </p>
-            </div>
-            <strong className="rubric-final-value">
-              {activity.maxPoints}
-              <small> puntos finales</small>
-            </strong>
-          </div>
-          <div className="rubric-metadata">
-            <div>
-              <span>Área</span>
-              <strong>{course.subject || 'General'}</strong>
-            </div>
-            <div>
-              <span>Curso</span>
-              <strong>{course.code}</strong>
-            </div>
-            <div>
-              <span>Fecha</span>
-              <strong>{activity.date}</strong>
-            </div>
-            <div>
-              <span>Tema / secuencia</span>
-              <strong>{activity.sequenceCode || activity.period}</strong>
-            </div>
-            <div>
-              <span>Instrumento</span>
-              <strong>{activity.instrument || 'Rúbrica analítica'}</strong>
-            </div>
-          </div>
-          <div className="table-wrap rubric-matrix-wrap">
-            <table className="data-table rubric-matrix-table">
-              <thead>
-                <tr>
-                  <th>Nivel de desempeño</th>
-                  {activity.rubric.map((c) => (
-                    <th key={c.id}>
-                      <strong>{c.label}</strong>
-                      <small>
-                        {COMPETENCY_GROUPS.find((g) => g.key === c.competency)?.label ??
-                          c.competency ??
-                          'Competencia pendiente'}
-                      </small>
-                      {c.indicator && <small>Indicador: {c.indicator}</small>}
-                      <small>
-                        Peso {Math.round((c.weight ?? 1) * 100) / 100}, máximo{' '}
-                        {Math.round(Math.max(...c.levels.map((l) => l.points)) * (c.weight ?? 1) * 100) /
-                          100}
-                      </small>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {order.map((levelIndex) => (
-                  <tr key={levelIndex} className={'rubric-level-row rubric-level-' + levelIndex}>
-                    <th scope="row">
-                      <span>{activity.rubric[0]?.levels[levelIndex]?.label ?? 'Nivel'}</span>
-                      <small>{activity.rubric[0]?.levels[levelIndex]?.points ?? ''} pts base</small>
-                    </th>
-                    {activity.rubric.map((c) => {
-                      const level = c.levels[levelIndex];
-                      return (
-                        <td key={c.id}>
-                          <div className="rubric-descriptor-label">
-                            {level?.label}{' '}
-                            <span>
-                              {level?.points} pts × {Math.round((c.weight ?? 1) * 100) / 100}
-                            </span>
-                          </div>
-                          <p>{level?.description || 'Sin descriptor definido.'}</p>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="rubric-reference-note">
-            Selecciona un nivel por criterio para cada estudiante. La nota final se convierte
-            proporcionalmente al máximo de {activity.maxPoints} puntos y queda pendiente hasta
-            completar todos los criterios.
+    <section className="panel rubric-guide" aria-labelledby={`${guideId}-titulo`}>
+      <h2 id={`${guideId}-titulo`} className="rubric-guide-title">
+        {criteria.length} {criteria.length === 1 ? 'criterio' : 'criterios'}, nota sobre{' '}
+        {activity.maxPoints} puntos
+      </h2>
+      <p className="rubric-guide-scale">
+        {scale ? `${scale}. ` : ''}Pulsa un criterio para ver su explicación.
+      </p>
+      <div className="rubric-guide-criteria">
+        {criteria.map((criterion, index) => (
+          <button
+            key={criterion.id}
+            type="button"
+            className="rubric-guide-criterion"
+            aria-expanded={openId === criterion.id}
+            aria-controls={detailId}
+            onClick={() =>
+              setOpenId((current) => (current === criterion.id ? null : criterion.id))
+            }
+          >
+            <span className="rubric-guide-number">{index + 1}</span>
+            <span>{criterion.label}</span>
+          </button>
+        ))}
+      </div>
+      {open && (
+        <div id={detailId} className="rubric-guide-detail">
+          <h3>{open.label}</h3>
+          <p>
+            {COMPETENCY_GROUPS.find((group) => group.key === open.competency)?.label ??
+              open.competency ??
+              'Competencia pendiente'}
+            {open.indicator ? `. Indicador: ${open.indicator}` : ''}
           </p>
+          <p>
+            Peso {round2(open.weight ?? 1)}, máximo{' '}
+            {round2(Math.max(...open.levels.map((level) => level.points)) * (open.weight ?? 1))}{' '}
+            puntos
+          </p>
+          <ul className="rubric-guide-levels">
+            {open.levels
+              .map((level, index) => ({ level, index }))
+              .reverse()
+              .map(({ level, index }) => (
+                <li key={index} className={'rubric-guide-level rubric-guide-level-' + index}>
+                  <strong>{level.label}</strong> <span>{level.points} pts</span>
+                  <p>{level.description || 'Sin descriptor definido.'}</p>
+                </li>
+              ))}
+          </ul>
         </div>
-      </details>
+      )}
     </section>
   );
 }
