@@ -1616,7 +1616,7 @@ function Home({
       <section className="home-hero">
         <div>
           <p className="eyebrow">
-            {scheduleConfigured ? `MI JORNADA · ${weekdayLabel}` : 'UN NUEVO DÍA, TODO EN SU LUGAR'}
+            {scheduleConfigured ? `Mi jornada del ${weekdayLabel}` : 'Un nuevo día, todo en su lugar'}
           </p>
           <h1>{heroHeading}</h1>
           {scheduleConfigured && featuredSlot ? (
@@ -1950,7 +1950,7 @@ function OverdueActivitiesPanel({
           >
             <div className="home-overdue-modal-head">
               <div>
-                <p className="eyebrow">BITÁCORA DE AULA · FECHA PROPUESTA CUMPLIDA</p>
+                <p className="eyebrow">Bitácora de aula: fecha propuesta cumplida</p>
                 <h2 id="home-overdue-title">
                   {overdue.length}{' '}
                   {overdue.length === 1
@@ -2007,8 +2007,8 @@ function OverdueActivitiesPanel({
                         )}{' '}
                         <strong>{item.title}</strong>
                         <p className="muted">
-                          Creada el <strong>{formatDate(createdDate)}</strong> · Propuesta para el{' '}
-                          <strong>{formatDate(item.date)}</strong> · {graded} / {totalStudents}{' '}
+                          Creada el <strong>{formatDate(createdDate)}</strong>, propuesta para el{' '}
+                          <strong>{formatDate(item.date)}</strong>. {graded} de {totalStudents}{' '}
                           calificados
                         </p>
                       </div>
@@ -2286,15 +2286,15 @@ function SchoolClockPill({
           >
             <div className="home-overdue-modal-head">
               <div>
-                <p className="eyebrow">RELOJ ESCOLAR · {DEFAULT_SCHOOL_TIMEZONE}</p>
+                <p className="eyebrow">Reloj escolar ({DEFAULT_SCHOOL_TIMEZONE})</p>
                 <h2 id="school-clock-modal-title">
                   {timeText} · {dateText}
                 </h2>
                 <p className="muted">
                   {active
                     ? `En clase: Bloque ${active.block} (${active.startTime}–${active.endTime})${
-                        active.courseCode ? ` · Curso ${active.courseCode}` : ''
-                      } · quedan ${active.minutesLeft} min.`
+                        active.courseCode ? `, curso ${active.courseCode}` : ''
+                      }. Quedan ${active.minutesLeft} min.`
                     : 'Fuera de bloque programado. Todas las incidencias se sellan con la hora exacta oficial de RD.'}
                 </p>
               </div>
@@ -2636,7 +2636,7 @@ function StudentDirectory({
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">ESTUDIANTES · LISTA GENERAL</p>
+          <p className="eyebrow">Lista general de estudiantes</p>
           <h1>Estudiantes</h1>
           <p className="muted">
             Una identidad por curso. Desde aquí puedes agregar estudiantes, importar listas o abrir
@@ -2853,7 +2853,7 @@ function HistoryPanel() {
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">TRAZABILIDAD</p>
+          <p className="eyebrow">Trazabilidad</p>
           <h1>Historial y respaldo</h1>
           <p className="muted">
             Consulta las operaciones confirmadas y conserva una copia de los datos.
@@ -2994,7 +2994,7 @@ function PlanPanel({
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">REGLAS DE CÁLCULO</p>
+          <p className="eyebrow">Reglas de cálculo</p>
           <h1>Plan de evaluación · {draft.period}</h1>
           <p className="muted">Período, categorías, escalas y criterios del resumen.</p>
         </div>
@@ -3020,7 +3020,7 @@ function PlanPanel({
         <form onSubmit={save} className="panel plan-editor">
           <div className="plan-editor-top">
             <div>
-              <p className="eyebrow">CONFIGURACIÓN EDITABLE</p>
+              <p className="eyebrow">Configuración editable</p>
               <h2>Reglas del período</h2>
               <p className="muted">
                 Guardar con otro nombre copia estas reglas y fechas; revísalas antes de cargar
@@ -3358,8 +3358,8 @@ function PlanPanel({
                         {c.weight} puntos
                         {c.key === 'participation' && c.dailyWeights && (
                           <small>
-                            {c.dailyWeights.participation}% participación ·{' '}
-                            {c.dailyWeights.behavior}% comportamiento · {c.dailyWeights.discipline}%
+                            {c.dailyWeights.participation}% participación,{' '}
+                            {c.dailyWeights.behavior}% comportamiento y {c.dailyWeights.discipline}%
                             disciplina
                           </small>
                         )}

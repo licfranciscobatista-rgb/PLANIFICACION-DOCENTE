@@ -107,7 +107,7 @@ export default function CourseConfigurationPanel({
     <>
       <div className="section-heading course-config-heading">
         <div>
-          <p className="eyebrow">DATOS ACADÉMICOS · MINERD</p>
+          <p className="eyebrow">Datos académicos del MINERD</p>
           <h1>Configurar cursos</h1>
           <p className="muted">
             Completa la ficha escolar de cada curso. La asistencia, las actividades y las notas se
@@ -122,7 +122,7 @@ export default function CourseConfigurationPanel({
       <section className="panel course-config-selector" aria-label="Cursos creados">
         <div className="table-toolbar">
           <div>
-            <p className="eyebrow">CURSOS CREADOS</p>
+            <p className="eyebrow">Cursos creados</p>
             <h2>Selecciona un curso</h2>
           </div>
           <span className="pill">{courses.length} cursos</span>
@@ -157,7 +157,7 @@ export default function CourseConfigurationPanel({
         <section className="panel course-academic-settings" aria-labelledby="course-academic-title">
           <header className="course-config-section-heading">
             <div>
-              <p className="eyebrow">FICHA ESCOLAR · {course.code}</p>
+              <p className="eyebrow">Ficha escolar de {course.code}</p>
               <h2 id="course-academic-title">{course.name}</h2>
               <p className="muted">
                 Estos datos identifican el curso en el registro y en sus informes. No modifican

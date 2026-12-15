@@ -1470,12 +1470,12 @@ export function ActivityWorkspace({
         <div>
           <p className="eyebrow">
             {visibleSection === 'sequence'
-              ? 'ACTIVIDADES · ORIGEN Y REVISIÓN'
+              ? 'Actividades: origen y revisión'
               : visibleSection === 'criteria'
-                ? 'ACTIVIDADES · PLANTILLAS OPCIONALES'
+                ? 'Actividades: plantillas opcionales'
                 : visibleSection === 'indicators'
-                  ? 'ACTIVIDADES · CATÁLOGO DE INDICADORES'
-                  : 'ACTIVIDADES · PERÍODOS P1–P4'}
+                  ? 'Actividades: catálogo de indicadores'
+                  : 'Actividades: períodos P1–P4'}
           </p>
           <h1>
             {visibleSection === 'sequence'
@@ -1567,8 +1567,8 @@ export function ActivityWorkspace({
           <div className="activity-preparation-copy">
             <p className="eyebrow">
               {sequenceDraft.planningMode === 'manual' || sequenceDraft.activities.length === 0
-                ? 'MODO MANUAL'
-                : 'SECUENCIA CONFIRMADA'}
+                ? 'Modo manual'
+                : 'Secuencia confirmada'}
             </p>
             <h2>
               {sequenceDraft.planningMode === 'manual' || sequenceDraft.activities.length === 0
@@ -1697,7 +1697,7 @@ export function ActivityWorkspace({
               )}
               <div className="period-workspace-heading">
                 <div>
-                  <p className="eyebrow">PLANIFICACIÓN DEL CONTENIDO</p>
+                  <p className="eyebrow">Planificación del contenido</p>
                   <h2>Elige el período para abrir su lista</h2>
                 </div>
                 <span>
@@ -2020,7 +2020,7 @@ function SequenceAssignmentPicker({
       >
         <div className="drawer-heading">
           <div>
-            <p className="eyebrow">SECUENCIA · LISTA DE {period}</p>
+            <p className="eyebrow">Secuencia: lista de {period}</p>
             <h2 id="sequence-assignment-title">Elige las actividades</h2>
             <p className="muted">
               Las actividades se agregan a esta lista sin quitarlas de otros períodos. Si ya se
@@ -3686,8 +3686,8 @@ function ActivityDrawer({
         <div className="drawer-heading">
           <div>
             <p className="eyebrow">
-              ACTIVIDADES · {period} · DISEÑO Y VALORACIÓN
-              {courseScopeCode ? ` · ${courseScopeCode}` : ''}
+              Diseño y valoración de actividades, {period}
+              {courseScopeCode ? ` en ${courseScopeCode}` : ''}
             </p>
             <h2 id="new-activity-title">
               {linkedSequence
@@ -4058,7 +4058,7 @@ function ActivityDrawer({
                         if (code !== 'MANUAL') setCode('MANUAL');
                       }}
                     >
-                      No · Actividad independiente
+                      No, es una actividad independiente
                     </button>
                     <button
                       type="button"
@@ -4067,7 +4067,7 @@ function ActivityDrawer({
                       className={'rubric-level-pill' + (belongsToSequence ? ' selected' : '')}
                       onClick={() => setBelongsToSequence(true)}
                     >
-                      Sí · Pertenece a la secuencia didáctica
+                      Sí, pertenece a la secuencia didáctica
                     </button>
                   </div>
                   {belongsToSequence && (
@@ -4470,7 +4470,7 @@ function ActivityDrawer({
               />
             )}
             <details className="activity-advanced-options">
-              <summary>Opciones adicionales · secuencia y consigna</summary>
+              <summary>Opciones adicionales: secuencia y consigna</summary>
               <div className="activity-advanced-grid">
                 {!linkedSequence && (
                   <label>
@@ -4672,7 +4672,7 @@ function ActivityList({
                   </td>
                   <td>
                     {activity.scoringMode === 'points' && !activity.indicatorPoints.length ? (
-                      <small>Captura directa · máximo {activity.maxPoints}</small>
+                      <small>Captura directa, máximo {activity.maxPoints}</small>
                     ) : activity.indicatorPoints.length ? (
                       activity.indicatorPoints.map((point) => (
                         <small key={point.indicatorId}>
@@ -5315,7 +5315,7 @@ function EvaluationDrawer({
         <div className="drawer-heading">
           <div>
             <p className="eyebrow">
-              VALORACIÓN DE {courseCode.toUpperCase()} · MÁXIMO {activity.maxPoints} PUNTOS
+              Valoración de {courseCode.toUpperCase()}, máximo {activity.maxPoints} puntos
             </p>
             <h2 id="evaluation-title">{activity.title}</h2>
             <p className="muted">

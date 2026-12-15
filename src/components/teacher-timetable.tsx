@@ -197,7 +197,7 @@ export default function TeacherTimetablePanel({ courses }: { courses: Course[] }
     <section className="teacher-timetable-page" aria-labelledby="teacher-timetable-title">
       <header className="teacher-timetable-heading">
         <div>
-          <p className="eyebrow">CONFIGURACIÓN DEL DOCENTE</p>
+          <p className="eyebrow">Configuración del docente</p>
           <h1 id="teacher-timetable-title">
             <CalendarClock size={22} /> Mi jornada
           </h1>
@@ -270,9 +270,9 @@ export default function TeacherTimetablePanel({ courses }: { courses: Course[] }
             </div>
             <div className="teacher-bell-schedule">
               <div>
-                <strong>Horario escolar general · sin materia</strong>
+                <strong>Horario escolar general, sin materia</strong>
                 <span>
-                  Plantilla común editable para cualquier docente · las pausas no se registran como
+                  Plantilla común editable para cualquier docente; las pausas no se registran como
                   clases
                 </span>
               </div>
@@ -351,7 +351,7 @@ export default function TeacherTimetablePanel({ courses }: { courses: Course[] }
               <div className="timetable-block-editor">
                 <div className="timetable-editor-heading">
                   <div>
-                    <p className="eyebrow">HORAS DEL CENTRO</p>
+                    <p className="eyebrow">Horas del centro</p>
                     <h2>Ajustar bloques</h2>
                     <p className="muted">
                       Estas horas son compartidas por los cursos en cada bloque. Puedes usar la

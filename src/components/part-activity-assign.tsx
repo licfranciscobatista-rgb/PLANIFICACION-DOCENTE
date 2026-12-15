@@ -106,7 +106,7 @@ export default function PartActivityAssign({
       <div className="part-activity-assign-head">
         <div>
           <p className="eyebrow">
-            {courseCode} · {part}.ª parte · {period}
+            {courseCode}, {part}.ª parte del {period}
           </p>
           <h3 id={headingId} ref={heading} tabIndex={-1}>
             ¿A qué actividad pertenece «{column.label}»?

@@ -141,7 +141,7 @@ export default function CoursesPanel({
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">ADMINISTRACIÓN DE CURSOS</p>
+          <p className="eyebrow">Administración de cursos</p>
           <h1>Cursos</h1>
           <p className="muted">
             Crea tus cursos y míralos todos juntos. Sus datos se cambian en Configurar cursos y sus
@@ -364,7 +364,7 @@ export default function CoursesPanel({
       <section className="panel course-overview-panel">
         <div className="table-toolbar">
           <div>
-            <p className="eyebrow">SELECCIÓN DE CURSO</p>
+            <p className="eyebrow">Selección de curso</p>
             <h2>Tus cursos</h2>
             <p className="muted">Cada curso con sus datos y su lista de estudiantes.</p>
           </div>

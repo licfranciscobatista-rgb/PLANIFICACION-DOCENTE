@@ -318,7 +318,7 @@ export function AttendanceWorkbookImportPanel({
     >
       <summary className="roster-workbook-summary">
         <div>
-          <p className="eyebrow">ASISTENCIA · MIGRAR HISTÓRICO</p>
+          <p className="eyebrow">Asistencia: migrar histórico</p>
           <h2>
             <FileSpreadsheet size={18} /> Importar desde Excel
           </h2>

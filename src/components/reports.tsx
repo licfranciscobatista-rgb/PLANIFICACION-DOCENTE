@@ -74,7 +74,7 @@ function CompetencySummary({
     <section className="panel competency-summary" aria-labelledby="competency-summary-title">
       <div className="section-heading compact-heading">
         <div>
-          <p className="eyebrow">MATRIZ DEL CURSO · {summary?.period ?? 'Período'}</p>
+          <p className="eyebrow">Matriz del curso, {summary?.period ?? 'período'}</p>
           <h2 id="competency-summary-title">Resumen por competencia</h2>
           <p className="muted">
             Una fila por estudiante; cada columna agrupa los puntos de evidencias que tienen esa
@@ -229,7 +229,7 @@ function StudentReportPanel({
     <section aria-labelledby="student-report-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">Seguimiento individual · {plan.period}</p>
+          <p className="eyebrow">Seguimiento individual, {plan.period}</p>
           <h2 id="student-report-title">Informe por estudiante</h2>
           <p className="muted">
             Asistencia, comportamiento y evaluación de {course.code} · Emitido:{' '}
@@ -422,7 +422,10 @@ function StudentReportPanel({
           {profileChangesGrade(profile) && report.profileGrade && (
             <section className="panel profile-grade-panel">
               <p className="eyebrow">
-                SEGÚN TU PERFIL · {PERIOD_GRADE_LABELS[report.profileGrade.method].toUpperCase()}
+                Según tu perfil:{' '}
+                {PERIOD_GRADE_LABELS[report.profileGrade.method].replace(/^./, (c) =>
+                  c.toLowerCase(),
+                )}
               </p>
               <div className="metrics">
                 <div className="metric">

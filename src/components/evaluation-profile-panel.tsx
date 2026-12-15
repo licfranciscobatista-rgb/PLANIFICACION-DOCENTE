@@ -109,7 +109,7 @@ export function EvaluationProfilePanel({
       <div className="section-heading">
         <div>
           <p className="eyebrow">
-            PERFIL DE EVALUACIÓN · AÑO ESCOLAR {profile.schoolYear.replace('-', '–')}
+            Perfil de evaluación del año escolar {profile.schoolYear.replace('-', '–')}
           </p>
           <h2>Cómo calificas</h2>
           <p className="muted">{describeEvaluationProfile(config)}</p>

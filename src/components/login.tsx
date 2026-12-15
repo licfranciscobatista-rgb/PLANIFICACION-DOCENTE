@@ -31,7 +31,7 @@ export default function Login({ configured }: { configured: boolean }) {
     <main className="login-page">
       <div className="login-card">
         <BookOpenCheck size={36} />
-        <p className="eyebrow">REGISTRO DOCENTE</p>
+        <p className="eyebrow">Registro docente</p>
         <h1>
           Tu registro,
           <br />

@@ -80,7 +80,7 @@ export default function PasswordRecovery({
     <main className="login-page">
       <section className="login-card" aria-labelledby="recovery-title">
         <BookOpenCheck size={36} aria-hidden="true" />
-        <p className="eyebrow">REGISTRO DOCENTE</p>
+        <p className="eyebrow">Registro docente</p>
         <h1 id="recovery-title">{isReset ? 'Crea una nueva contraseña' : 'Recupera tu acceso'}</h1>
         <p className="muted">
           {isReset

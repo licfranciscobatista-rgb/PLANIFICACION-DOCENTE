@@ -243,7 +243,7 @@ export default function TeacherLedgerPanel({
       <div className="section-heading">
         <div>
           <p className="eyebrow">
-            {courseId ? `MATRIZ DEL CURSO · ${courseCode ?? ''}` : 'REGISTRO DOCENTE'} ·{' '}
+            {courseId ? `Matriz del curso ${courseCode ?? ''}` : 'Registro docente'},{' '}
             {selectedPeriod}
           </p>
           <h1>
@@ -386,7 +386,7 @@ export default function TeacherLedgerPanel({
               <section className="ledger-development panel" aria-labelledby="period-parts-title">
                 <div className="ledger-development-heading">
                   <div>
-                    <p className="eyebrow">LIBRO OFICIAL · {selectedPeriod}</p>
+                    <p className="eyebrow">Libro oficial, {selectedPeriod}</p>
                     <h2 id="period-parts-title">
                       {partFilter === 'all'
                         ? 'Cuatro partes de 25 puntos'
@@ -632,7 +632,7 @@ export default function TeacherLedgerPanel({
                 >
                   <div className="ledger-development-heading">
                     <div>
-                      <p className="eyebrow">RESUMEN DEL PERÍODO · {remote.data.period}</p>
+                      <p className="eyebrow">Resumen del período {remote.data.period}</p>
                       <h2 id="grade-development-title">
                         {partRows.length === rows.length && rows.length
                           ? 'Categorías conservadas como respaldo'
@@ -841,7 +841,7 @@ export default function TeacherLedgerPanel({
                 </section>
                 <div className="ledger-development-heading">
                   <div>
-                    <p className="eyebrow">EVIDENCIAS Y COMPETENCIAS</p>
+                    <p className="eyebrow">Evidencias y competencias</p>
                     <h2>Detalle de actividades por competencia</h2>
                     <p className="muted">
                       Cada actividad conserva su propia columna; las rúbricas se desglosan por

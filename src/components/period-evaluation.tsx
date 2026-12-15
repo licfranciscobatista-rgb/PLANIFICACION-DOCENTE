@@ -75,7 +75,7 @@ export default function PeriodEvaluationPanel({
     <section className="panel period-evaluation" aria-labelledby="period-evaluation-title">
       <div className="table-toolbar">
         <div>
-          <p className="eyebrow">CAPTURA DIRECTA</p>
+          <p className="eyebrow">Captura directa</p>
           <h2 id="period-evaluation-title">
             {labels[captureType]} · {period}
           </h2>
@@ -436,7 +436,7 @@ function SheetEditor({
       )}
       <div className="quick-capture-heading">
         <div>
-          <p className="eyebrow">CALIFICAR · {courseCode}</p>
+          <p className="eyebrow">Calificar {courseCode}</p>
           <h2>{labels[captureType]}</h2>
           <p className="muted">
             Una lista propia para esta nota; guarda aquí y aparece en el resumen del período.
@@ -486,7 +486,7 @@ function SheetEditor({
                   disabled={busy || !category}
                   onClick={() => start(true)}
                 >
-                  <Plus size={16} /> Una nota global · {fmt(category?.weight)} pts
+                  <Plus size={16} /> Una nota global de {fmt(category?.weight)} pts
                 </button>
                 <button
                   type="button"
@@ -494,7 +494,7 @@ function SheetEditor({
                   disabled={busy || !category}
                   onClick={() => start(false)}
                 >
-                  Revisiones · {fmt(category?.dailyMax ?? 2)} pts cada una
+                  Revisiones de {fmt(category?.dailyMax ?? 2)} pts cada una
                 </button>
               </div>
             </>

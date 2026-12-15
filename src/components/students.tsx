@@ -149,7 +149,7 @@ export function RosterWorkbookImportPanel({
     >
       <summary className="roster-workbook-summary">
         <div>
-          <p className="eyebrow">ADMINISTRAR NÓMINAS</p>
+          <p className="eyebrow">Administrar nóminas</p>
           <h2>
             <FileSpreadsheet size={18} /> Importar o actualizar listas
           </h2>

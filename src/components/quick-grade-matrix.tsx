@@ -453,7 +453,7 @@ export function QuickGradeMatrix({
     <section className="quick-grade-matrix" aria-labelledby="quick-matrix-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">CAPTURA RÁPIDA · SIN PROGRAMAR ACTIVIDAD</p>
+          <p className="eyebrow">Captura rápida sin programar actividad</p>
           <h2 id="quick-matrix-title">Matriz de calificaciones</h2>
           <p className="muted">
             Una columna por concepto, como en Excel. Agrupa varios renglones en la misma parte del
@@ -530,7 +530,7 @@ export function QuickGradeMatrix({
                 <option value="">Elige una captura</option>
                 {remote.data.batches.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.title || 'Sin título'} ·{' '}
+                    {item.title || 'Sin título'}:{' '}
                     {item.columns.filter((column) => !column.activityId).length} renglones sin
                     actividad vinculada
                   </option>
@@ -548,7 +548,7 @@ export function QuickGradeMatrix({
             {batch && (
               <span className="pill">
                 {batch.columns.filter((column) => column.activityId).length} vinculadas a actividad
-                · {batch.columns.filter((column) => !column.activityId).length} directas
+                y {batch.columns.filter((column) => !column.activityId).length} directas
               </span>
             )}
           </div>
@@ -556,7 +556,7 @@ export function QuickGradeMatrix({
             <form className="panel quick-matrix-create" onSubmit={createBatch}>
               <div className="section-heading">
                 <div>
-                  <h3>Prepara la parte antes de calificar · {course.code}</h3>
+                  <h3>Prepara la parte de {course.code} antes de calificar</h3>
                   <p className="muted">
                     La configuración es exclusiva de este curso. Elige una parte y define aquí cada
                     renglón; al abrir la matriz ya sabrás qué se está calificando.
@@ -579,15 +579,15 @@ export function QuickGradeMatrix({
                   >
                     {[1, 2, 3, 4].map((part) => (
                       <option key={part} value={part}>
-                        {period} ·{' '}
+                        {period},{' '}
                         {part === 1
-                          ? 'Primera'
+                          ? 'primera'
                           : part === 2
-                            ? 'Segunda'
+                            ? 'segunda'
                             : part === 3
-                              ? 'Tercera'
-                              : 'Cuarta'}{' '}
-                        parte · máximo 25 puntos
+                              ? 'tercera'
+                              : 'cuarta'}{' '}
+                        parte, máximo 25 puntos
                       </option>
                     ))}
                   </select>
@@ -731,7 +731,7 @@ export function QuickGradeMatrix({
               <div className="quick-matrix-titlebar">
                 <div>
                   <span className="eyebrow">
-                    {period} · {course.code}
+                    {period}, {course.code}
                   </span>
                   <h3>{batch.title || 'Captura sin título'}</h3>
                 </div>
@@ -833,7 +833,7 @@ export function QuickGradeMatrix({
                         <option value="">Sin asignar</option>
                         {[1, 2, 3, 4].map((part) => (
                           <option key={part} value={part}>
-                            {period} · Parte {part} · /25
+                            {period}, parte {part}, máx. 25
                           </option>
                         ))}
                       </select>
@@ -996,7 +996,7 @@ export function QuickGradeMatrix({
                                       <option value="">Sin asignar</option>
                                       {[1, 2, 3, 4].map((part) => (
                                         <option key={part} value={part}>
-                                          {period} · Parte {part} · /25
+                                          {period}, parte {part}, máx. 25
                                         </option>
                                       ))}
                                     </select>
@@ -1159,7 +1159,7 @@ export function QuickGradeMatrix({
                 <div className="panel quick-matrix-resolver">
                   <div className="section-heading">
                     <div>
-                      <p className="eyebrow">CONFIGURACIÓN DEL RENGLÓN</p>
+                      <p className="eyebrow">Configuración del renglón</p>
                       <h3>¿Qué evaluaste?</h3>
                       <p className="muted">
                         Vincúlalo a una actividad ya preparada o crea una nota directa. Su puntaje
