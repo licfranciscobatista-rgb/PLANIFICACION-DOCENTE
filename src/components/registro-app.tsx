@@ -288,12 +288,11 @@ export default function RegistroApp({
     );
     setPlanningOpen(
       !compact &&
-        v === 'activities' &&
-        (activitySection === 'sequence' || activitySection === 'indicators'),
+        (v === 'settings' ||
+          (v === 'activities' &&
+            (activitySection === 'sequence' || activitySection === 'indicators'))),
     );
-    setGradesOpen(
-      !compact && ['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(v),
-    );
+    setGradesOpen(!compact && ['grades', 'quick-grades', 'general', 'recovery'].includes(v));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function openStudentProfile(targetCourseId: string, studentId: string) {

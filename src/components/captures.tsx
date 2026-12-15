@@ -964,8 +964,10 @@ function AttendanceCapture({
       assessmentDraft.stale ||
       future ||
       !assessmentDraft.dirty
-    )
+    ) {
+      if (!assessmentDraft.dirty) setAssessmentAutoSave((cur) => (cur === 'pending' ? 'idle' : cur));
       return;
+    }
     setAssessmentAutoSave('pending');
     const timer = window.setTimeout(() => {
       void assessmentSaveRef.current();

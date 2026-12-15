@@ -13151,6 +13151,7 @@ a.button {
 }
 .home-overdue-modal {
   width: min(760px, calc(100vw - 32px));
+  height: auto;
   max-height: calc(100vh - 64px);
   display: flex;
   flex-direction: column;
