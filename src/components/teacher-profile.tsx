@@ -65,7 +65,7 @@ export default function TeacherProfilePanel({
     <section className="teacher-profile-page" aria-labelledby="teacher-profile-title">
       <header className="section-heading">
         <div>
-          <p className="eyebrow">CONFIGURACIÓN DEL DOCENTE</p>
+          <p className="eyebrow">Configuración del docente</p>
           <h1 id="teacher-profile-title">
             <UserRound size={22} /> Perfil docente
           </h1>
@@ -178,7 +178,7 @@ export default function TeacherProfilePanel({
         </div>
         <div className="teacher-school-year">
           <div>
-            <p className="eyebrow">CICLO DEL REGISTRO</p>
+            <p className="eyebrow">Ciclo del registro</p>
             <strong>{draft.schoolYear.replace('-', '–')}</strong>
             <p>El ciclo actual se imprime en los documentos.</p>
           </div>

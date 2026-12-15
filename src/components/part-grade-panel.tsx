@@ -93,8 +93,8 @@ export default function PartGradePanel({
       <div className="part-grade-head">
         <div>
           <p className="eyebrow">
-            {selection.courseCode} · N.º {selection.studentNumber} · {selection.partNumber}.ª parte
-            · {period}
+            {selection.courseCode}, N.º {selection.studentNumber}, {selection.partNumber}.ª parte
+            del {period}
           </p>
           <h3 id="part-grade-title">{selection.studentName}</h3>
         </div>

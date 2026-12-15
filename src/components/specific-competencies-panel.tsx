@@ -48,7 +48,7 @@ export function SpecificCompetenciesPanel({
     >
       <div className="section-heading">
         <div>
-          <p className="eyebrow">COMPETENCIAS ESPECÍFICAS · {course.code}</p>
+          <p className="eyebrow">Competencias específicas de {course.code}</p>
           <h2 id="specific-competencies-title">CE del curso y sus actividades</h2>
           <p className="muted">
             Escribe las competencias específicas del área que se imparte en este curso. Luego asigna

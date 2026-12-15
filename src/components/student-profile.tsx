@@ -325,7 +325,7 @@ function StudentProfileContent({
             {initials(student.name)}
           </span>
           <div>
-            <p className="eyebrow">ESTUDIANTES · PERFIL 360° · {course.code}</p>
+            <p className="eyebrow">Perfil 360° del estudiante de {course.code}</p>
             <h1 id="student-profile-title">{student.name}</h1>
             <p className="muted">
               N.º {student.number}
@@ -457,10 +457,10 @@ function StudentProfileContent({
           <div>
             <p className="eyebrow">
               {audience === 'padres'
-                ? 'INFORME VISUAL DE PROGRESO PARA PADRES Y TUTORES'
+                ? 'Informe visual de progreso para padres y tutores'
                 : audience === 'direccion'
-                  ? 'EXPEDIENTE INDIVIDUAL PARA DIRECCIÓN Y SUPERVISIÓN'
-                  : 'FICHA DE SEGUIMIENTO DOCENTE'}
+                  ? 'Expediente individual para dirección y supervisión'
+                  : 'Ficha de seguimiento docente'}
             </p>
             <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
             <p className="muted">
@@ -782,7 +782,7 @@ function StudentRecordList({
       <div className="section-heading">
         <div>
           <p className="eyebrow">
-            {report.plan.period} · {report.course.code}
+            {report.plan.period}, {report.course.code}
           </p>
           <h2 id="student-record-list-title">
             {attendanceMode ? 'Registro diario' : 'Resultados del período'}

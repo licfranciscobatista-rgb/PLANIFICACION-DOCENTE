@@ -91,7 +91,7 @@ export default function ExecutiveReportPanel({
     <section className="executive-report" aria-labelledby="executive-report-title">
       <div className="section-heading no-print">
         <div>
-          <p className="eyebrow">DIRECCIÓN Y SUPERVISIÓN · REPORTE FINAL</p>
+          <p className="eyebrow">Dirección y supervisión: reporte final</p>
           <h1 id="executive-report-title">Reporte ejecutivo del curso</h1>
           <p className="muted">
             Consolidado gráfico de aprobación, asistencia, competencias y seguimiento para entrega
@@ -223,23 +223,23 @@ export function ExecutiveReportView({
               aria-hidden="true"
               style={{ verticalAlign: '-2px', marginRight: 5 }}
             />
-            REPORTE FINAL PARA DIRECCIÓN Y SUPERVISIÓN
+            Reporte final para dirección y supervisión
           </p>
           <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
           <p className="muted">
             {teacherProfile?.fullName ? `Docente: ${teacherProfile.fullName}` : 'Registro docente'}
-            {teacherProfile?.subject ? ` · Asignatura: ${teacherProfile.subject}` : ''}
-            {teacherProfile?.educationLevel ? ` · ${teacherProfile.educationLevel}` : ''}
-            {teacherProfile?.schoolYear ? ` · Año escolar ${teacherProfile.schoolYear}` : ''}
+            {teacherProfile?.subject ? `. Asignatura: ${teacherProfile.subject}` : ''}
+            {teacherProfile?.educationLevel ? `. ${teacherProfile.educationLevel}` : ''}
+            {teacherProfile?.schoolYear ? `. Año escolar ${teacherProfile.schoolYear}` : ''}
           </p>
         </div>
         <div className="profile-formal-student">
           <strong>
-            Curso {report.course.code} · {report.course.name}
+            Curso {report.course.code}, {report.course.name}
           </strong>
           <span>{periodTitle}</span>
           <span>
-            Corte: {formatDate(report.generatedAt)} · Mínimo aprobatorio: {report.passingScore} pts
+            Corte: {formatDate(report.generatedAt)}. Mínimo aprobatorio: {report.passingScore} pts
           </span>
         </div>
       </header>
@@ -250,7 +250,7 @@ export function ExecutiveReportView({
           <strong>{summary.activeStudents}</strong>
           <small>
             {summary.inactiveStudents > 0
-              ? `${summary.inactiveStudents} inactivo(s) · ${summary.totalStudents} total`
+              ? `${summary.inactiveStudents} inactivo(s) de ${summary.totalStudents}`
               : `${summary.totalStudents} en lista`}
           </small>
         </div>
@@ -262,8 +262,8 @@ export function ExecutiveReportView({
               : `${formatNum(summary.averageGrade)} / 100`}
           </strong>
           <small>
-            {summary.passingCount} aprueban · {summary.failingCount} bajo mínimo
-            {summary.pendingCount > 0 ? ` · ${summary.pendingCount} pend.` : ''}
+            {summary.passingCount} aprueban, {summary.failingCount} bajo mínimo
+            {summary.pendingCount > 0 ? `, ${summary.pendingCount} pend.` : ''}
           </small>
         </div>
         <div className="metric">
@@ -289,7 +289,7 @@ export function ExecutiveReportView({
           <span>Alertas de seguimiento</span>
           <strong>{summary.atRiskCount + summary.attentionCount}</strong>
           <small>
-            {summary.atRiskCount} prioritario · {summary.attentionCount} seguimiento ·{' '}
+            {summary.atRiskCount} prioritario, {summary.attentionCount} seguimiento,{' '}
             {summary.onTrackCount} en ruta
           </small>
         </div>

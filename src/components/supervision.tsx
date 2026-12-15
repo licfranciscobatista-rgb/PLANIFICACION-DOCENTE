@@ -220,7 +220,7 @@ export default function Supervision({ email }: { email: string }) {
       </div>
       <header className="section-heading">
         <div>
-          <p className="eyebrow">COORDINACIÓN Y ACOMPAÑAMIENTO</p>
+          <p className="eyebrow">Coordinación y acompañamiento</p>
           <h1>Supervisión del registro</h1>
           <p className="muted">
             Comparte la consulta de tu registro o accede al que otro docente te haya autorizado.
@@ -246,7 +246,7 @@ export default function Supervision({ email }: { email: string }) {
       <section className="panel account-password-card" aria-labelledby="claim-access-title">
         <div className="account-panel-heading">
           <div>
-            <p className="eyebrow">RECIBIR ACCESO</p>
+            <p className="eyebrow">Recibir acceso</p>
             <h2 id="claim-access-title">Canjear un código</h2>
             <p className="muted">
               Usa la cuenta del correo al que se dirigió la invitación. Puedes hacerlo aunque aún no
@@ -302,7 +302,7 @@ export default function Supervision({ email }: { email: string }) {
       <section style={{ margin: '28px 0' }} aria-labelledby="received-access-title">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">REGISTROS COMPARTIDOS CONMIGO</p>
+            <p className="eyebrow">Registros compartidos conmigo</p>
             <h2 id="received-access-title">Consultar registros</h2>
           </div>
           <span className="pill">
@@ -358,7 +358,7 @@ export default function Supervision({ email }: { email: string }) {
       <section className="panel account-password-card" aria-labelledby="invite-access-title">
         <div className="account-panel-heading">
           <div>
-            <p className="eyebrow">COMPARTIR MI REGISTRO</p>
+            <p className="eyebrow">Compartir mi registro</p>
             <h2 id="invite-access-title">Autorizar a una persona</h2>
             <p className="muted">Indica el correo de la cuenta que podrá consultar tu registro.</p>
           </div>

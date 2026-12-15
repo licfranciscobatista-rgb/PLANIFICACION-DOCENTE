@@ -269,7 +269,7 @@ export function AttendancePanel({
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">REGISTRO DIARIO · {course.code}</p>
+          <p className="eyebrow">Registro diario de {course.code}</p>
           <h1>Registro de la clase</h1>
           <p className="muted">
             Toma la asistencia y, en el mismo bloque, registra participación y comportamiento.
@@ -383,7 +383,7 @@ export function AttendanceSummaryPanel({
       <>
         <div className="section-heading">
           <div>
-            <p className="eyebrow">ASISTENCIA · {course.code}</p>
+            <p className="eyebrow">Asistencia de {course.code}</p>
             <h1>{section === 'month' ? 'Registro mensual' : 'Resumen semanal'}</h1>
           </div>
         </div>
@@ -394,7 +394,7 @@ export function AttendanceSummaryPanel({
     <>
       <div className="section-heading attendance-summary-heading">
         <div>
-          <p className="eyebrow">REGISTRO DOCENTE · {course.code}</p>
+          <p className="eyebrow">Registro docente de {course.code}</p>
           <h1>
             {section === 'month'
               ? 'Registro mensual de asistencia'
@@ -518,7 +518,7 @@ export function AttendanceSummaryPanel({
                 </table>
               </div>
               <p className="monthly-register-legend">
-                P = presente · A = ausencia · T = tardanza · E = excusa · R = retiro voluntario
+                P = presente, A = ausencia, T = tardanza, E = excusa, R = retiro voluntario
                 desde esa fecha. Si un estudiante asistió a un bloque y faltó a otro el mismo día,
                 el registro oficial muestra T; el detalle por bloque se conserva en el resumen
                 semanal. Tres tardanzas equivalen a una ausencia. T y % quedan pendientes si falta
@@ -544,7 +544,7 @@ export function AttendanceSummaryPanel({
           <section className="panel weekly-summary-panel" aria-labelledby="weekly-register-title">
             <div className="weekly-register-heading">
               <div>
-                <p className="eyebrow">ASISTENCIA POR ESTUDIANTE</p>
+                <p className="eyebrow">Asistencia por estudiante</p>
                 <h2 id="weekly-register-title">Veces que asistió cada semana</h2>
                 <p>
                   Cada celda muestra presentes o tardanzas sobre las clases impartidas esa semana.
@@ -632,7 +632,7 @@ export function AttendanceSummaryPanel({
           <section className="panel weekly-detail-panel" aria-labelledby="weekly-detail-title">
             <div className="weekly-register-heading">
               <div>
-                <p className="eyebrow">DETALLE DE LA SEMANA</p>
+                <p className="eyebrow">Detalle de la semana</p>
                 <h2 id="weekly-detail-title">Marcas por día</h2>
                 <p>
                   {selectedWeek
@@ -1048,7 +1048,7 @@ function AttendanceCapture({
           className={'button ' + (captureMode === 'attendance' ? 'primary' : 'secondary')}
           onClick={() => changeCaptureMode('attendance')}
         >
-          <Check size={16} /> 1 · Asistencia
+          <Check size={16} /> 1. Asistencia
         </button>
         <button
           type="button"
@@ -1057,7 +1057,7 @@ function AttendanceCapture({
           className={'button ' + (captureMode === 'behavior' ? 'primary' : 'secondary')}
           onClick={() => changeCaptureMode('behavior')}
         >
-          <Save size={16} /> 2 · Participación y comportamiento
+          <Save size={16} /> 2. Participación y comportamiento
         </button>
       </div>
       <p className="attendance-flow-hint" role="status">
@@ -1210,7 +1210,7 @@ function AttendanceCapture({
             >
               <div className="attendance-confirmation-heading">
                 <div>
-                  <p className="eyebrow">REVISIÓN ANTES DE GUARDAR</p>
+                  <p className="eyebrow">Revisión antes de guardar</p>
                   <h2 id="attendance-confirmation-title">Confirma la lista de {courseCode}</h2>
                   <p>
                     {shortDate} · Bloque {initial.session.block}. Al confirmar, la sesión y sus
@@ -1272,10 +1272,10 @@ function AttendanceCapture({
           <div className="save-bar">
             <span>
               <strong>{recordedCount}</strong> de {attendanceDraft.value.rows.length} estudiantes
-              con estado · <strong>{pendingCount}</strong> pendientes
+              con estado y <strong>{pendingCount}</strong> pendientes.
               <small>
                 {' '}
-                · El borrador se conserva en este navegador; solo confirmar actualiza la asistencia.
+                El borrador se conserva en este navegador; solo confirmar actualiza la asistencia.
               </small>
             </span>
             <div className="toolbar">
@@ -1547,7 +1547,7 @@ function AttendanceCapture({
           <div className="save-bar">
             <span>
               <strong>{behaviorRecordedCount}</strong> de {assessableCount} estudiantes con
-              comportamiento registrado · <strong>{completedAssessmentCount}</strong> con las tres
+              comportamiento registrado y <strong>{completedAssessmentCount}</strong> con las tres
               valoraciones completas
               <small>
                 {' '}
@@ -1657,8 +1657,8 @@ export function GradesPanel({
         <div>
           <p className="eyebrow">
             {mode === 'quick'
-              ? 'CALIFICACIONES · SIN PROGRAMAR'
-              : 'CALIFICACIONES · ACTIVIDADES PREPARADAS'}
+              ? 'Calificaciones sin programar'
+              : 'Calificaciones de actividades preparadas'}
           </p>
           <h1>{mode === 'quick' ? 'Captura directa' : 'Calificar actividades'}</h1>
           <p className="muted">
@@ -1679,7 +1679,7 @@ export function GradesPanel({
           {profile.quickCapture.matrix && (
             <section className="panel quick-matrix-entry">
               <div>
-                <p className="eyebrow">ENTRADA DIRECTA · {course.code}</p>
+                <p className="eyebrow">Entrada directa en {course.code}</p>
                 <h2>¿Necesitas poner notas ahora?</h2>
                 <p>
                   Abre una matriz tipo Excel, escribe los puntajes de la lista y guárdalos. No
@@ -2459,7 +2459,7 @@ function RubricReference({ activity, course }: { activity: Activity; course: Cou
         <div className="rubric-reference-content">
           <div className="rubric-reference-heading">
             <div>
-              <p className="eyebrow">MATRIZ DE EVALUACIÓN · {activity.period}</p>
+              <p className="eyebrow">Matriz de evaluación, {activity.period}</p>
               <h2>{activity.title}</h2>
               <p>
                 {activity.description ||

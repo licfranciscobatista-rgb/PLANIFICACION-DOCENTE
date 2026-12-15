@@ -55,7 +55,7 @@ export default function AccountSettings({ email }: { email: string }) {
     <div className="account-page">
       <section className="section-heading">
         <div>
-          <p className="eyebrow">PERFIL Y SEGURIDAD</p>
+          <p className="eyebrow">Perfil y seguridad</p>
           <h1>Cuenta del docente</h1>
           <p className="muted">Consulta el correo asociado y administra tu contraseña.</p>
         </div>
@@ -77,7 +77,7 @@ export default function AccountSettings({ email }: { email: string }) {
       <section className="panel account-password-card" aria-labelledby="account-supervision-title">
         <div className="account-panel-heading">
           <div>
-            <p className="eyebrow">ACOMPAÑAMIENTO</p>
+            <p className="eyebrow">Acompañamiento</p>
             <h2 id="account-supervision-title">Supervisión del registro</h2>
             <p className="muted">
               Autoriza la consulta de asistencia y calificaciones, o canjea una invitación de otro
@@ -101,7 +101,7 @@ export default function AccountSettings({ email }: { email: string }) {
       <section className="panel account-password-card" aria-labelledby="account-password-title">
         <div className="account-panel-heading">
           <div>
-            <p className="eyebrow">SEGURIDAD</p>
+            <p className="eyebrow">Seguridad</p>
             <h2 id="account-password-title">Cambiar contraseña</h2>
             <p className="muted">
               Confirma tu contraseña actual y elige una nueva de al menos 8 caracteres.

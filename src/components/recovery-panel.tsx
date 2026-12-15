@@ -153,8 +153,8 @@ export default function RecoveryPanel({ course }: { course: Course }) {
       <div className="section-heading">
         <div>
           <p className="eyebrow">
-            RECUPERACIÓN PEDAGÓGICA Y CIERRE ANUAL · {course.code}
-            {levelSpec ? ` · ${levelSpec.shortLabel.toUpperCase()}` : ''}
+            Recuperación pedagógica y cierre anual de {course.code}
+            {levelSpec ? `, ${levelSpec.shortLabel}` : ''}
           </p>
           <h1 id="recovery-panel-title">Recuperación y sábana anual (P1–P4 · CF)</h1>
           <p className="muted">
