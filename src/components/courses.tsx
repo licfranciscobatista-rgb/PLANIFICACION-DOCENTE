@@ -50,12 +50,14 @@ export default function CoursesPanel({
   onOpenRoster: (courseId: string) => void;
 }) {
   const [creating, setCreating] = useState(courses.length === 0);
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
+  const [formMode, setFormMode] = useState<'simple' | 'advanced'>('simple');
+  const defaultSubject = teacherProfile.subject || 'Matemática';
   const [educationLevel, setEducationLevel] = useState<EducationLevelKey>('primaria_c2');
   const [gradeLevel, setGradeLevel] = useState('5.º');
   const [section, setSection] = useState('A');
-  const [subject, setSubject] = useState(teacherProfile.subject || 'Matemática');
+  const [subject, setSubject] = useState(defaultSubject);
+  const [code, setCode] = useState(() => suggestCourseCode('5.º', 'A', 'primaria_c2'));
+  const [name, setName] = useState(() => `5.º A · ${defaultSubject}`);
   const [shift, setShift] = useState<SchoolShiftKey>('jornada_extendida');
   const [copyRosterFromCourseId, setCopyRosterFromCourseId] = useState('');
   const [startDate, setStartDate] = useState(startDefault);
@@ -191,9 +193,31 @@ export default function CoursesPanel({
       {creating && (
         <section id="create-course-form" className="panel course-setup-panel">
           <form onSubmit={submit}>
-            <h2>
-              <Plus size={18} /> Crear curso
-            </h2>
+            <div className="table-toolbar">
+              <h2>
+                <Plus size={18} /> Crear curso
+              </h2>
+              <div className="mode-switch-tabs" role="tablist" aria-label="Modo de creación de curso">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={formMode === 'simple'}
+                  className={formMode === 'simple' ? 'active' : ''}
+                  onClick={() => setFormMode('simple')}
+                >
+                  Modo fácil
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={formMode === 'advanced'}
+                  className={formMode === 'advanced' ? 'active' : ''}
+                  onClick={() => setFormMode('advanced')}
+                >
+                  Modo avanzado
+                </button>
+              </div>
+            </div>
             <div className="form-grid">
               <label>
                 Nivel y modalidad (MINERD)
@@ -270,50 +294,63 @@ export default function CoursesPanel({
                   ))}
                 </select>
               </label>
-              <label>
-                Código del curso
-                <input
-                  required
-                  maxLength={12}
-                  pattern="[A-Za-z0-9_\-]+"
-                  title="Solo letras sin tilde, números, guion y guion bajo."
-                  value={code}
-                  onChange={(event) => setCode(event.target.value.toUpperCase())}
-                  placeholder="Ej.: 5A-P"
-                />
-              </label>
-              <label>
-                Nombre visible
-                <input
-                  required
-                  maxLength={120}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Ej.: 5.º A · Matemática"
-                />
-              </label>
-              <label>
-                Desde
-                <input
-                  type="date"
-                  required
-                  min={PERIOD_START}
-                  value={startDate}
-                  onChange={(event) => setStartDate(event.target.value)}
-                />
-              </label>
-              <label>
-                Hasta
-                <input
-                  type="date"
-                  required
-                  min={startDate}
-                  max="2028-06-30"
-                  value={endDate}
-                  onChange={(event) => setEndDate(event.target.value)}
-                />
-              </label>
+              {formMode === 'advanced' && (
+                <>
+                  <label>
+                    Código del curso
+                    <input
+                      required
+                      maxLength={12}
+                      pattern="[A-Za-z0-9_\-]+"
+                      title="Solo letras sin tilde, números, guion y guion bajo."
+                      value={code}
+                      onChange={(event) => setCode(event.target.value.toUpperCase())}
+                      placeholder="Ej.: 5A-P"
+                    />
+                  </label>
+                  <label>
+                    Nombre visible
+                    <input
+                      required
+                      maxLength={120}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="Ej.: 5.º A · Matemática"
+                    />
+                  </label>
+                  <label>
+                    Desde
+                    <input
+                      type="date"
+                      required
+                      min={PERIOD_START}
+                      value={startDate}
+                      onChange={(event) => setStartDate(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Hasta
+                    <input
+                      type="date"
+                      required
+                      min={startDate}
+                      max="2028-06-30"
+                      value={endDate}
+                      onChange={(event) => setEndDate(event.target.value)}
+                    />
+                  </label>
+                </>
+              )}
             </div>
+            {formMode === 'simple' && (
+              <p className="muted course-calendar-note">
+                Se creará como <strong>{code || 'CURSO'}</strong> ·{' '}
+                <strong>{name || 'Nuevo curso'}</strong> con las reglas oficiales MINERD de{' '}
+                <strong>{levelSpec.shortLabel}</strong> (mínimo {levelSpec.passingScore}). Si
+                necesitas editar el código o fechas sin clase, cambia a{' '}
+                <strong>Modo avanzado</strong>.
+              </p>
+            )}
             <div className="form-grid">
               {courses.length > 0 && (
                 <label>
@@ -334,21 +371,27 @@ export default function CoursesPanel({
                 </label>
               )}
             </div>
-            <p className="muted course-calendar-note">
-              {hasLoadedCalendar
-                ? 'Si el rango incluye fechas del calendario de este curso, se cargarán sus sesiones diarias exactas. Los datos precargados llegan hasta el 20 de enero de 2027; no se inventan sesiones posteriores.'
-                : 'No hay un calendario diario precargado para este código; el curso se creará sin fechas de clase programadas.'}
-            </p>
-            <label>
-              Fechas sin clase (opcional)
-              <textarea
-                rows={2}
-                value={noClassText}
-                onChange={(event) => setNoClassText(event.target.value)}
-                placeholder="Una fecha por línea: 2026-12-25"
-              />
-              <small>Estas fechas se excluyen del calendario cargado.</small>
-            </label>
+            {formMode === 'advanced' && (
+              <>
+                {hasLoadedCalendar && (
+                  <p className="muted course-calendar-note">
+                    Si el rango incluye fechas del calendario de este curso, se cargarán sus
+                    sesiones diarias exactas. Los datos precargados llegan hasta el 20 de enero de
+                    2027; no se inventan sesiones posteriores.
+                  </p>
+                )}
+                <label>
+                  Fechas sin clase (opcional)
+                  <textarea
+                    rows={2}
+                    value={noClassText}
+                    onChange={(event) => setNoClassText(event.target.value)}
+                    placeholder="Una fecha por línea: 2026-12-25"
+                  />
+                  <small>Estas fechas se excluyen del calendario cargado.</small>
+                </label>
+              </>
+            )}
             {error && (
               <div className="notice warning" role="alert">
                 {error}

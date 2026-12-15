@@ -3254,11 +3254,24 @@ function ActivityDrawer({
     }
   }, [isExamCategory, scoringMode, setScoringMode]);
   const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(() =>
-    courseScopeId ? [courseScopeId] : courses.map((item) => item.id),
+    courseScopeId ? [courseScopeId] : courses[0] ? [courses[0].id] : [],
   );
   const [activeForGrading, setActiveForGrading] = useState(true);
   const options = plan.categories.map((item) => ({ key: item.key, label: item.label }));
   const linkedSequence = sequence.activities.find((item) => item.id === code);
+  const [drawerMode, setDrawerMode] = useState<'simple' | 'advanced'>(() =>
+    linkedSequence || alreadyCreated ? 'advanced' : 'simple',
+  );
+  useEffect(() => {
+    if (
+      drawerMode === 'simple' &&
+      !alreadyCreated &&
+      scoringMode !== 'points' &&
+      isMethodAllowed(profile, 'points')
+    ) {
+      setScoringMode('points');
+    }
+  }, [drawerMode, alreadyCreated, scoringMode, profile, setScoringMode]);
   const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() => Boolean(linkedSequence));
   const [sequenceNumber, setSequenceNumber] = useState<string>(() => linkedSequence?.code ?? '');
   const availableCeOptions = useMemo(() => {
@@ -3723,15 +3736,44 @@ function ActivityDrawer({
         )}
         <form onSubmit={submit}>
           <fieldset disabled={busy} className="bare-fieldset">
-            <section className="activity-design-section">
+            <div className="activity-design-section">
               <div className="activity-design-section-heading">
                 <div>
                   <span>1</span>
                   <div>
                     <h3>Actividad</h3>
-                    <p>Usa la propuesta de la secuencia o escribe una actividad manual.</p>
+                    <p>
+                      {drawerMode === 'simple'
+                        ? 'Modo fácil: crea la actividad con calificación directa en segundos.'
+                        : 'Modo avanzado: configura varios cursos, rúbricas, indicadores y secuencia.'}
+                    </p>
                   </div>
                 </div>
+                {!alreadyCreated && (
+                  <div className="mode-switch-tabs" role="tablist" aria-label="Modo de actividad">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={drawerMode === 'simple'}
+                      className={drawerMode === 'simple' ? 'active' : ''}
+                      onClick={() => {
+                        setDrawerMode('simple');
+                        if (isMethodAllowed(profile, 'points')) setScoringMode('points');
+                      }}
+                    >
+                      Modo fácil
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={drawerMode === 'advanced'}
+                      className={drawerMode === 'advanced' ? 'active' : ''}
+                      onClick={() => setDrawerMode('advanced')}
+                    >
+                      Modo avanzado
+                    </button>
+                  </div>
+                )}
               </div>
               {linkedSequence ? (
                 <div className="linked-sequence-activity">
@@ -3816,51 +3858,52 @@ function ActivityDrawer({
                   </select>
                 </label>
               </div>
-              {allowedMethods.length > 1 ? (
-                <div className="activity-method-picker">
-                  <span className="muted">
-                    <strong>¿Cómo calificarás esta actividad?</strong> (Al elegir un método, solo
-                    verás sus campos)
-                  </span>
-                  <div
-                    className="rubric-pill-group"
-                    role="radiogroup"
-                    aria-label="Forma de calificar"
-                  >
-                    {allowedMethods.map((method) => (
-                      <button
-                        key={method}
-                        type="button"
-                        role="radio"
-                        aria-checked={scoringMode === method}
-                        disabled={alreadyCreated}
-                        className={
-                          'rubric-level-pill' + (scoringMode === method ? ' selected' : '')
-                        }
-                        onClick={() => chooseMode(method)}
-                      >
-                        {METHOD_LABELS[method]}
-                      </button>
-                    ))}
+              {drawerMode === 'advanced' &&
+                (allowedMethods.length > 1 ? (
+                  <div className="activity-method-picker">
+                    <span className="muted">
+                      <strong>¿Cómo calificarás esta actividad?</strong> (Al elegir un método, solo
+                      verás sus campos)
+                    </span>
+                    <div
+                      className="rubric-pill-group"
+                      role="radiogroup"
+                      aria-label="Forma de calificar"
+                    >
+                      {allowedMethods.map((method) => (
+                        <button
+                          key={method}
+                          type="button"
+                          role="radio"
+                          aria-checked={scoringMode === method}
+                          disabled={alreadyCreated}
+                          className={
+                            'rubric-level-pill' + (scoringMode === method ? ' selected' : '')
+                          }
+                          onClick={() => chooseMode(method)}
+                        >
+                          {METHOD_LABELS[method]}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <p className="muted">
-                  {isExamCategory ? (
-                    <>
-                      <strong>Examen · Calificación directa</strong> (0 a {max} pts, sin rúbrica).{' '}
-                      {usesCompetencyGrading
-                        ? `El sistema convierte automáticamente el puntaje al avance de la competencia seleccionada en ${period}.`
-                        : 'La nota entra directo al registro del período.'}
-                    </>
-                  ) : (
-                    <>
-                      Método activo de tu perfil: <strong>{METHOD_LABELS[scoringMode]}</strong>
-                    </>
-                  )}
-                </p>
-              )}
-              {!courseScopeId && courses.length > 1 && !alreadyCreated && (
+                ) : (
+                  <p className="muted">
+                    {isExamCategory ? (
+                      <>
+                        <strong>Examen · Calificación directa</strong> (0 a {max} pts, sin rúbrica).{' '}
+                        {usesCompetencyGrading
+                          ? `El sistema convierte automáticamente el puntaje al avance de la competencia seleccionada en ${period}.`
+                          : 'La nota entra directo al registro del período.'}
+                      </>
+                    ) : (
+                      <>
+                        Método activo de tu perfil: <strong>{METHOD_LABELS[scoringMode]}</strong>
+                      </>
+                    )}
+                  </p>
+                ))}
+              {drawerMode === 'advanced' && !courseScopeId && courses.length > 1 && !alreadyCreated && (
                 <div className="activity-course-picker">
                   <div className="activity-course-picker-head">
                     <strong>¿Para qué cursos aplica?</strong>
@@ -3980,8 +4023,9 @@ function ActivityDrawer({
                       </>
                     )}
                   </small>
-                  {(() => {
-                    const validIndicators = sequence.indicators.filter(
+                  {drawerMode === 'advanced' &&
+                    (() => {
+                      const validIndicators = sequence.indicators.filter(
                       (ind) => ind.code.trim() || ind.label.trim(),
                     );
                     return validIndicators.length > 0 ? (
@@ -4037,7 +4081,7 @@ function ActivityDrawer({
                   })()}
                 </div>
               )}
-              {!alreadyCreated && (
+              {drawerMode === 'advanced' && !alreadyCreated && (
                 <div className="activity-sequence-picker">
                   <span className="muted">
                     <strong>¿Pertenece a la secuencia didáctica?</strong>
@@ -4123,8 +4167,8 @@ function ActivityDrawer({
                   Incluir de inmediato en Calificar
                 </label>
               )}
-            </section>
-            {scoringMode === 'rubric' && (
+            </div>
+            {drawerMode === 'advanced' && scoringMode === 'rubric' && (
               <section className="activity-design-section">
                 <div className="activity-design-section-heading">
                   <div>
@@ -4461,15 +4505,17 @@ function ActivityDrawer({
                 )}
               </section>
             )}
-            {(scoringMode === 'checklist' || scoringMode === 'scale') && (
-              <AlternativeInstrumentEditor
-                mode={scoringMode}
-                criteria={activeCriteria}
-                maximum={max}
-                onChange={setSelectedCriteria}
-              />
-            )}
-            <details className="activity-advanced-options">
+            {drawerMode === 'advanced' &&
+              (scoringMode === 'checklist' || scoringMode === 'scale') && (
+                <AlternativeInstrumentEditor
+                  mode={scoringMode}
+                  criteria={activeCriteria}
+                  maximum={max}
+                  onChange={setSelectedCriteria}
+                />
+              )}
+            {drawerMode === 'advanced' && (
+              <details className="activity-advanced-options">
               <summary>Opciones adicionales: secuencia y consigna</summary>
               <div className="activity-advanced-grid">
                 {!linkedSequence && (
@@ -4516,6 +4562,7 @@ function ActivityDrawer({
                 </label>
               </div>
             </details>
+            )}
             <div className="notice">
               Guardar la actividad no registra asistencia ni confirma que la clase se impartió. La
               calificación y la asistencia se capturan en sus pantallas correspondientes.
@@ -4533,7 +4580,7 @@ function ActivityDrawer({
                 className="button primary"
                 disabled={
                   busy ||
-                  (belongsToSequence && !sequenceNumber.trim()) ||
+                  (drawerMode === 'advanced' && belongsToSequence && !sequenceNumber.trim()) ||
                   (scoringMode === 'rubric' && !rubricReady) ||
                   ((scoringMode === 'checklist' || scoringMode === 'scale') && !alternativeReady)
                 }

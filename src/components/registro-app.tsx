@@ -1273,7 +1273,17 @@ export default function RegistroApp({
                       data.plan.period + data.plan.startDate + data.plan.status + planTargetPeriod
                     }
                     plan={data.plan}
+                    plans={data.plans}
                     targetPeriod={planTargetPeriod || undefined}
+                    onSelectPeriod={(nextPeriod) => {
+                      const exists = data.plans.some((item) => item.period === nextPeriod);
+                      if (exists) {
+                        setPlanTargetPeriod('');
+                        void activatePeriod(nextPeriod);
+                      } else {
+                        setPlanTargetPeriod(nextPeriod);
+                      }
+                    }}
                     onChange={() => {
                       const target = planTargetPeriod;
                       setPlanTargetPeriod('');
@@ -2933,11 +2943,15 @@ function HistoryPanel() {
 }
 function PlanPanel({
   plan,
+  plans,
   targetPeriod,
+  onSelectPeriod,
   onChange,
 }: {
   plan: EvaluationPlan;
+  plans: EvaluationPlan[];
   targetPeriod?: string;
+  onSelectPeriod: (period: string) => void;
   onChange: () => void;
 }) {
   const [draft, setDraft] = useState<EvaluationPlan>(() =>
@@ -2947,11 +2961,12 @@ function PlanPanel({
           period: targetPeriod,
           status: 'provisional',
           sequence: undefined,
-          note: `Copia provisional de ${plan.period}. Define las fechas y revisa los pesos antes de guardar.`,
+          note: `Copia provisional de ${plan.period}. Define las fechas y revisa las reglas antes de guardar.`,
         }
       : structuredClone(plan),
   );
   const [editing, setEditing] = useState(Boolean(targetPeriod));
+  const [planMode, setPlanMode] = useState<'simple' | 'advanced'>('simple');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
@@ -2999,13 +3014,34 @@ function PlanPanel({
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">Reglas de cálculo</p>
-          <h1>Plan de evaluación · {draft.period}</h1>
-          <p className="muted">Período, categorías, escalas y criterios del resumen.</p>
+          <p className="eyebrow">PERÍODOS ESCOLARES · P1–P4</p>
+          <h1>Configurar períodos · {draft.period}</h1>
+          <p className="muted">
+            Cambia de período en 1 clic o ajusta sus fechas y reglas de cálculo.
+          </p>
         </div>
         <span className={'pill ' + (draft.status === 'confirmed' ? '' : 'provisional')}>
           {draft.status === 'confirmed' ? 'Plan confirmado' : 'Plan provisional'}
         </span>
+      </div>
+      <div className="period-tabs-bar" role="tablist" aria-label="Períodos P1 a P4">
+        {(['P1', 'P2', 'P3', 'P4'] as const).map((periodKey) => {
+          const exists = plans.some((item) => item.period === periodKey);
+          const active = draft.period === periodKey;
+          return (
+            <button
+              key={periodKey}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={'period-tab-btn' + (active ? ' active' : '')}
+              onClick={() => onSelectPeriod(periodKey)}
+            >
+              <strong>{periodKey}</strong>
+              <small>{exists ? 'Configurado' : 'Crear'}</small>
+            </button>
+          );
+        })}
       </div>
       {draft.note && <div className="notice warning">{draft.note}</div>}
       {draft.period === 'P1' && (
@@ -3026,35 +3062,60 @@ function PlanPanel({
           <div className="plan-editor-top">
             <div>
               <p className="eyebrow">Configuración editable</p>
-              <h2>Reglas del período</h2>
+              <h2>Período {draft.period}</h2>
               <p className="muted">
-                Guardar con otro nombre copia estas reglas y fechas; revísalas antes de cargar
-                notas. El período anterior queda guardado.
+                {planMode === 'simple'
+                  ? 'Define las fechas de inicio y cierre del período. Las categorías MINERD ya vienen listas.'
+                  : 'Modo avanzado: ajusta pesos por categoría, máximos brutos y distribución diaria.'}
               </p>
             </div>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Cancelar edición"
-              onClick={() => {
-                setDraft(structuredClone(plan));
-                setEditing(false);
-                setError('');
-              }}
-            >
-              <X size={18} />
-            </button>
+            <div className="toolbar">
+              <div className="mode-switch-tabs" role="tablist" aria-label="Modo del plan">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={planMode === 'simple'}
+                  className={planMode === 'simple' ? 'active' : ''}
+                  onClick={() => setPlanMode('simple')}
+                >
+                  Modo fácil
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={planMode === 'advanced'}
+                  className={planMode === 'advanced' ? 'active' : ''}
+                  onClick={() => setPlanMode('advanced')}
+                >
+                  Modo avanzado
+                </button>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Cancelar edición"
+                onClick={() => {
+                  setDraft(structuredClone(plan));
+                  setEditing(false);
+                  setError('');
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
           </div>
           <div className="form-grid period-fields">
-            <label>
-              Nombre del período
-              <input
-                maxLength={80}
-                required
-                value={draft.period}
-                onChange={(e) => setDraft((d) => ({ ...d, period: e.target.value }))}
-              />
-            </label>
+            {planMode === 'advanced' && (
+              <label>
+                Nombre del período
+                <input
+                  maxLength={80}
+                  required
+                  value={draft.period}
+                  onChange={(e) => setDraft((d) => ({ ...d, period: e.target.value }))}
+                />
+              </label>
+            )}
             <label>
               Inicio
               <input
@@ -3088,7 +3149,9 @@ function PlanPanel({
               </select>
             </label>
           </div>
-          <div className="table-wrap plan-edit-scroll">
+          {planMode === 'advanced' && (
+            <>
+              <div className="table-wrap plan-edit-scroll">
             <table className="data-table plan-edit-table">
               <thead>
                 <tr>
@@ -3281,6 +3344,8 @@ function PlanPanel({
               onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
             />
           </label>
+            </>
+          )}
           {draft.status === 'confirmed' &&
             (Math.round(total * 100) / 100 !== 100 ||
               draft.categories.some((c) => c.dailyMax === null && c.expectedRaw === null) ||

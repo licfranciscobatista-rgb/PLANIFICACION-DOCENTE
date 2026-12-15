@@ -14095,6 +14095,74 @@ h2 {
     white-space: nowrap;
   }
 }
+/* Pestañas de Modo fácil / Modo avanzado y selector de períodos P1-P4 */
+.mode-switch-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  gap: 2px;
+  flex: none;
+}
+.mode-switch-tabs button {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 13px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.mode-switch-tabs button.active {
+  background: var(--teal);
+  color: #fff;
+}
+.period-tabs-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.period-tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.period-tab-btn:hover,
+.period-tab-btn:focus-visible {
+  border-color: var(--teal);
+}
+.period-tab-btn.active {
+  border-color: var(--teal);
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+}
+.period-tab-btn strong {
+  font-size: 14px;
+}
+.period-tab-btn small {
+  font-size: 11px;
+  color: var(--muted);
+}
+@media (max-width: 600px) {
+  .period-tabs-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 /* Perfil individual: barras legibles primero, comparación anual a elección. */
 .student-profile-overview-grid {
