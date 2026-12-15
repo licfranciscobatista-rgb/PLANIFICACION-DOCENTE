@@ -242,7 +242,9 @@ export default function ResourceLibrary({ courses }: { courses: Course[] }) {
               />
               <datalist id="library-folders">
                 {folders.map((name) => (
-                  <option key={name} value={name} />
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
                 ))}
               </datalist>
             </label>

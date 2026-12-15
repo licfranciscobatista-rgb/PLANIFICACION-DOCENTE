@@ -7,7 +7,6 @@ import {
   ArrowRight,
   BookOpenCheck,
   CalendarCheck2,
-  CalendarDays,
   ChartColumn,
   Clock3,
   ChartNoAxesCombined,
