@@ -1922,6 +1922,12 @@ function GradeCapture({
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string> | null>(null);
   const onlyPending = pendingIds !== null;
   const [bulkScore, setBulkScore] = useState(String(activity.maxPoints));
+  const [gradeLayout, setGradeLayout] = useState<'table' | 'student'>(() =>
+    activity.scoringMode !== 'points' && activity.rubric.length >= 3 ? 'student' : 'table',
+  );
+  const [focusedStudentId, setFocusedStudentId] = useState<string>(
+    () => initial.rows[0]?.studentId ?? '',
+  );
   const scoreInputs = useRef<Record<string, HTMLInputElement | null>>({});
 
   function computeRubricRow(levels: Record<string, number>) {
@@ -2218,10 +2224,229 @@ function GradeCapture({
               </div>
             )}
             <span className="pill">0 es una nota válida</span>
+            {activity.scoringMode !== 'points' && (
+              <div
+                className="mode-switch-tabs"
+                role="tablist"
+                aria-label="Vista para calificar"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={gradeLayout === 'student'}
+                  className={gradeLayout === 'student' ? 'active' : ''}
+                  onClick={() => setGradeLayout('student')}
+                >
+                  Estudiante por estudiante
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={gradeLayout === 'table'}
+                  className={gradeLayout === 'table' ? 'active' : ''}
+                  onClick={() => setGradeLayout('table')}
+                >
+                  Tabla completa
+                </button>
+              </div>
+            )}
           </div>
         </div>
         <fieldset disabled={saving} className="bare-fieldset">
-          <div className="table-wrap">
+          {activity.scoringMode !== 'points' && gradeLayout === 'student' ? (
+            (() => {
+              const listRows = visibleRows.length ? visibleRows : draft.value;
+              const currentIndex = Math.max(
+                0,
+                listRows.findIndex((item) => item.studentId === focusedStudentId),
+              );
+              const activeRow = listRows[currentIndex];
+              if (!activeRow) {
+                return (
+                  <div className="empty-state">No hay estudiantes que coincidan con el filtro.</div>
+                );
+              }
+              const pct =
+                activeRow.score === null || activity.maxPoints <= 0
+                  ? null
+                  : Math.round((activeRow.score / activity.maxPoints) * 100);
+              const badge = scaleLabel(profile.scale, pct);
+              const setAllChecklistYes = () => {
+                const levels: Record<string, number> = { ...activeRow.criterionLevels };
+                for (const c of activity.rubric) {
+                  let bestIdx = c.levels.length - 1;
+                  let bestPts = -Infinity;
+                  c.levels.forEach((lvl, idx) => {
+                    if (lvl.points > bestPts) {
+                      bestPts = lvl.points;
+                      bestIdx = idx;
+                    }
+                  });
+                  levels[c.id] = bestIdx;
+                }
+                row(activeRow.studentId, computeRubricRow(levels));
+              };
+              return (
+                <div className="student-grader-shell">
+                  <div className="student-grader-nav">
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={currentIndex <= 0}
+                      onClick={() => setFocusedStudentId(listRows[currentIndex - 1]!.studentId)}
+                    >
+                      ← Anterior
+                    </button>
+                    <label className="student-grader-select-wrap">
+                      <span className="sr-only">Seleccionar estudiante</span>
+                      <select
+                        value={activeRow.studentId}
+                        onChange={(e) => setFocusedStudentId(e.target.value)}
+                      >
+                        {listRows.map((item) => (
+                          <option key={item.studentId} value={item.studentId}>
+                            #{String(item.number).padStart(2, '0')} · {item.name} (
+                            {item.score === null ? 'Pendiente' : `${item.score}/${activity.maxPoints}`}
+                            )
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <span className="pill">
+                      {currentIndex + 1} / {listRows.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={currentIndex >= listRows.length - 1}
+                      onClick={() => setFocusedStudentId(listRows[currentIndex + 1]!.studentId)}
+                    >
+                      Siguiente →
+                    </button>
+                  </div>
+                  <div className="student-grader-card">
+                    <div className="student-grader-head">
+                      <div>
+                        <p className="eyebrow">
+                          ESTUDIANTE #{String(activeRow.number).padStart(2, '0')} ·{' '}
+                          {activityMethodLabel(activity).toUpperCase()}
+                        </p>
+                        <h3>{activeRow.name}</h3>
+                      </div>
+                      <div className="student-grader-score">
+                        <strong>
+                          {activeRow.score === null ? 'Pendiente' : activeRow.score} /{' '}
+                          {activity.maxPoints} pts
+                        </strong>
+                        <span className={'pill ' + (pct === null ? 'provisional' : '')}>
+                          {pct === null
+                            ? 'Pendiente'
+                            : profile.scale.type === 'number_100'
+                              ? `${pct}%`
+                              : badge.label}
+                        </span>
+                        {activity.scoringMode === 'checklist' && (
+                          <button
+                            type="button"
+                            className="button secondary"
+                            onClick={setAllChecklistYes}
+                          >
+                            <Check size={14} /> Marcar todo Sí
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="student-grader-criteria">
+                      {activity.rubric.map((c, cIndex) => {
+                        const selected = activeRow.criterionLevels?.[c.id];
+                        return (
+                          <div className="student-grader-criterion" key={c.id}>
+                            <div className="student-grader-criterion-head">
+                              <strong>
+                                {cIndex + 1}. {c.label}
+                              </strong>
+                              {activity.scoringMode === 'rubric' && c.competency && (
+                                <span className="pill">
+                                  {COMPETENCY_GROUPS.find((g) => g.key === c.competency)?.label ??
+                                    c.competency}
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className={
+                                activity.scoringMode === 'checklist'
+                                  ? 'checklist-pill-group'
+                                  : 'rubric-pill-group'
+                              }
+                              role="group"
+                              aria-label={`${c.label} ${activeRow.name}`}
+                            >
+                              {c.levels.map((l, i) => {
+                                const isSelected = selected === i;
+                                const pts =
+                                  activity.scoringMode === 'rubric'
+                                    ? l.points
+                                    : l.points * (c.weight ?? 1);
+                                const isChecklistYes =
+                                  activity.scoringMode === 'checklist' && l.points > 0;
+                                const isChecklistNo =
+                                  activity.scoringMode === 'checklist' && l.points <= 0;
+                                const scaleTier =
+                                  activity.scoringMode === 'scale'
+                                    ? ` scale-tier-${Math.min(3, Math.round((i / Math.max(1, c.levels.length - 1)) * 3))}`
+                                    : '';
+                                return (
+                                  <button
+                                    key={i}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    className={
+                                      (activity.scoringMode === 'checklist'
+                                        ? `checklist-pill ${isChecklistYes ? 'is-yes' : isChecklistNo ? 'is-no' : ''}`
+                                        : `rubric-level-pill${scaleTier}`) +
+                                      (isSelected ? ' selected' : '')
+                                    }
+                                    onClick={() =>
+                                      level(activeRow.studentId, c.id, isSelected ? '' : String(i))
+                                    }
+                                  >
+                                    <span>
+                                      {activity.scoringMode === 'checklist'
+                                        ? isChecklistYes
+                                          ? `✓ ${l.label}`
+                                          : `✗ ${l.label}`
+                                        : l.label}
+                                    </span>
+                                    {activity.scoringMode !== 'checklist' && <small>{pts} pts</small>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {selected !== undefined && c.levels[selected]?.description && (
+                              <p className="muted student-grader-desc">
+                                {c.levels[selected].description}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <label className="student-grader-comment">
+                      Comentario / retroalimentación para {activeRow.name}
+                      <input
+                        aria-label={'Comentario ' + activeRow.name}
+                        value={activeRow.comment}
+                        maxLength={500}
+                        placeholder="Observación opcional…"
+                        onChange={(e) => row(activeRow.studentId, { comment: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="table-wrap">
             <table className="data-table grade-capture-table">
               <thead>
                 <tr>
@@ -2321,40 +2546,61 @@ function GradeCapture({
                                 (activity.scoringMode === 'scale' ? ' scale-cell' : '')
                               }
                             >
-                              <div
-                                className="rubric-pill-group"
-                                role="group"
-                                aria-label={c.label + ' ' + r.name}
-                              >
-                                {c.levels.map((l, i) => {
-                                  const isSelected = selected === i;
-                                  const pts =
-                                    activity.scoringMode === 'rubric'
-                                      ? l.points
-                                      : l.points * (c.weight ?? 1);
-                                  return (
-                                    <button
-                                      key={i}
-                                      type="button"
-                                      aria-pressed={isSelected}
-                                      title={
-                                        l.description
-                                          ? `${l.label} (${pts} pts): ${l.description}`
-                                          : `${l.label} (${pts} pts)`
-                                      }
-                                      className={
-                                        'rubric-level-pill' + (isSelected ? ' selected' : '')
-                                      }
-                                      onClick={() =>
-                                        level(r.studentId, c.id, isSelected ? '' : String(i))
-                                      }
-                                    >
-                                      <span>{l.label}</span>
-                                      <small>{pts}</small>
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                                <div
+                                  className={
+                                    activity.scoringMode === 'checklist'
+                                      ? 'checklist-pill-group'
+                                      : 'rubric-pill-group'
+                                  }
+                                  role="group"
+                                  aria-label={c.label + ' ' + r.name}
+                                >
+                                  {c.levels.map((l, i) => {
+                                    const isSelected = selected === i;
+                                    const pts =
+                                      activity.scoringMode === 'rubric'
+                                        ? l.points
+                                        : l.points * (c.weight ?? 1);
+                                    const isChecklistYes =
+                                      activity.scoringMode === 'checklist' && l.points > 0;
+                                    const isChecklistNo =
+                                      activity.scoringMode === 'checklist' && l.points <= 0;
+                                    const scaleTier =
+                                      activity.scoringMode === 'scale'
+                                        ? ` scale-tier-${Math.min(3, Math.round((i / Math.max(1, c.levels.length - 1)) * 3))}`
+                                        : '';
+                                    return (
+                                      <button
+                                        key={i}
+                                        type="button"
+                                        aria-pressed={isSelected}
+                                        title={
+                                          l.description
+                                            ? `${l.label} (${pts} pts): ${l.description}`
+                                            : `${l.label} (${pts} pts)`
+                                        }
+                                        className={
+                                          (activity.scoringMode === 'checklist'
+                                            ? `checklist-pill ${isChecklistYes ? 'is-yes' : isChecklistNo ? 'is-no' : ''}`
+                                            : `rubric-level-pill${scaleTier}`) +
+                                          (isSelected ? ' selected' : '')
+                                        }
+                                        onClick={() =>
+                                          level(r.studentId, c.id, isSelected ? '' : String(i))
+                                        }
+                                      >
+                                        <span>
+                                          {activity.scoringMode === 'checklist'
+                                            ? isChecklistYes
+                                              ? `✓ ${l.label}`
+                                              : `✗ ${l.label}`
+                                            : l.label}
+                                        </span>
+                                        {activity.scoringMode !== 'checklist' && <small>{pts}</small>}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               {selected !== undefined && c.levels[selected]?.description && (
                                 <small className="selected-level-descriptor">
                                   {c.levels[selected].description}
@@ -2491,6 +2737,7 @@ function GradeCapture({
               </tbody>
             </table>
           </div>
+          )}
         </fieldset>
       </section>
       <div className="save-bar">

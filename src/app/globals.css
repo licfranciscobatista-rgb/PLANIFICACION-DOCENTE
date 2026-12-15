@@ -14220,6 +14220,132 @@ h2 {
 .grade-chooser-card-meta {
   color: var(--muted);
 }
+/* Vistas diferenciadas en Calificar: Lista de cotejo (✓/✗), Escala y Estudiante por estudiante */
+.checklist-pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.checklist-pill {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.checklist-pill.is-yes.selected {
+  background: #1f7a5c;
+  border-color: #1f7a5c;
+  color: #fff;
+}
+.checklist-pill.is-no.selected {
+  background: #c53030;
+  border-color: #c53030;
+  color: #fff;
+}
+.rubric-level-pill.scale-tier-0.selected {
+  background: #c53030;
+  border-color: #c53030;
+  color: #fff;
+}
+.rubric-level-pill.scale-tier-1.selected {
+  background: #b7791f;
+  border-color: #b7791f;
+  color: #fff;
+}
+.rubric-level-pill.scale-tier-2.selected {
+  background: #2b6cb0;
+  border-color: #2b6cb0;
+  color: #fff;
+}
+.rubric-level-pill.scale-tier-3.selected {
+  background: #1f7a5c;
+  border-color: #1f7a5c;
+  color: #fff;
+}
+.student-grader-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.student-grader-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.student-grader-select-wrap {
+  flex: 1;
+  min-width: 220px;
+}
+.student-grader-select-wrap select {
+  width: 100%;
+}
+.student-grader-card {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.student-grader-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.student-grader-head h3 {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+.student-grader-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.student-grader-criteria {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.student-grader-criterion {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.student-grader-criterion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.student-grader-desc {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+.student-grader-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
 
 /* Perfil individual: barras legibles primero, comparación anual a elección. */
 .student-profile-overview-grid {
