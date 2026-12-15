@@ -81,9 +81,11 @@ export default function ParticipationCards({
       };
     setRatings(next);
     setDirty(false);
+  }, [view.data]);
+  useEffect(() => {
     setMessage(null);
     setError(null);
-  }, [view.data]);
+  }, [courseId, date, block]);
 
   const session = view.data?.session;
   const confirmed = session?.status === 'impartida' && Boolean(session.id);
@@ -136,8 +138,9 @@ export default function ParticipationCards({
           comment: row.comment,
         })),
       });
-      setMessage(`Valoración guardada, comprobante ${receipt.operationId.slice(0, 8)}.`);
+      // Recargar la lista limpia los avisos; el de éxito se muestra después.
       await view.refresh();
+      setMessage(`Valoración guardada, comprobante ${receipt.operationId.slice(0, 8)}.`);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
