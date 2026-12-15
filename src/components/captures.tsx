@@ -1,6 +1,15 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Check, Save, Search, AlertCircle, LoaderCircle, Download, RotateCcw } from 'lucide-react';
+import {
+  Check,
+  Save,
+  Search,
+  AlertCircle,
+  LoaderCircle,
+  Download,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
 import { COMPETENCY_GROUPS, PERIOD_START } from '@/lib/model';
 import type {
   Activity,
@@ -1645,11 +1654,12 @@ export function GradesPanel({
               (quickCapture === 'participation' ? 'participation' : quickCapture),
         ).length
       : 0;
-  const [selected, setSelected] = useState(selectedActivityId || list[0]?.id || '');
+  const [selected, setSelected] = useState(selectedActivityId || '');
   useEffect(() => {
-    if (selectedActivityId) setSelected(selectedActivityId);
+    setSelected(selectedActivityId || '');
   }, [selectedActivityId]);
-  const id = list.some((a) => a.id === selected) ? selected : list[0]?.id || '';
+  const id = selected && list.some((a) => a.id === selected) ? selected : '';
+  const activeStudentsCount = course.students.filter((s) => s.active).length;
   const remote = useRemote<GradesView>(
     'grades',
     { activityId: id },
@@ -1772,51 +1782,107 @@ export function GradesPanel({
               </button>
             </div>
           )}
-          {list.length > 0 && (
-            <div className="panel activity-selector">
-              <label>
-                Actividad preparada para {course.code}
-                <select value={id} onChange={(e) => setSelected(e.target.value)}>
-                  {list.map((a) => (
-                    <option value={a.id} key={a.id}>
-                      {activityDateLabel(a.date) +
-                        ', ' +
-                        (a.sequenceCode ? a.sequenceCode + ', ' : '') +
-                        a.title +
-                        ', ' +
-                        activityMethodLabel(a) +
-                        ' / ' +
-                        a.maxPoints}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="muted">
-                Esta actividad corresponde al curso completo. Al abrirla verás una fila por
-                estudiante y podrás guardar las notas del grupo juntas.
-              </p>
-            </div>
-          )}
           {!id ? (
-            <div className="empty-state">
-              <h2>No hay actividades listas para calificar</h2>
-              <p>Una actividad aparece aquí cuando ya está asignada y configurada.</p>
-              <button className="button secondary" onClick={onOpenActivities}>
-                Revisar Actividades
-              </button>
-            </div>
-          ) : remote.data ? (
-            <GradeCapture
-              key={id + remote.data.activity.revision}
-              initial={remote.data}
-              course={course}
-              onOpenActivities={onOpenActivities}
-              onConfigureActivity={onConfigureActivity}
-              onReload={remote.reload}
-              onChange={onChange}
-            />
+            <section className="panel grade-chooser-panel" aria-labelledby="grade-chooser-title">
+              <div className="table-toolbar">
+                <div>
+                  <p className="eyebrow">PASO PREVIO · {course.code}</p>
+                  <h2 id="grade-chooser-title">¿Qué actividad vas a calificar?</h2>
+                  <p className="muted">
+                    Elige una actividad ya creada para abrir su lista de notas, o crea una nueva
+                    primero.
+                  </p>
+                </div>
+                <button type="button" className="button primary" onClick={onOpenActivities}>
+                  <Plus size={16} /> Crear nueva actividad
+                </button>
+              </div>
+              {list.length > 0 ? (
+                <div className="grade-chooser-grid">
+                  {list.map((a) => {
+                    const graded = a.gradedCount ?? 0;
+                    const done = activeStudentsCount > 0 && graded >= activeStudentsCount;
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        className={'grade-chooser-card' + (done ? ' complete' : '')}
+                        onClick={() => setSelected(a.id)}
+                      >
+                        <div className="grade-chooser-card-top">
+                          <span className="pill">{activityMethodLabel(a)}</span>
+                          <span className="muted">{activityDateLabel(a.date)}</span>
+                        </div>
+                        <strong>{a.title}</strong>
+                        <div className="grade-chooser-card-meta">
+                          <span>{a.maxPoints} pts</span>
+                          <span>
+                            {graded} / {activeStudentsCount} calificados
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <h2>Todavía no hay actividades listas en {course.code}</h2>
+                  <p>Crea una nueva actividad (en Modo fácil o Modo avanzado) para empezar a calificar.</p>
+                  <button type="button" className="button primary" onClick={onOpenActivities}>
+                    <Plus size={16} /> Crear nueva actividad
+                  </button>
+                </div>
+              )}
+            </section>
           ) : (
-            <Loader error={remote.error} />
+            <>
+              <div className="panel activity-selector">
+                <div className="table-toolbar">
+                  <label style={{ flex: 1 }}>
+                    Actividad preparada para {course.code}
+                    <select value={id} onChange={(e) => setSelected(e.target.value)}>
+                      {list.map((a) => (
+                        <option value={a.id} key={a.id}>
+                          {activityDateLabel(a.date) +
+                            ', ' +
+                            (a.sequenceCode ? a.sequenceCode + ', ' : '') +
+                            a.title +
+                            ', ' +
+                            activityMethodLabel(a) +
+                            ' / ' +
+                            a.maxPoints}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="toolbar">
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => setSelected('')}
+                    >
+                      Cambiar actividad
+                    </button>
+                    <button type="button" className="button secondary" onClick={onOpenActivities}>
+                      <Plus size={15} /> Nueva actividad
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {remote.data ? (
+                <GradeCapture
+                  key={id + remote.data.activity.revision}
+                  initial={remote.data}
+                  course={course}
+                  onOpenActivities={onOpenActivities}
+                  onConfigureActivity={onConfigureActivity}
+                  onReload={remote.reload}
+                  onChange={onChange}
+                />
+              ) : (
+                <Loader error={remote.error} />
+              )}
+            </>
           )}
         </>
       )}
