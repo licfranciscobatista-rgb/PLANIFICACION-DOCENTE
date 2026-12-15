@@ -81,17 +81,19 @@ function scoreForQualitativeLevel(
 }
 
 type AssessmentDimension = 'participation' | 'behavior' | 'discipline';
-const ASSESSMENT_DIMENSIONS: { key: AssessmentDimension; label: string }[] = [
+/**
+ * Comportamiento y disciplina se valoran juntos: el mismo valor se guarda en los dos campos,
+ * así el reparto del plan y las notas anteriores siguen igual.
+ */
+const ASSESSMENT_DIMENSIONS: { key: 'participation' | 'behavior'; label: string }[] = [
   { key: 'participation', label: 'Participación' },
-  { key: 'behavior', label: 'Comportamiento' },
-  { key: 'discipline', label: 'Disciplina' },
+  { key: 'behavior', label: 'Comportamiento y disciplina' },
 ];
 /** Plantillas por tipo de clase: indican qué aspectos no se evalúan ese día. */
 const LESSON_ASSESSMENT_TEMPLATES: { id: string; label: string; skip: AssessmentDimension[] }[] = [
   { id: 'regular', label: 'Clase regular', skip: [] },
   { id: 'exam', label: 'Examen o prueba', skip: ['participation'] },
-  { id: 'practice', label: 'Práctica o trabajo en grupo', skip: ['discipline'] },
-  { id: 'behavior-only', label: 'Solo comportamiento', skip: ['participation', 'discipline'] },
+  { id: 'participation-only', label: 'Solo participación', skip: ['behavior', 'discipline'] },
 ];
 
 const quickObservationOptions = [
@@ -851,7 +853,9 @@ function AttendanceCapture({
       evaluated.every((item) => r[item.key] !== null && r[item.key] !== undefined)
     );
   }).length;
-  function setSkipped(next: AssessmentDimension[]) {
+  function setSkipped(requested: AssessmentDimension[]) {
+    const next: AssessmentDimension[] = requested.filter((key) => key !== 'discipline');
+    if (next.includes('behavior')) next.push('discipline');
     assessmentDraft.set({
       ...assessmentDraft.value,
       skip: next,
@@ -975,7 +979,8 @@ function AttendanceCapture({
         block: initial.session.block,
         revision: sessionRevision,
         assessmentRevision: assessmentDraft.revision,
-        rows: assessmentDraft.value.rows,
+        // Disciplina toma siempre el valor de comportamiento.
+        rows: assessmentDraft.value.rows.map((row) => ({ ...row, discipline: row.behavior })),
         skip: assessmentDraft.value.skip ?? [],
       });
       assessmentDraft.saved(receipt.revision);
@@ -1132,7 +1137,7 @@ function AttendanceCapture({
       </div>
       <p className="attendance-flow-hint" role="status">
         {behaviorReady
-          ? 'Asistencia confirmada. Completa aquí la participación, el comportamiento y la disciplina; los cambios se guardan automáticamente y puedes cambiar de curso.'
+                                    ? 'Asistencia confirmada. Completa aquí la participación y el comportamiento y disciplina; los cambios se guardan automáticamente y puedes cambiar de curso.'
           : 'Confirma la asistencia para abrir la valoración del bloque en esta misma pantalla.'}
       </p>
       <DraftNotice
@@ -1396,7 +1401,7 @@ function AttendanceCapture({
         <>
           {!behaviorReady && (
             <div className="notice warning">
-              La participación, el comportamiento y la disciplina se habilitan después de confirmar
+              La participación y el comportamiento y disciplina se habilitan después de confirmar
               la asistencia de este curso, fecha y bloque.
             </div>
           )}
@@ -1405,7 +1410,7 @@ function AttendanceCapture({
               <div>
                 <strong>Valoración cualitativa del bloque</strong>
                 <p className="muted">
-                  Evalúa participación, comportamiento y disciplina de forma cualitativa (sin
+                  Evalúa participación y comportamiento y disciplina de forma cualitativa (sin
                   puntaje numérico): <strong>D</strong> Destacado, <strong>A</strong> Adecuado,{' '}
                   <strong>P</strong> En proceso, <strong>R</strong> Requiere apoyo. Los cambios se
                   guardan automáticamente.
@@ -1452,9 +1457,9 @@ function AttendanceCapture({
                             ? null
                             : (item.participation ?? adecuado),
                           behavior: skipped.has('behavior') ? null : (item.behavior ?? adecuado),
-                          discipline: skipped.has('discipline')
+                          discipline: skipped.has('behavior')
                             ? null
-                            : (item.discipline ?? adecuado),
+                            : (item.behavior ?? adecuado),
                         };
                       }),
                     });
@@ -1486,6 +1491,7 @@ function AttendanceCapture({
                     const active =
                       template.skip.length === skipped.size &&
                       template.skip.every((key) => skipped.has(key));
+                    // Plantilla activa según los aspectos que se evalúan hoy.
                     return (
                       <button
                         key={template.id}

@@ -12,10 +12,10 @@ import type {
 } from '@/lib/model';
 
 type Rating = { participation: number | null; behavior: number | null; discipline: number | null };
-const FIELDS: { key: keyof Rating; label: string }[] = [
+// Comportamiento y disciplina se valoran juntos; disciplina guarda el mismo valor.
+const FIELDS: { key: 'participation' | 'behavior'; label: string }[] = [
   { key: 'participation', label: 'Participación' },
-  { key: 'behavior', label: 'Comportamiento' },
-  { key: 'discipline', label: 'Disciplina' },
+  { key: 'behavior', label: 'Comportamiento y disciplina' },
 ];
 
 function initials(name: string) {
@@ -134,7 +134,9 @@ export default function ParticipationCards({
         assessmentRevision: session.assessmentRevision,
         rows: eligible.map((row) => ({
           studentId: row.studentId,
-          ...(ratings[row.studentId] ?? { participation: null, behavior: null, discipline: null }),
+          participation: ratings[row.studentId]?.participation ?? null,
+          behavior: ratings[row.studentId]?.behavior ?? null,
+          discipline: ratings[row.studentId]?.behavior ?? null,
           comment: row.comment,
         })),
       });
