@@ -790,6 +790,7 @@ export interface StudentReport {
   })[];
   timeline: {
     inDailyWindow?: boolean;
+    skipped?: string[];
     date: string;
     block: number;
     status: AttendanceMark;

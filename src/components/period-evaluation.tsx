@@ -138,8 +138,8 @@ export default function PeriodEvaluationPanel({
       )}
       {captureType === 'discipline' && (
         <div className="notice" role="note">
-          <strong>Esta nota sustituye solo Disciplina dentro de los 15 puntos.</strong> Asistencia,
-          Participación y Comportamiento diarios se conservan por separado.
+          <strong>Esta nota sustituye el comportamiento y la disciplina diarios dentro de los 15
+          puntos.</strong> Asistencia y Participación diarias se conservan por separado.
         </div>
       )}
       {remote.error && (
@@ -449,7 +449,7 @@ function SheetEditor({
       {dimension ? (
         <div className="notice">
           Esta nota reemplaza solo {labels[captureType].toLowerCase()} dentro de los 15 puntos.
-          Comportamiento diario sigue calculándose desde Asistencia. Aporte máximo:{' '}
+          El resto de la valoración diaria sigue calculándose desde Asistencia. Aporte máximo:{' '}
           {fmt(dimensionMax)} puntos.
         </div>
       ) : (

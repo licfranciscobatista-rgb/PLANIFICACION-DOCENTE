@@ -5305,7 +5305,6 @@ export class RegistroService {
       }
 
     const participation = p.categories.find((category) => category.key === 'participation');
-    const behaviorKey = 'behavior:period';
     const participationKey = 'participation:period',
       disciplineKey = 'discipline:period';
     columns.set(participationKey, {
@@ -5319,20 +5318,10 @@ export class RegistroService {
       maxPoints: participation?.dailyMax ?? 10,
       courseIds: courseRows.map((course) => str(course.id)),
     });
-    columns.set(behaviorKey, {
-      key: behaviorKey,
-      label: 'Comportamiento diario',
-      category: 'behavior',
-      categoryLabel: 'Valoración diaria',
-      competency: participation?.competency ?? defaultForCategory('participation'),
-      kind: 'behavior',
-      date: null,
-      maxPoints: participation?.dailyMax ?? 10,
-      courseIds: courseRows.map((course) => str(course.id)),
-    });
+    // Comportamiento y disciplina son lo mismo: una sola columna que cuenta una sola vez.
     columns.set(disciplineKey, {
       key: disciplineKey,
-      label: 'Disciplina diaria',
+      label: 'Comportamiento y disciplina diaria',
       category: 'discipline',
       categoryLabel: 'Valoración diaria',
       competency: participation?.competency ?? defaultForCategory('participation'),
@@ -5472,9 +5461,9 @@ export class RegistroService {
             item.inDailyWindow !== false,
         );
         const dailyMax = participation?.dailyMax ?? 10;
-        const participationValues = sessions.map((item) =>
-          item.status === 'A' || item.status === 'E' ? 0 : item.participation,
-        );
+        const participationValues = sessions
+          .filter((item) => !item.skipped?.includes('participation'))
+          .map((item) => (item.status === 'A' || item.status === 'E' ? 0 : item.participation));
         const participationPoints = round(
           participationValues.reduce<number>((sum, value) => sum + (value ?? 0), 0),
         );
@@ -5496,21 +5485,10 @@ export class RegistroService {
         const behaviorSessions = sessions.filter(
           (item) => item.status === 'P' || item.status === 'T' || item.status === null,
         );
-        const behaviorValues = behaviorSessions.map((item) => item.behavior);
-        const behaviorPoints = round(
-          behaviorValues.reduce<number>((sum, value) => sum + (value ?? 0), 0),
-        );
-        const behaviorPossible = round(behaviorValues.length * dailyMax);
-        const behaviorPending = behaviorValues.filter((value) => value === null).length;
-        const behaviorGraded = behaviorValues.length - behaviorPending;
-        scoreByKey.set(behaviorKey, {
-          key: behaviorKey,
-          points: behaviorGraded ? behaviorPoints : null,
-          possible: behaviorPossible,
-          state: behaviorPossible === 0 ? 'not_applicable' : behaviorPending ? 'pending' : 'graded',
-          pending: behaviorPending,
-        });
-        const disciplineValues = behaviorSessions.map((item) => item.discipline);
+        // Un solo valor de conducta por clase; las clases que no la evaluaron no cuentan.
+        const disciplineValues = behaviorSessions
+          .filter((item) => !item.skipped?.includes('behavior'))
+          .map((item) => item.discipline ?? item.behavior);
         const disciplinePoints = round(
           disciplineValues.reduce<number>((sum, value) => sum + (value ?? 0), 0),
         );
@@ -6670,6 +6648,12 @@ export class RegistroService {
           behavior: (cat.weight * shares.behavior) / 100,
           discipline: (cat.weight * shares.discipline) / 100,
         };
+        const conduct = directDiscipline.length
+          ? { earned: discipline.earned, possible: discipline.possible }
+          : {
+              earned: round(behavior.earned + discipline.earned),
+              possible: round(behavior.possible + discipline.possible),
+            };
         const pointFor = (earned: number, possible: number, share: number) =>
           possible ? round((share * earned) / possible) : 0;
         const dailyBreakdown = {
@@ -6683,14 +6667,15 @@ export class RegistroService {
               sharePoints.participation,
             ),
           },
-          // Comportamiento y disciplina cuentan como un solo aspecto con la suma de sus porcentajes.
+          // Comportamiento y disciplina son un solo aspecto con la suma de sus porcentajes.
+          // La nota directa de disciplina del período reemplaza toda la conducta diaria.
           behavior: {
             percentage: shares.behavior + shares.discipline,
-            rawEarned: round(behavior.earned + discipline.earned),
-            rawPossible: round(behavior.possible + discipline.possible),
+            rawEarned: conduct.earned,
+            rawPossible: conduct.possible,
             points: pointFor(
-              behavior.earned + discipline.earned,
-              behavior.possible + discipline.possible,
+              conduct.earned,
+              conduct.possible,
               sharePoints.behavior + sharePoints.discipline,
             ),
           },
@@ -7068,7 +7053,7 @@ export class RegistroService {
         : directEvaluationMode === 'combined'
           ? [
               'Las columnas asignadas a una categoría entran directamente en esa parte de la matriz. Las actividades de esa misma categoría se conservan como evidencia, pero no se vuelven a sumar.',
-              'Participación y Disciplina directas sustituyen solo su dimensión; Comportamiento diario conserva su cálculo dentro de los 15 puntos.',
+              'Participación y Comportamiento y disciplina directas sustituyen su parte diaria dentro de los 15 puntos.',
               'Las columnas de cada categoría no pueden superar sus puntos disponibles; la distribución debe completar el máximo antes de cerrar la nota.',
               'Los puntos extra se suman aparte. Los campos vacíos siguen pendientes y un cero registrado sí cuenta como cero.',
             ]
@@ -7119,6 +7104,7 @@ export class RegistroService {
       dailyWindow,
       timeline: effectiveSessions.map((s) => ({
         inDailyWindow: inDailyWindow(str(s.date)),
+        skipped: (s.skipped_dimensions as string[] | null) ?? [],
         date: str(s.date),
         block: Number(s.block),
         status: (s.status as AttendanceRow['status']) ?? null,

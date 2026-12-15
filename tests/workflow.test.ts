@@ -1250,7 +1250,7 @@ test('ausencias y excusas no producen nota de conducta ni aumentan su máximo po
   const ledger = await service.teacherLedger(actor);
   const behavior = ledger.rows
     .find((row) => row.student.id === first.id)!
-    .scores.find((score) => score.key === 'behavior:period')!;
+    .scores.find((score) => score.key === 'discipline:period')!;
   assert.equal(behavior.points, 6);
   assert.equal(behavior.possible, 10);
   assert.equal(behavior.state, 'graded');
@@ -1795,11 +1795,14 @@ test('una actividad común se prepara una vez, se crea para los tres cursos y se
     .flatMap((group) => group.columns)
     .find((column) => column.label === 'Participación común QA')!;
   assert.equal(firstRow.scores.find((item) => item.key === participationColumn.key)?.points, 3);
-  assert.equal(firstRow.scores.find((item) => item.key === 'behavior:period')?.points, 4);
+  assert.equal(firstRow.scores.find((item) => item.key === 'discipline:period')?.points, 4);
   assert.equal(firstRow.rawTotal, 7);
   const personal = ledger.groups.find((group) => group.key === 'desarrollo_personal')!;
-  assert.ok(personal.columns.some((column) => column.label === 'Comportamiento diario'));
-  assert.ok(personal.columns.some((column) => column.label === 'Disciplina diaria'));
+  // Comportamiento y disciplina son una sola columna que cuenta una sola vez.
+  assert.ok(!personal.columns.some((column) => column.label === 'Comportamiento diario'));
+  assert.ok(
+    personal.columns.some((column) => column.label === 'Comportamiento y disciplina diaria'),
+  );
   const communication = ledger.groups.find((group) => group.key === 'comunicativa')!;
   assert.ok(communication.columns.some((column) => column.label === 'Participación común QA'));
   assert.deepEqual(
@@ -1812,7 +1815,7 @@ test('una actividad común se prepara una vez, se crea para los tres cursos y se
   )!;
   assert.equal(secondRow.scores.find((item) => item.key === participationColumn.key)?.points, 4);
   assert.equal(
-    secondRow.scores.find((item) => item.key === 'behavior:period')?.state,
+    secondRow.scores.find((item) => item.key === 'discipline:period')?.state,
     'not_applicable',
   );
 });

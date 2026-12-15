@@ -220,7 +220,7 @@ test('las capturas directas de varias categorías se integran al mismo libro sin
   );
 });
 
-test('Participación, Disciplina, Examen y Libreta llegan a la matriz sin duplicar actividades ni borrar Comportamiento diario', async () => {
+test('Participación, Comportamiento y disciplina, Examen y Libreta llegan a la matriz sin duplicar actividades', async () => {
   const { owner, course, students } = await fixture();
   const initial = await service.bootstrap(owner);
   const period = initial.plan.period;
@@ -311,12 +311,12 @@ test('Participación, Disciplina, Examen y Libreta llegan a la matriz sin duplic
   const participationCategory = report.categories.find((item) => item.key === 'participation')!;
   assert.equal(
     participationCategory.points,
-    10.2,
-    'Combina participación y conducta (comportamiento y disciplina juntos) en los 15 puntos',
+    9.3,
+    'La nota directa de disciplina reemplaza toda la conducta diaria: 4,8 + 5/10 de 9 puntos',
   );
   assert.deepEqual(participationCategory.dailyBreakdown, {
     participation: { percentage: 40, rawEarned: 8, rawPossible: 10, points: 4.8 },
-    behavior: { percentage: 60, rawEarned: 12, rawPossible: 20, points: 5.4 },
+    behavior: { percentage: 60, rawEarned: 5, rawPossible: 10, points: 4.5 },
     discipline: { percentage: 0, rawEarned: 0, rawPossible: 0, points: 0 },
   });
   assert.equal(report.categories.find((item) => item.key === 'exam')?.points, 20);
@@ -334,7 +334,7 @@ test('Participación, Disciplina, Examen y Libreta llegan a la matriz sin duplic
 
   const ledger = await service.teacherLedger(owner, period);
   const row = ledger.rows.find((item) => item.student.id === students[0].id)!;
-  assert.equal(row.categories.find((item) => item.key === 'participation')?.points, 10.2);
+  assert.equal(row.categories.find((item) => item.key === 'participation')?.points, 9.3);
   assert.equal(row.categories.find((item) => item.key === 'exam')?.points, 20);
   assert.equal(row.categories.find((item) => item.key === 'notebook')?.points, 15);
   const persisted = await service.periodSheet(owner, period, course.id);
