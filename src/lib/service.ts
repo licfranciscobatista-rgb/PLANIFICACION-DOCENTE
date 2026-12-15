@@ -783,8 +783,11 @@ function periodSheetWeights(categories: EvaluationPlan['categories']) {
     if (category.key === 'participation' && category.dailyWeights) {
       weights['participation:participation'] =
         (category.weight * category.dailyWeights.participation) / 100;
+      // Comportamiento y disciplina forman un solo aspecto de conducta.
       weights['participation:discipline'] =
-        (category.weight * category.dailyWeights.discipline) / 100;
+        (category.weight *
+          (category.dailyWeights.behavior + category.dailyWeights.discipline)) /
+        100;
     }
   }
   return weights;
@@ -5463,7 +5466,10 @@ export class RegistroService {
           }
         }
         const sessions = report.timeline.filter(
-          (item) => item.sessionStatus === 'impartida' && item.status !== 'R',
+          (item) =>
+            item.sessionStatus === 'impartida' &&
+            item.status !== 'R' &&
+            item.inDailyWindow !== false,
         );
         const dailyMax = participation?.dailyMax ?? 10;
         const participationValues = sessions.map((item) =>
@@ -6182,10 +6188,10 @@ export class RegistroService {
       if (c.key === 'participation' && c.dailyWeights) {
         const totalShare =
           c.dailyWeights.participation + c.dailyWeights.behavior + c.dailyWeights.discipline;
-        if (round(totalShare) !== 100 || c.dailyWeights.behavior <= c.dailyWeights.discipline)
+        if (round(totalShare) !== 100)
           throw new AppError(
             400,
-            'La distribución diaria debe sumar 100%; comportamiento debe tener más porcentaje que disciplina.',
+            'La distribución diaria entre participación y comportamiento y disciplina debe sumar 100%.',
           );
       }
       total += c.weight;
@@ -6404,6 +6410,10 @@ export class RegistroService {
           : ((row.status as AttendanceRow['status']) ?? null),
     }));
     const taught = effectiveSessions.filter((s) => Number(s.mark_count) > 0);
+    // Rango de fechas que el docente eligió para la participación y la conducta del período.
+    const dailyWindow = await this.dailyWindow(ownerId, courseId, p.period);
+    const inDailyWindow = (date: string) =>
+      (!dailyWindow.from || date >= dailyWindow.from) && (!dailyWindow.to || date <= dailyWindow.to);
     const stats = {
       present: 0,
       absent: 0,
@@ -6572,7 +6582,9 @@ export class RegistroService {
       }
       if (cat.key === 'participation' && cat.dailyWeights) {
         const maximum = cat.dailyMax ?? 10;
-        const sessionsForDaily = taught.filter((item) => item.status !== 'R');
+        const sessionsForDaily = taught.filter(
+          (item) => item.status !== 'R' && inDailyWindow(str(item.date)),
+        );
         const rated = (
           key: 'participation' | 'behavior' | 'discipline',
           eligible: (status: AttendanceRow['status']) => boolean,
@@ -6671,18 +6683,18 @@ export class RegistroService {
               sharePoints.participation,
             ),
           },
+          // Comportamiento y disciplina cuentan como un solo aspecto con la suma de sus porcentajes.
           behavior: {
-            percentage: shares.behavior,
-            rawEarned: behavior.earned,
-            rawPossible: behavior.possible,
-            points: pointFor(behavior.earned, behavior.possible, sharePoints.behavior),
+            percentage: shares.behavior + shares.discipline,
+            rawEarned: round(behavior.earned + discipline.earned),
+            rawPossible: round(behavior.possible + discipline.possible),
+            points: pointFor(
+              behavior.earned + discipline.earned,
+              behavior.possible + discipline.possible,
+              sharePoints.behavior + sharePoints.discipline,
+            ),
           },
-          discipline: {
-            percentage: shares.discipline,
-            rawEarned: discipline.earned,
-            rawPossible: discipline.possible,
-            points: pointFor(discipline.earned, discipline.possible, sharePoints.discipline),
-          },
+          discipline: { percentage: 0, rawEarned: 0, rawPossible: 0, points: 0 },
         };
         const rawEarned = round(participation.earned + behavior.earned + discipline.earned),
           rawPossible = round(participation.possible + behavior.possible + discipline.possible),
@@ -7104,7 +7116,9 @@ export class RegistroService {
               ? bonusPoints
               : null,
       grades,
+      dailyWindow,
       timeline: effectiveSessions.map((s) => ({
+        inDailyWindow: inDailyWindow(str(s.date)),
         date: str(s.date),
         block: Number(s.block),
         status: (s.status as AttendanceRow['status']) ?? null,
@@ -7963,5 +7977,53 @@ export class RegistroService {
   async deleteTeachingResource(ownerId: string, id: unknown) {
     await this.ensureOwner(ownerId);
     return deleteTeachingResource(this.extrasContext(ownerId), id);
+  }
+  /** Fechas desde y hasta en que cuentan la participación y la conducta diarias de un período. */
+  async dailyWindow(
+    ownerId: string,
+    courseId: string,
+    period: string,
+  ): Promise<{ from: string | null; to: string | null }> {
+    const row = (
+      await this.db.query(
+        'SELECT date_from::text AS date_from,date_to::text AS date_to FROM daily_assessment_windows WHERE owner_id=$1 AND course_id=$2 AND period=$3',
+        [ownerId, courseId, period],
+      )
+    ).rows[0];
+    return { from: str(row?.date_from) || null, to: str(row?.date_to) || null };
+  }
+  async saveDailyWindow(ownerId: string, input: unknown) {
+    if (this.options.readOnly) throw new AppError(403, 'Esta vista es de solo lectura.');
+    const v = parse(
+      z.object({
+        courseId: uid,
+        period: z.string().min(1).max(20),
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      }),
+      input,
+    );
+    if (v.from && v.to && v.from > v.to)
+      throw new AppError(400, 'La fecha inicial debe ser anterior o igual a la final.');
+    await this.ensureOwner(ownerId);
+    await this.requireCourse(ownerId, v.courseId);
+    const before = await this.dailyWindow(ownerId, v.courseId, v.period);
+    await this.db.transaction(async (tx) => {
+      if (!v.from && !v.to)
+        await tx.query(
+          'DELETE FROM daily_assessment_windows WHERE owner_id=$1 AND course_id=$2 AND period=$3',
+          [ownerId, v.courseId, v.period],
+        );
+      else
+        await tx.query(
+          'INSERT INTO daily_assessment_windows(owner_id,course_id,period,date_from,date_to) VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner_id,course_id,period) DO UPDATE SET date_from=EXCLUDED.date_from,date_to=EXCLUDED.date_to,updated_at=now()',
+          [ownerId, v.courseId, v.period, v.from, v.to],
+        );
+      await this.log(tx, ownerId, 'daily-window.saved', v.courseId, before, {
+        from: v.from,
+        to: v.to,
+      });
+    });
+    return { from: v.from, to: v.to };
   }
 }

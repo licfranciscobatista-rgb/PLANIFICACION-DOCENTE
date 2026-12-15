@@ -154,6 +154,9 @@ export async function GET(req: NextRequest) {
       case 'teaching-resources':
         data = await service.teachingResources(owner);
         break;
+      case 'daily-window':
+        data = await service.dailyWindow(owner, q.get('courseId') || '', q.get('period') || '');
+        break;
       case 'course-executive-report':
         data = await service.courseExecutiveReport(
           owner,
@@ -465,6 +468,9 @@ export async function POST(req: NextRequest) {
       }
       case 'save-teaching-resource':
         data = await service.saveTeachingResource(owner, body.input);
+        break;
+      case 'save-daily-window':
+        data = await service.saveDailyWindow(owner, body.input);
         break;
       case 'delete-teaching-resource': {
         const input = body.input as { id?: unknown } | null;

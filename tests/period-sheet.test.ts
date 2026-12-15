@@ -311,13 +311,13 @@ test('Participación, Disciplina, Examen y Libreta llegan a la matriz sin duplic
   const participationCategory = report.categories.find((item) => item.key === 'participation')!;
   assert.equal(
     participationCategory.points,
-    10.5,
-    'Combina los tres componentes internos de los 15 puntos',
+    10.2,
+    'Combina participación y conducta (comportamiento y disciplina juntos) en los 15 puntos',
   );
   assert.deepEqual(participationCategory.dailyBreakdown, {
     participation: { percentage: 40, rawEarned: 8, rawPossible: 10, points: 4.8 },
-    behavior: { percentage: 40, rawEarned: 7, rawPossible: 10, points: 4.2 },
-    discipline: { percentage: 20, rawEarned: 5, rawPossible: 10, points: 1.5 },
+    behavior: { percentage: 60, rawEarned: 12, rawPossible: 20, points: 5.4 },
+    discipline: { percentage: 0, rawEarned: 0, rawPossible: 0, points: 0 },
   });
   assert.equal(report.categories.find((item) => item.key === 'exam')?.points, 20);
   assert.equal(report.categories.find((item) => item.key === 'notebook')?.points, 15);
@@ -334,7 +334,7 @@ test('Participación, Disciplina, Examen y Libreta llegan a la matriz sin duplic
 
   const ledger = await service.teacherLedger(owner, period);
   const row = ledger.rows.find((item) => item.student.id === students[0].id)!;
-  assert.equal(row.categories.find((item) => item.key === 'participation')?.points, 10.5);
+  assert.equal(row.categories.find((item) => item.key === 'participation')?.points, 10.2);
   assert.equal(row.categories.find((item) => item.key === 'exam')?.points, 20);
   assert.equal(row.categories.find((item) => item.key === 'notebook')?.points, 15);
   const persisted = await service.periodSheet(owner, period, course.id);

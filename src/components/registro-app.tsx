@@ -3232,8 +3232,7 @@ function PlanPanel({
     : 0;
   const dailyWeightsValid = Boolean(
     dailyWeights &&
-    Math.round(dailyShareTotal * 100) / 100 === 100 &&
-    dailyWeights.behavior > dailyWeights.discipline,
+    Math.round(dailyShareTotal * 100) / 100 === 100,
   );
   function update(key: CategoryKey, patch: Partial<Category>) {
     setDraft((d) => ({
@@ -3502,8 +3501,8 @@ function PlanPanel({
                             <div>
                               <strong>Reparte los {c.weight} puntos de todo el período</strong>
                               <p>
-                                Define porcentajes internos. La suma debe ser 100%; comportamiento
-                                debe tener más peso que disciplina. La plataforma suma el aporte de
+                                Define porcentajes internos. La suma debe ser 100%. Comportamiento
+                                y disciplina son un solo aspecto. La plataforma suma el aporte de
                                 las clases impartidas.
                               </p>
                             </div>
@@ -3511,8 +3510,7 @@ function PlanPanel({
                               {(
                                 [
                                   ['participation', 'Participación'],
-                                  ['behavior', 'Comportamiento'],
-                                  ['discipline', 'Disciplina'],
+                                  ['behavior', 'Comportamiento y disciplina'],
                                 ] as const
                               ).map(([key, label]) => {
                                 const values = c.dailyWeights ?? {
@@ -3520,7 +3518,11 @@ function PlanPanel({
                                   behavior: 0,
                                   discipline: 0,
                                 };
-                                const pct = values[key];
+                                // Conducta = comportamiento + disciplina (planes anteriores los separaban).
+                                const pct =
+                                  key === 'behavior'
+                                    ? values.behavior + values.discipline
+                                    : values[key];
                                 return (
                                   <label key={key}>
                                     {label}
@@ -3541,6 +3543,7 @@ function PlanPanel({
                                                 event.target.value === ''
                                                   ? 0
                                                   : Number(event.target.value),
+                                              ...(key === 'behavior' ? { discipline: 0 } : {}),
                                             },
                                           })
                                         }
@@ -3561,9 +3564,6 @@ function PlanPanel({
                               }
                             >
                               Total: {dailyWeights ? dailyShareTotal : 0}% / 100%
-                              {dailyWeights && dailyWeights.behavior <= dailyWeights.discipline && (
-                                <small>Comportamiento debe superar a disciplina.</small>
-                              )}
                             </div>
                           </div>
                         </td>
@@ -3606,8 +3606,7 @@ function PlanPanel({
               !dailyWeightsValid) && (
               <div className="notice warning">
                 Para confirmar, las categorías deben sumar 100 puntos, las actividades deben tener
-                su máximo bruto y la distribución diaria debe sumar 100% con comportamiento por
-                encima de disciplina.
+                su máximo bruto y la distribución diaria debe sumar 100%.
               </div>
             )}
           {error && (
@@ -3682,8 +3681,8 @@ function PlanPanel({
                         {c.weight} puntos
                         {c.key === 'participation' && c.dailyWeights && (
                           <small>
-                            {c.dailyWeights.participation}% participación,{' '}
-                            {c.dailyWeights.behavior}% comportamiento y {c.dailyWeights.discipline}%
+                            {c.dailyWeights.participation}% participación y{' '}
+                            {c.dailyWeights.behavior + c.dailyWeights.discipline}% comportamiento y
                             disciplina
                           </small>
                         )}

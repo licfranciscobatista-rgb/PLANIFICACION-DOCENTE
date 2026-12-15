@@ -443,3 +443,12 @@ CREATE TABLE IF NOT EXISTS teaching_resources (
 );
 CREATE INDEX IF NOT EXISTS idx_teaching_resources_owner ON teaching_resources(owner_id, created_at DESC);
 ALTER TABLE class_sessions ADD COLUMN IF NOT EXISTS skipped_dimensions text[] NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS daily_assessment_windows (
+  owner_id text NOT NULL,
+  course_id uuid NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  period text NOT NULL,
+  date_from date,
+  date_to date,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_id, course_id, period)
+);

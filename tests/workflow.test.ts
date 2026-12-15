@@ -1018,7 +1018,7 @@ test('conducta diaria 3 de 10 produce un 30% observado y conserva la escala expl
   assert.equal(category.weight, 15);
 });
 
-test('la distribución interna de los 15 puntos debe sumar 100% y dar más porcentaje al comportamiento que a disciplina', async () => {
+test('la distribución interna de los 15 puntos debe sumar 100% entre participación y conducta', async () => {
   const { actor } = await caseContext('daily-weights-validation');
   const initial = await service.bootstrap(actor);
   const setWeights = (participation: number, behavior: number, discipline: number) => ({
@@ -1033,11 +1033,6 @@ test('la distribución interna de los 15 puntos debe sumar 100% y dar más porce
     service.updatePlan(actor, setWeights(50, 30, 10)),
     isError(400),
     'no debe aceptar porcentajes que sumen 90%',
-  );
-  await assert.rejects(
-    service.updatePlan(actor, setWeights(40, 30, 30)),
-    isError(400),
-    'comportamiento debe superar a disciplina',
   );
   const confirmed = await service.updatePlan(actor, {
     ...setWeights(40, 40, 20),
@@ -1117,14 +1112,15 @@ test('una ausencia resta participación, no evalúa comportamiento ni disciplina
 
   const report = await service.report(actor, course.id, student.id, 'P2');
   const category = report.categories.find((item) => item.key === 'participation')!;
-  assert.equal(category.points, 9.6);
+  // Comportamiento y disciplina forman un solo aspecto: (8 + 6) / 20 de los 9 puntos de conducta.
+  assert.equal(category.points, 9.3);
   assert.equal(category.rawEarned, 24);
   assert.equal(category.rawPossible, 40);
   assert.equal(category.pending, 0);
   assert.deepEqual(category.dailyBreakdown, {
     participation: { percentage: 40, rawEarned: 10, rawPossible: 20, points: 3 },
-    behavior: { percentage: 40, rawEarned: 8, rawPossible: 10, points: 4.8 },
-    discipline: { percentage: 20, rawEarned: 6, rawPossible: 10, points: 1.8 },
+    behavior: { percentage: 60, rawEarned: 14, rawPossible: 20, points: 6.3 },
+    discipline: { percentage: 0, rawEarned: 0, rawPossible: 0, points: 0 },
   });
   const absentBlock = report.timeline.find(
     (entry) => entry.date === scheduled[1]!.date && entry.block === scheduled[1]!.block,
@@ -1138,6 +1134,30 @@ test('una ausencia resta participación, no evalúa comportamiento ni disciplina
     )?.sessionStatus,
     'no_impartida',
   );
+
+  // El rango de fechas del período deja fuera la clase en que el estudiante faltó.
+  if (scheduled[0]!.date < scheduled[1]!.date) {
+    await service.saveDailyWindow(actor, {
+      courseId: course.id,
+      period: 'P2',
+      from: null,
+      to: scheduled[0]!.date,
+    });
+    const windowed = await service.report(actor, course.id, student.id, 'P2');
+    const windowedCategory = windowed.categories.find((item) => item.key === 'participation')!;
+    assert.deepEqual(windowed.dailyWindow, { from: null, to: scheduled[0]!.date });
+    assert.equal(windowedCategory.rawEarned, 24);
+    assert.equal(windowedCategory.rawPossible, 30);
+    await assert.rejects(
+      service.saveDailyWindow(actor, {
+        courseId: course.id,
+        period: 'P2',
+        from: scheduled[1]!.date,
+        to: scheduled[0]!.date,
+      }),
+      isError(400),
+    );
+  }
 });
 
 test('la valoración del bloque se guarda aparte y nunca modifica las marcas de asistencia', async () => {
@@ -1591,19 +1611,19 @@ test('P2 calcula la rúbrica de 85 y suma las dos partes de libretas sobre 40', 
   assert.equal(byKey.get('notebook')?.points, 17.5);
   assert.equal(byKey.get('participation')?.rawEarned, 51);
   assert.equal(byKey.get('participation')?.rawPossible, 60);
-  assert.equal(byKey.get('participation')?.points, 13.28);
+  assert.equal(byKey.get('participation')?.points, 13.13);
   assert.deepEqual(byKey.get('participation')?.dailyBreakdown, {
     participation: { percentage: 50, rawEarned: 19, rawPossible: 20, points: 7.13 },
-    behavior: { percentage: 30, rawEarned: 18, rawPossible: 20, points: 4.05 },
-    discipline: { percentage: 20, rawEarned: 14, rawPossible: 20, points: 2.1 },
+    behavior: { percentage: 50, rawEarned: 32, rawPossible: 40, points: 6 },
+    discipline: { percentage: 0, rawEarned: 0, rawPossible: 0, points: 0 },
   });
   assert.equal(byKey.get('homework')?.points, 10);
-  assert.equal(report.total, 95.78);
+  assert.equal(report.total, 95.63);
 
   const ledger = await service.teacherLedger(actor, 'P2');
   const row = ledger.rows.find((item) => item.student.id === student.id)!;
   assert.equal(row.finalized, true);
-  assert.equal(row.weightedTotal, 95.78);
+  assert.equal(row.weightedTotal, 95.63);
   assert.equal(
     row.categories.find((category) => category.key === 'sequence')?.group,
     'Libretas y tareas',

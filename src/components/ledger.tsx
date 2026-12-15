@@ -19,6 +19,7 @@ import {
 import { useEvaluationProfile } from './evaluation-profile-context';
 import PartActivityAssign from './part-activity-assign';
 import PartGradePanel, { type PartSaveResult, type PartSelection } from './part-grade-panel';
+import DailyWindowControl from './daily-window';
 
 const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const dailyNames = {
@@ -295,6 +296,9 @@ export default function TeacherLedgerPanel({
           ? 'El cuadro directo y las actividades llegan a la misma matriz. Cada categoría directa aparece una sola vez; las actividades de esa categoría se guardan como evidencia sin duplicar puntos.'
           : 'El resumen convierte las categorías a los puntos del período. Las categorías agrupadas se suman en una columna y conservan el desglose. Los puntos extra se agregan aparte; abajo están las actividades, criterios y competencias.'}
       </div>
+      {selectedCourse !== 'all' && /^P[1-4]$/.test(selectedPeriod) && (
+        <DailyWindowControl courseId={selectedCourse} period={selectedPeriod} onSaved={remote.reload} />
+      )}
       <section className="panel ledger-panel">
         <div className="table-toolbar ledger-toolbar">
           <div className="search-field">

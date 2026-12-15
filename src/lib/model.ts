@@ -746,6 +746,7 @@ export interface TeacherLedgerSummary {
   note: string;
 }
 export interface StudentReport {
+  dailyWindow?: { from: string | null; to: string | null };
   directEvaluation?: PeriodSheetResult;
   directEvaluationMode?: 'exclusive' | 'combined';
   student: Student;
@@ -788,6 +789,7 @@ export interface StudentReport {
     purpose: string;
   })[];
   timeline: {
+    inDailyWindow?: boolean;
     date: string;
     block: number;
     status: AttendanceMark;
