@@ -1204,7 +1204,8 @@ function AttendanceCapture({
                                   )
                                 }
                               >
-                                {m}
+                                <span className="attendance-mark-short">{m}</span>
+                                <span className="attendance-mark-full">{label}</span>
                               </button>
                             ))}
                           </div>
@@ -1642,7 +1643,6 @@ export function GradesPanel({
   onChange?: () => void;
 }) {
   const [quickCapture, setQuickCapture] = useState<PeriodSheetCaptureKey | null>(null);
-  const [matrixOpen, setMatrixOpen] = useState(false);
   const profile = useEvaluationProfile();
   const list = activities.filter(
     (a) => a.courseId === course.id && (a.activeForGrading ?? true) && isActivityEvaluationReady(a),
@@ -1697,32 +1697,9 @@ export function GradesPanel({
             </div>
           )}
           {profile.quickCapture.matrix && (
-            <section className="panel quick-matrix-entry">
-              <div>
-                <p className="eyebrow">Entrada directa en {course.code}</p>
-                <h2>¿Necesitas poner notas ahora?</h2>
-                <p>
-                  Abre una matriz tipo Excel, escribe los puntajes de la lista y guárdalos. No
-                  necesitas crear ni programar la actividad antes.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="button primary"
-                aria-expanded={matrixOpen}
-                onClick={() => {
-                  setMatrixOpen((value) => !value);
-                  setQuickCapture(null);
-                }}
-              >
-                <span>{matrixOpen ? 'Cerrar matriz' : 'Calificar sin programar'}</span>
-              </button>
-            </section>
-          )}
-          {matrixOpen && (
             <QuickGradeMatrix key={`${course.id}:${period}`} course={course} period={period} />
           )}
-          {!matrixOpen && profile.quickCapture.categoryNotes && (
+          {profile.quickCapture.categoryNotes && (
             <div className="panel quick-capture-menu">
               <div className="section-heading">
                 <div>
@@ -1759,7 +1736,7 @@ export function GradesPanel({
               </div>
             </div>
           )}
-          {!matrixOpen && profile.quickCapture.categoryNotes && quickCapture && (
+          {profile.quickCapture.categoryNotes && quickCapture && (
             <PeriodEvaluationPanel
               courses={[course]}
               period={period}

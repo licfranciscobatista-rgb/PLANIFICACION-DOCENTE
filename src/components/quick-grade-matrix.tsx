@@ -107,6 +107,10 @@ export function QuickGradeMatrix({
   const [resolveActivityId, setResolveActivityId] = useState('');
 
   const batch = remote.data?.batches.find((item) => item.id === batchId) ?? remote.data?.batches[0];
+  const hasNoSavedCaptures = remote.data?.batches.length === 0;
+  useEffect(() => {
+    if (hasNoSavedCaptures) setCreateOpen(true);
+  }, [hasNoSavedCaptures]);
   const initialScores = useMemo(
     () =>
       batch
@@ -1258,7 +1262,7 @@ export function QuickGradeMatrix({
                 </div>
               )}
             </>
-          ) : (
+          ) : !createOpen ? (
             <div className="empty-state quick-matrix-empty">
               <h3>Todavía no hay capturas en {course.code}</h3>
               <p>
@@ -1270,7 +1274,7 @@ export function QuickGradeMatrix({
                 <Plus size={16} /> Nueva captura rápida
               </button>
             </div>
-          )}
+          ) : null}
         </>
       )}
     </section>
