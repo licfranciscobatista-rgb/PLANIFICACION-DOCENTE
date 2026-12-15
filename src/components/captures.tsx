@@ -2,6 +2,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Check,
+  CircleCheck,
+  CircleX,
+  Clock3,
+  ChartPie,
+  UsersRound,
   Save,
   Search,
   AlertCircle,
@@ -999,21 +1004,42 @@ function AttendanceCapture({
   const counts = Object.fromEntries(
     marks.map(([m]) => [m, attendanceDraft.value.rows.filter((r) => r.status === m).length]),
   );
+  // La tardanza cuenta como asistencia; el porcentaje solo mira a quienes ya tienen estado.
+  const attendedCount = (counts.P ?? 0) + (counts.T ?? 0);
+  const attendanceRate =
+    recordedCount > 0 ? Math.round((attendedCount / recordedCount) * 1000) / 10 : null;
+  const countIcons = { P: CircleCheck, A: CircleX, T: Clock3 } as const;
   const shortDate = initial.session.date.split('-').reverse().join('/');
   return (
     <>
       <section className="attendance-summary-strip" aria-label="Resumen de la sesión">
         <div className="attendance-metrics-primary">
-          <div className="attendance-count-card">
+          <div className="attendance-count-card attendance-count-total">
+            <span className="attendance-count-icon" aria-hidden="true">
+              <UsersRound size={14} />
+            </span>
             <span>En lista</span>
             <strong>{attendanceDraft.value.rows.length}</strong>
           </div>
-          {marks.slice(0, 3).map(([mark, label]) => (
-            <div className="attendance-count-card" key={mark}>
-              <span>{label}</span>
-              <strong className={'mark-color-' + mark}>{counts[mark!]}</strong>
-            </div>
-          ))}
+          {marks.slice(0, 3).map(([mark, label]) => {
+            const Icon = countIcons[mark as keyof typeof countIcons];
+            return (
+              <div className={'attendance-count-card attendance-count-' + mark} key={mark}>
+                <span className="attendance-count-icon" aria-hidden="true">
+                  <Icon size={14} />
+                </span>
+                <span>{label}</span>
+                <strong className={'mark-color-' + mark}>{counts[mark!]}</strong>
+              </div>
+            );
+          })}
+          <div className="attendance-count-card attendance-count-rate">
+            <span className="attendance-count-icon" aria-hidden="true">
+              <ChartPie size={14} />
+            </span>
+            <span>Asistencia hoy</span>
+            <strong>{attendanceRate === null ? '—' : `${attendanceRate}%`}</strong>
+          </div>
         </div>
         <div className="attendance-metrics-secondary" aria-label="Otros estados y valoraciones">
           {marks.slice(3).map(([mark, label]) => (

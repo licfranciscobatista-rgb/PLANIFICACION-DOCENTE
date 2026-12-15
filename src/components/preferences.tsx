@@ -5,11 +5,15 @@ import { Download, Monitor, Moon, Sun } from 'lucide-react';
 import {
   ACCENT_CHOICES,
   APPEARANCE_EVENT,
+  DENSITY_CHOICES,
   applyAccentChoice,
+  applyDensityChoice,
   applyThemeChoice,
   readAccentChoice,
+  readDensityChoice,
   readThemeChoice,
   type AccentChoice,
+  type DensityChoice,
   type ThemeChoice,
 } from '@/lib/appearance';
 import { ApiError, apiGet, downloadJson, errorText } from '@/lib/client';
@@ -68,6 +72,7 @@ export default function PreferencesPanel({
   const profile = useEvaluationProfile();
   const [theme, setTheme] = useState<ThemeChoice>('system');
   const [accent, setAccent] = useState<AccentChoice>('emerald');
+  const [density, setDensity] = useState<DensityChoice>('normal');
   const [courseId, setCourseId] = useState(courses[0]?.id ?? '');
   const [period, setPeriod] = useState<string>(activePeriod);
   const [busy, setBusy] = useState<string | null>(null);
@@ -77,6 +82,7 @@ export default function PreferencesPanel({
     const sync = () => {
       setTheme(readThemeChoice());
       setAccent(readAccentChoice());
+      setDensity(readDensityChoice());
     };
     sync();
     window.addEventListener(APPEARANCE_EVENT, sync);
@@ -170,7 +176,7 @@ export default function PreferencesPanel({
         </fieldset>
         <fieldset className="preferences-group">
           <legend>Color de la app</legend>
-          <div className="preferences-options">
+          <div className="preferences-options preferences-options-colors">
             {ACCENT_CHOICES.map((option) => (
               <label key={option.id} className="preferences-option">
                 <input
@@ -186,6 +192,24 @@ export default function PreferencesPanel({
                   <span className={`preferences-swatch-${option.id}-2`} />
                   <span className={`preferences-swatch-${option.id}-3`} />
                 </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="preferences-group">
+          <legend>Densidad de las tablas</legend>
+          <div className="preferences-options">
+            {DENSITY_CHOICES.map((option) => (
+              <label key={option.id} className="preferences-option">
+                <input
+                  type="radio"
+                  name="preferences-density"
+                  value={option.id}
+                  checked={density === option.id}
+                  onChange={() => applyDensityChoice(option.id)}
+                />
+                <span className="preferences-option-title">{option.label}</span>
+                <small>{option.detail}</small>
               </label>
             ))}
           </div>

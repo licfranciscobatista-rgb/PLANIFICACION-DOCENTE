@@ -4,10 +4,13 @@
  */
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
-export type AccentChoice = 'emerald' | 'indigo' | 'sage';
+export type AccentChoice =
+  'emerald' | 'indigo' | 'sage' | 'cobalt' | 'terracotta' | 'burgundy' | 'violet' | 'mono';
+export type DensityChoice = 'compact' | 'normal' | 'comfortable';
 
 export const THEME_STORAGE_KEY = 'registro-docente-theme';
 export const ACCENT_STORAGE_KEY = 'registro-docente-accent';
+export const DENSITY_STORAGE_KEY = 'registro-docente-density';
 /** Se emite al cambiar la apariencia para que el botón de modo de la cabecera se actualice. */
 export const APPEARANCE_EVENT = 'registro-docente-appearance';
 
@@ -15,6 +18,17 @@ export const ACCENT_CHOICES: { id: AccentChoice; label: string }[] = [
   { id: 'emerald', label: 'Esmeralda' },
   { id: 'indigo', label: 'Índigo' },
   { id: 'sage', label: 'Salvia' },
+  { id: 'cobalt', label: 'Cobalto' },
+  { id: 'terracotta', label: 'Terracota' },
+  { id: 'burgundy', label: 'Borgoña' },
+  { id: 'violet', label: 'Violeta' },
+  { id: 'mono', label: 'Monocromo' },
+];
+
+export const DENSITY_CHOICES: { id: DensityChoice; label: string; detail: string }[] = [
+  { id: 'compact', label: 'Compacta', detail: 'Más filas en pantalla' },
+  { id: 'normal', label: 'Normal', detail: 'Recomendada' },
+  { id: 'comfortable', label: 'Amplia', detail: 'Más espacio entre filas' },
 ];
 
 function readStorage(key: string): string | null {
@@ -45,7 +59,12 @@ export function readThemeChoice(): ThemeChoice {
 
 export function readAccentChoice(): AccentChoice {
   const saved = readStorage(ACCENT_STORAGE_KEY);
-  return saved === 'indigo' || saved === 'sage' ? saved : 'emerald';
+  return ACCENT_CHOICES.find((choice) => choice.id === saved)?.id ?? 'emerald';
+}
+
+export function readDensityChoice(): DensityChoice {
+  const saved = readStorage(DENSITY_STORAGE_KEY);
+  return saved === 'compact' || saved === 'comfortable' ? saved : 'normal';
 }
 
 function announce() {
@@ -64,5 +83,13 @@ export function applyAccentChoice(accent: AccentChoice) {
   if (accent === 'emerald') delete document.documentElement.dataset.accent;
   else document.documentElement.dataset.accent = accent;
   writeStorage(ACCENT_STORAGE_KEY, accent === 'emerald' ? null : accent);
+  announce();
+}
+
+/** Aplica y guarda la densidad de las tablas. Normal es el valor por defecto. */
+export function applyDensityChoice(density: DensityChoice) {
+  if (density === 'normal') delete document.documentElement.dataset.density;
+  else document.documentElement.dataset.density = density;
+  writeStorage(DENSITY_STORAGE_KEY, density === 'normal' ? null : density);
   announce();
 }
