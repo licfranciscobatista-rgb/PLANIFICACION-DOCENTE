@@ -688,7 +688,6 @@ function StudentProfileContent({
                 availablePeriods={orderedPlans.map((item) => item.period)}
                 periodReports={effectivePeriodReports}
                 onTogglePeriod={toggleComparisonPeriod}
-                useProfileGrade={useProfileGrade}
                 passingScore={passingScore}
                 mode={audience}
               />
