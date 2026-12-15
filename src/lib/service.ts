@@ -1,4 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import {
+  deleteFamilyMessage,
+  deleteTeachingResource,
+  listFamilyMessages,
+  listTeachingResources,
+  saveFamilyMessage,
+  saveTeachingResource,
+  type ExtrasContext,
+} from './classroom-extras';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { DBAdapter } from './db';
@@ -7881,5 +7890,68 @@ export class RegistroService {
       }
       return updatedTarget;
     });
+  }
+
+  /** Bitácora de todos los cursos (o de uno) para la vista de Observaciones. */
+  async allFollowups(ownerId: string, courseId?: string): Promise<StudentFollowup[]> {
+    await this.ensureOwner(ownerId);
+    await this.ensureFollowupsTable();
+    if (courseId) await this.requireCourse(ownerId, courseId);
+    const rows = (
+      await this.db.query(
+        `SELECT ${followupFields}
+         FROM student_followups
+         WHERE owner_id=$1 ${courseId ? 'AND course_id=$2' : ''}
+         ORDER BY entry_date DESC, created_at DESC
+         LIMIT 500`,
+        courseId ? [ownerId, courseId] : [ownerId],
+      )
+    ).rows;
+    return rows.map(followupFromRow);
+  }
+
+  private extrasContext(ownerId: string): ExtrasContext {
+    return {
+      db: this.db,
+      ownerId,
+      readOnly: Boolean(this.options.readOnly),
+      requireCourse: async (courseId, tx) => {
+        await this.requireCourse(ownerId, courseId, tx);
+      },
+      studentIds: async (courseId, tx) =>
+        (await this.roster(ownerId, courseId, tx)).map((student) => student.id),
+      log: (tx, operation, entityId, before, after) =>
+        this.log(tx, ownerId, operation, entityId, before, after),
+    };
+  }
+
+  async familyMessages(ownerId: string) {
+    await this.ensureOwner(ownerId);
+    return listFamilyMessages(this.extrasContext(ownerId));
+  }
+
+  async saveFamilyMessage(ownerId: string, input: unknown) {
+    await this.ensureOwner(ownerId);
+    return saveFamilyMessage(this.extrasContext(ownerId), input);
+  }
+
+  async deleteFamilyMessage(ownerId: string, id: unknown) {
+    await this.ensureOwner(ownerId);
+    return deleteFamilyMessage(this.extrasContext(ownerId), id);
+  }
+
+  async teachingResources(ownerId: string) {
+    await this.ensureOwner(ownerId);
+    return listTeachingResources(this.extrasContext(ownerId));
+  }
+
+  async saveTeachingResource(ownerId: string, input: unknown) {
+    await this.ensureOwner(ownerId);
+    return saveTeachingResource(this.extrasContext(ownerId), input);
+  }
+
+  async deleteTeachingResource(ownerId: string, id: unknown) {
+    await this.ensureOwner(ownerId);
+    return deleteTeachingResource(this.extrasContext(ownerId), id);
   }
 }

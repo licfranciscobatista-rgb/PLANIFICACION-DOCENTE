@@ -912,3 +912,71 @@ export class AppError extends Error {
     this.name = 'AppError';
   }
 }
+
+/* Comunicación con familias y biblioteca de recursos */
+export const FAMILY_MESSAGE_CATEGORIES = [
+  { id: 'aviso', label: 'Aviso general' },
+  { id: 'asistencia', label: 'Asistencia' },
+  { id: 'rendimiento', label: 'Rendimiento' },
+  { id: 'conducta', label: 'Conducta' },
+  { id: 'reunion', label: 'Citación a reunión' },
+  { id: 'felicitacion', label: 'Felicitación' },
+] as const;
+export type FamilyMessageCategory = (typeof FAMILY_MESSAGE_CATEGORIES)[number]['id'];
+export interface FamilyMessage {
+  id: string;
+  courseId: string;
+  /** Sin estudiante, el mensaje es para todas las familias del curso. */
+  studentId: string | null;
+  category: FamilyMessageCategory;
+  subject: string;
+  body: string;
+  status: 'borrador' | 'enviado';
+  channel: string;
+  sentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface FamilyMessageInput {
+  id?: string;
+  courseId: string;
+  studentId: string | null;
+  category: FamilyMessageCategory;
+  subject: string;
+  body: string;
+  status: 'borrador' | 'enviado';
+  channel: string;
+}
+export const RESOURCE_KINDS = [
+  { id: 'documento', label: 'Documento' },
+  { id: 'presentacion', label: 'Presentación' },
+  { id: 'hoja', label: 'Hoja de cálculo' },
+  { id: 'video', label: 'Video' },
+  { id: 'imagen', label: 'Imagen' },
+  { id: 'enlace', label: 'Enlace' },
+] as const;
+export type TeachingResourceKind = (typeof RESOURCE_KINDS)[number]['id'];
+export interface TeachingResource {
+  id: string;
+  courseId: string | null;
+  title: string;
+  url: string;
+  kind: TeachingResourceKind;
+  folder: string;
+  tags: string[];
+  notes: string;
+  favorite: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface TeachingResourceInput {
+  id?: string;
+  courseId: string | null;
+  title: string;
+  url: string;
+  kind: TeachingResourceKind;
+  folder: string;
+  tags: string[];
+  notes: string;
+  favorite: boolean;
+}

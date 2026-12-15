@@ -145,6 +145,15 @@ export async function GET(req: NextRequest) {
           q.get('studentId') || '',
         );
         break;
+      case 'all-followups':
+        data = await service.allFollowups(owner, q.get('courseId') || undefined);
+        break;
+      case 'family-messages':
+        data = await service.familyMessages(owner);
+        break;
+      case 'teaching-resources':
+        data = await service.teachingResources(owner);
+        break;
       case 'course-executive-report':
         data = await service.courseExecutiveReport(
           owner,
@@ -446,6 +455,22 @@ export async function POST(req: NextRequest) {
       case 'save-student-followup':
         data = await service.saveStudentFollowup(owner, body.input);
         break;
+      case 'save-family-message':
+        data = await service.saveFamilyMessage(owner, body.input);
+        break;
+      case 'delete-family-message': {
+        const input = body.input as { id?: unknown } | null;
+        data = await service.deleteFamilyMessage(owner, input?.id);
+        break;
+      }
+      case 'save-teaching-resource':
+        data = await service.saveTeachingResource(owner, body.input);
+        break;
+      case 'delete-teaching-resource': {
+        const input = body.input as { id?: unknown } | null;
+        data = await service.deleteTeachingResource(owner, input?.id);
+        break;
+      }
       case 'delete-student-followup': {
         const input = body.input as { id?: unknown } | null;
         data = await service.deleteStudentFollowup(owner, input?.id);

@@ -410,3 +410,35 @@ CREATE TABLE IF NOT EXISTS student_recoveries (
 );
 
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS schedule_log jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+-- Comunicación con familias y biblioteca de recursos del docente.
+CREATE TABLE IF NOT EXISTS family_messages (
+ id uuid PRIMARY KEY,
+ owner_id text NOT NULL,
+ course_id uuid NOT NULL,
+ student_id uuid,
+ category text NOT NULL,
+ subject text NOT NULL CHECK(length(trim(subject)) BETWEEN 1 AND 200),
+ body text NOT NULL DEFAULT '',
+ status text NOT NULL DEFAULT 'borrador' CHECK(status IN ('borrador','enviado')),
+ channel text NOT NULL DEFAULT '',
+ sent_at timestamptz,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_family_messages_owner ON family_messages(owner_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS teaching_resources (
+ id uuid PRIMARY KEY,
+ owner_id text NOT NULL,
+ course_id uuid,
+ title text NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
+ url text NOT NULL CHECK(length(url) BETWEEN 1 AND 2000),
+ kind text NOT NULL,
+ folder text NOT NULL DEFAULT 'General',
+ tags jsonb NOT NULL DEFAULT '[]'::jsonb,
+ notes text NOT NULL DEFAULT '',
+ favorite boolean NOT NULL DEFAULT false,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_teaching_resources_owner ON teaching_resources(owner_id, created_at DESC);

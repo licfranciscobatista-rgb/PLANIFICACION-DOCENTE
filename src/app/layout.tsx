@@ -4,6 +4,7 @@ import ThemeToggle from '@/components/theme-toggle';
 import './globals.css';
 import './dark-theme.css';
 import './components-theme.css';
+import './screens-theme.css';
 export const metadata: Metadata = {
   title: 'Registro docente',
   description: 'Asistencia, comportamiento y evaluación de Matemática',

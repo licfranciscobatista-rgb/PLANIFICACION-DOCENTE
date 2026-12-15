@@ -7,6 +7,8 @@ import {
   ArrowRight,
   BookOpenCheck,
   CalendarCheck2,
+  CalendarDays,
+  ChartColumn,
   Clock3,
   ChartNoAxesCombined,
   Check,
@@ -14,11 +16,14 @@ import {
   ChevronRight,
   ClipboardList,
   Download,
+  FileUp,
   GraduationCap,
   History,
   House,
   LoaderCircle,
   LogOut,
+  MessagesSquare,
+  NotebookPen,
   Search,
   Settings,
   Settings2,
@@ -69,6 +74,13 @@ import AccountSettings from './account-settings';
 import PreferencesPanel from './preferences';
 import StudentProfilePanel from './student-profile';
 import RecoveryPanel from './recovery-panel';
+import CalendarPanel from './calendar-view';
+import ActivityBoard from './activity-board';
+import ObservationsPanel from './observations';
+import FamilyMessagesPanel from './family-messages';
+import ResourceLibrary from './resource-library';
+import ImportWizard from './import-wizard';
+import ParticipationCards from './participation-cards';
 import { isGeneratedStudentId } from '@/lib/student-profile';
 
 // El informe trae la librería de gráficos: se descarga solo al abrir la sección.
@@ -83,6 +95,13 @@ const ExecutiveReportPanel = dynamic(() => import('./executive-report'), {
   loading: () => (
     <div className="loading-state">
       <LoaderCircle className="spin" /> Cargando reporte final…
+    </div>
+  ),
+});
+const StatisticsPanel = dynamic(() => import('./statistics'), {
+  loading: () => (
+    <div className="loading-state">
+      <LoaderCircle className="spin" /> Cargando estadísticas…
     </div>
   ),
 });
@@ -110,7 +129,15 @@ type View =
   | 'history'
   | 'settings'
   | 'account'
-  | 'preferences';
+  | 'preferences'
+  | 'statistics'
+  | 'calendar'
+  | 'activity-board'
+  | 'observations'
+  | 'family-messages'
+  | 'resources'
+  | 'imports'
+  | 'participation';
 const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'home', label: 'Inicio', icon: House },
   { id: 'general', label: 'Libro de calificaciones', icon: Table2 },
@@ -125,6 +152,7 @@ const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'reports', label: 'Informe por estudiante', icon: ChartNoAxesCombined },
   { id: 'history', label: 'Historial y respaldo', icon: History },
   { id: 'preferences', label: 'Configuración', icon: Settings },
+  { id: 'imports', label: 'Importación de datos', icon: FileUp },
   { id: 'settings', label: 'Plan de evaluación', icon: Settings2 },
 ];
 export default function RegistroApp({
@@ -240,6 +268,14 @@ export default function RegistroApp({
     settings: 'Plan de evaluación',
     account: 'Cuenta',
     preferences: 'Configuración',
+    statistics: 'Estadísticas',
+    calendar: 'Calendario',
+    'activity-board': 'Tablero de actividades',
+    observations: 'Observaciones',
+    'family-messages': 'Comunicación con familias',
+    resources: 'Biblioteca de recursos',
+    imports: 'Importación de datos',
+    participation: 'Participación en tarjetas',
   };
   useEffect(() => {
     if (
@@ -290,16 +326,19 @@ export default function RegistroApp({
     setTeacherOpen(!compact && ['teacher-profile', 'timetable'].includes(v));
     setStudentsOpen(!compact && ['students-general', 'students', 'student-profile'].includes(v));
     setAttendanceOpen(
-      !compact && ['attendance', 'attendance-summary', 'attendance-weekly'].includes(v),
+      !compact &&
+        ['attendance', 'attendance-summary', 'attendance-weekly', 'participation'].includes(v),
     );
     setActivitiesOpen(
       !compact &&
-        v === 'activities' &&
-        (activitySection === 'all' || activitySection === 'criteria'),
+        (v === 'activity-board' ||
+          (v === 'activities' && (activitySection === 'all' || activitySection === 'criteria'))),
     );
     setPlanningOpen(
       !compact &&
         (v === 'settings' ||
+          v === 'calendar' ||
+          v === 'resources' ||
           (v === 'activities' &&
             (activitySection === 'sequence' || activitySection === 'indicators'))),
     );
@@ -581,8 +620,9 @@ export default function RegistroApp({
                 title="Actividades"
                 className={
                   'nav-item nav-group-button' +
-                  (view === 'activities' &&
-                  (activitySection === 'all' || activitySection === 'criteria')
+                  ((view === 'activities' &&
+                    (activitySection === 'all' || activitySection === 'criteria')) ||
+                  view === 'activity-board'
                     ? ' active'
                     : '')
                 }
@@ -617,6 +657,14 @@ export default function RegistroApp({
                   >
                     Mis actividades
                   </button>
+                  <button
+                    type="button"
+                    aria-current={view === 'activity-board' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'activity-board' ? ' active' : '')}
+                    onClick={() => go('activity-board')}
+                  >
+                    Tablero y entregas
+                  </button>
                   {profileConfig.grading.methods.includes('rubric') && (
                     <button
                       type="button"
@@ -644,7 +692,9 @@ export default function RegistroApp({
                   'nav-item nav-group-button' +
                   ((view === 'activities' &&
                     (activitySection === 'sequence' || activitySection === 'indicators')) ||
-                  view === 'settings'
+                  view === 'settings' ||
+                  view === 'calendar' ||
+                  view === 'resources'
                     ? ' active'
                     : '')
                 }
@@ -699,6 +749,22 @@ export default function RegistroApp({
                   >
                     Configurar períodos (P1–P4)
                   </button>
+                  <button
+                    type="button"
+                    aria-current={view === 'calendar' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'calendar' ? ' active' : '')}
+                    onClick={() => go('calendar')}
+                  >
+                    Calendario
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={view === 'resources' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'resources' ? ' active' : '')}
+                    onClick={() => go('resources')}
+                  >
+                    Biblioteca de recursos
+                  </button>
                 </div>
               )}
             </div>
@@ -710,7 +776,9 @@ export default function RegistroApp({
                 title="Asistencia"
                 className={
                   'nav-item nav-group-button' +
-                  (['attendance', 'attendance-summary', 'attendance-weekly'].includes(view)
+                  (['attendance', 'attendance-summary', 'attendance-weekly', 'participation'].includes(
+                    view,
+                  )
                     ? ' active'
                     : '')
                 }
@@ -736,6 +804,7 @@ export default function RegistroApp({
                       ['attendance', 'Registro diario'],
                       ['attendance-summary', 'Registro oficial mensual'],
                       ['attendance-weekly', 'Resumen semanal'],
+                      ['participation', 'Participación en tarjetas'],
                     ] as [View, string][]
                   ).map(([id, label]) => (
                     <button
@@ -824,9 +893,32 @@ export default function RegistroApp({
               <span>Reporte a Dirección</span>
               {view === 'executive-report' && <span className="active-dot" />}
             </button>
+            {(
+              [
+                ['statistics', 'Estadísticas', ChartColumn],
+                ['observations', 'Observaciones', NotebookPen],
+                ['family-messages', 'Comunicación con familias', MessagesSquare],
+              ] as [View, string, LucideIcon][]
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                aria-label={label}
+                title={label}
+                className={'nav-item' + (view === id ? ' active' : '')}
+                onClick={() => go(id)}
+              >
+                <Icon size={19} />
+                <span>{label}</span>
+                {view === id && <span className="active-dot" />}
+              </button>
+            ))}
             <div className="nav-divider-label">Herramientas</div>
             {nav
-              .filter((item) => item.id === 'history' || item.id === 'preferences')
+              .filter(
+                (item) =>
+                  item.id === 'history' || item.id === 'imports' || item.id === 'preferences',
+              )
               .map((item) => (
                 <button
                   key={item.id}
@@ -1263,6 +1355,64 @@ export default function RegistroApp({
                 {view === 'preferences' && (
                   <PreferencesPanel courses={data.courses} activePeriod={data.plan.period} />
                 )}
+                {view === 'statistics' && (
+                  <StatisticsPanel
+                    courses={data.courses}
+                    activities={data.activities}
+                    activePeriod={data.plan.period}
+                    today={data.today}
+                    onOpenStudent={openStudentProfile}
+                  />
+                )}
+                {view === 'calendar' && (
+                  <CalendarPanel
+                    courses={data.courses}
+                    activities={data.activities}
+                    plans={data.plans}
+                    today={data.today}
+                    onOpenCourse={(id, target) => go(target, id)}
+                  />
+                )}
+                {view === 'activity-board' && (
+                  <ActivityBoard
+                    courses={data.courses}
+                    activities={data.activities}
+                    activePeriod={data.plan.period}
+                    today={data.today}
+                    onOpenCourse={(id) => go('grades', id)}
+                    onOpenActivities={() => openActivitySection('all')}
+                  />
+                )}
+                {view === 'observations' && (
+                  <ObservationsPanel
+                    courses={data.courses}
+                    activePeriod={data.plan.period}
+                    today={data.today}
+                    onOpenStudent={openStudentProfile}
+                  />
+                )}
+                {view === 'family-messages' && (
+                  <FamilyMessagesPanel courses={data.courses} activePeriod={data.plan.period} />
+                )}
+                {view === 'resources' && <ResourceLibrary courses={data.courses} />}
+                {view === 'imports' && (
+                  <ImportWizard
+                    courses={data.courses}
+                    onChange={boot.reload}
+                    onOpenCriteria={() => openActivitySection('criteria')}
+                    onOpenSequence={() => openActivitySection('sequence')}
+                    onOpenExports={() => go('preferences')}
+                  />
+                )}
+                {view === 'participation' && (
+                  <ParticipationCards
+                    courses={data.courses}
+                    plan={data.plan}
+                    today={data.today}
+                    initialCourseId={courseId}
+                    onOpenAttendance={(id) => go('attendance', id)}
+                  />
+                )}
                 {view === 'settings' && (
                   <EvaluationProfilePanel
                     key={data.evaluationProfile.version}
@@ -1471,6 +1621,18 @@ export default function RegistroApp({
                     label: 'Configuración',
                     run: () => go('preferences'),
                   },
+                  ...(
+                    [
+                      ['statistics', 'Informes', 'Estadísticas'],
+                      ['observations', 'Informes', 'Observaciones'],
+                      ['family-messages', 'Informes', 'Comunicación con familias'],
+                      ['calendar', 'Planificación', 'Calendario'],
+                      ['resources', 'Planificación', 'Biblioteca de recursos'],
+                      ['activity-board', 'Actividades', 'Tablero y entregas'],
+                      ['participation', 'Asistencia', 'Participación en tarjetas'],
+                      ['imports', 'Herramientas', 'Importación de datos'],
+                    ] as [View, string, string][]
+                  ).map(([id, group, label]) => ({ id, group, label, run: () => go(id) })),
                   ...(data?.courses ?? []).map((item) => ({
                     id: `course:${item.id}`,
                     group: 'Cambiar a curso',
