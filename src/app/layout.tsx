@@ -3,6 +3,7 @@ import Script from 'next/script';
 import ThemeToggle from '@/components/theme-toggle';
 import './globals.css';
 import './dark-theme.css';
+import './components-theme.css';
 export const metadata: Metadata = {
   title: 'Registro docente',
   description: 'Asistencia, comportamiento y evaluación de Matemática',

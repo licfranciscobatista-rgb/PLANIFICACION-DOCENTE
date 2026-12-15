@@ -1,0 +1,197 @@
+/*
+ * Paleta y componentes de la guía visual del registro docente.
+ * Se carga después de globals.css y dark-theme.css, y solo usa variables del tema:
+ * los valores de cada modo están en :root (claro) y en html[data-theme='dark'].
+ */
+
+/* Menú lateral */
+html[data-theme] .sidebar {
+  background: var(--sidebar);
+  color: var(--sidebar-ink);
+}
+html[data-theme] .sidebar .brand-icon {
+  background: var(--sidebar-active);
+  border-color: var(--sidebar-line);
+  color: var(--sidebar-active-ink);
+}
+html[data-theme] .sidebar .brand-button:hover .brand-icon {
+  background: var(--sidebar-hover);
+}
+html[data-theme] .sidebar .brand-light,
+html[data-theme] .sidebar-section-label,
+html[data-theme] .sidebar .nav-divider-label,
+html[data-theme] .sidebar-bottom small,
+html[data-theme] .sidebar .nav-subitem small {
+  color: var(--sidebar-muted);
+}
+html[data-theme] .sidebar .nav-item,
+html[data-theme] .sidebar .nav-subitem {
+  color: var(--sidebar-ink);
+}
+html[data-theme] .sidebar .nav-item:hover,
+html[data-theme] .sidebar .nav-subitem:hover {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-active-ink);
+}
+html[data-theme] .sidebar .nav-item.active,
+html[data-theme] .sidebar .nav-subitem.active {
+  background: var(--sidebar-active);
+  color: var(--sidebar-active-ink);
+}
+html[data-theme] .sidebar .nav-subitem.active {
+  box-shadow: inset 2px 0 var(--mint);
+}
+html[data-theme] .sidebar .nav-subitem.active small {
+  color: var(--sidebar-active-ink);
+}
+html[data-theme] .sidebar .active-dot {
+  background: var(--mint);
+}
+
+/* Botones: por defecto, al pasar el ratón, con foco, al pulsar y desactivado */
+html[data-theme] .button.primary {
+  background: var(--action-primary);
+  border-color: var(--action-primary);
+  color: var(--action-on-primary);
+}
+html[data-theme] .button.primary:not(:disabled):not([aria-disabled='true']):hover {
+  background: var(--action-primary-hover);
+  border-color: var(--action-primary-hover);
+  box-shadow: 0 4px 14px var(--action-glow);
+}
+html[data-theme] .button.primary:not(:disabled):not([aria-disabled='true']):active {
+  background: var(--action-primary-active);
+  border-color: var(--action-primary-active);
+  box-shadow: none;
+}
+html[data-theme] .button.secondary {
+  background: var(--action-secondary-bg);
+  border-color: var(--action-secondary-border);
+  color: var(--action-secondary-text);
+}
+html[data-theme] .button.secondary:not(:disabled):not([aria-disabled='true']):hover {
+  background: var(--action-secondary-bg-hover);
+  border-color: var(--action-secondary-text);
+}
+html[data-theme] .button.secondary:not(:disabled):not([aria-disabled='true']):active {
+  border-color: var(--action-primary-active);
+  box-shadow: none;
+}
+html[data-theme] .button.primary:is(:disabled, [aria-disabled='true']) {
+  background: var(--disabled-primary-bg);
+  border-color: var(--disabled-primary-bg);
+  color: var(--disabled-primary-ink);
+}
+html[data-theme] .button.secondary:is(:disabled, [aria-disabled='true']) {
+  background: var(--disabled-bg);
+  border-color: var(--disabled-border);
+  color: var(--disabled-ink);
+}
+html[data-theme] .text-button {
+  color: var(--teal);
+}
+html[data-theme] .text-button:not(:disabled):not([aria-disabled='true']):hover {
+  background: transparent;
+  color: var(--teal);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+html[data-theme] .text-button:is(:disabled, [aria-disabled='true']) {
+  color: var(--disabled-ink);
+}
+html[data-theme] .icon-button:not(:disabled):not([aria-disabled='true']):hover {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+html[data-theme] :is(.button, .icon-button, .text-button, .attendance-mark, .pill):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--focus-ring-soft);
+}
+
+/* Pestañas de período: el texto pequeño de la pestaña elegida */
+html[data-theme] .period-tabs button.selected small {
+  color: var(--chip-ink);
+}
+
+/* Contador de estudiantes en las pestañas de curso */
+html[data-theme] .course-tabs button span {
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+}
+html[data-theme] .course-tabs button.selected span {
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+}
+
+/* Chips de estado */
+html[data-theme] .pill {
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+}
+html[data-theme] .pill.selected {
+  background: var(--status-success-bg);
+  border-color: var(--teal);
+  color: var(--status-success-text);
+}
+html[data-theme] .pill.provisional {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+}
+
+/* Selector de asistencia: contorno sin marcar, relleno sólido al marcar */
+html[data-theme] .attendance-mark {
+  background: var(--panel);
+  border-color: var(--action-secondary-border);
+  color: var(--ink);
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+html[data-theme] .attendance-mark:not(.selected):not(:disabled):hover {
+  background: var(--action-secondary-bg-hover);
+  border-color: var(--teal);
+  transform: none;
+}
+html[data-theme] .attendance-mark.mark-P.selected {
+  background: var(--mark-present-solid);
+  border-color: var(--mark-present-solid);
+  color: var(--on-solid);
+}
+html[data-theme] .attendance-mark.mark-A.selected {
+  background: var(--mark-absent-solid);
+  border-color: var(--mark-absent-solid);
+  color: var(--on-solid);
+}
+html[data-theme] .attendance-mark.mark-T.selected {
+  background: var(--mark-late-solid);
+  border-color: var(--mark-late-solid);
+  color: var(--mark-late-on-solid);
+}
+html[data-theme] .attendance-mark.mark-E.selected {
+  background: var(--mark-excused-solid);
+  border-color: var(--mark-excused-solid);
+  color: var(--on-solid);
+}
+html[data-theme] .attendance-mark.mark-R.selected {
+  background: var(--mark-withdrawn-solid);
+  border-color: var(--mark-withdrawn-solid);
+  color: var(--on-solid);
+}
+
+/* Casillas, opciones y campos */
+html[data-theme] :is(input[type='checkbox'], input[type='radio'], input[type='range']) {
+  accent-color: var(--accent-control);
+}
+html[data-theme] :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--focus-ring-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] .attendance-mark {
+    transition: none;
+  }
+}
