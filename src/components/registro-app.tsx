@@ -38,6 +38,7 @@ import type {
   Course,
   EvaluationPlan,
   HomeScheduleOverview,
+  TeacherFollowupReminder,
   TeacherTimetable,
 } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
@@ -1250,6 +1251,7 @@ export default function RegistroApp({
                     data={data}
                     course={course}
                     go={go}
+                    onOpenStudentProfile={openStudentProfile}
                     onGradeActivity={openActivityGrades}
                     onReload={boot.reload}
                   />
@@ -1477,17 +1479,20 @@ function Home({
   data,
   course,
   go,
+  onOpenStudentProfile,
   onGradeActivity,
   onReload,
 }: {
   data: Bootstrap;
   course: Course;
   go: (v: View, id?: string) => void;
+  onOpenStudentProfile: (courseId: string, studentId: string) => void;
   onGradeActivity: (activityId: string, courseId: string) => void;
   onReload: () => void;
 }) {
   const timetable = useRemote<TeacherTimetable>('teacher-timetable');
   const overview = useRemote<HomeScheduleOverview>('home-schedule-overview');
+  const followupReminders = useRemote<TeacherFollowupReminder[]>('teacher-followup-reminders');
   const [schoolClock, setSchoolClock] = useState<{ date: string; time: string } | null>(null);
   useEffect(() => {
     const updateClock = () => {
@@ -1681,6 +1686,14 @@ function Home({
         </div>
       </section>
       <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
+      <TeacherFollowupRemindersPanel
+        today={data.today}
+        reminders={followupReminders.data ?? []}
+        loading={followupReminders.loading}
+        error={followupReminders.error}
+        onReload={followupReminders.reload}
+        onOpenStudentProfile={onOpenStudentProfile}
+      />
       <div className="metrics home-metrics">
         <div className="metric">
           <span>
@@ -1740,6 +1753,108 @@ function Home({
         ))}
       </div>
     </>
+  );
+}
+
+function TeacherFollowupRemindersPanel({
+  today,
+  reminders,
+  loading,
+  error,
+  onReload,
+  onOpenStudentProfile,
+}: {
+  today: string;
+  reminders: TeacherFollowupReminder[];
+  loading: boolean;
+  error: string;
+  onReload: () => void;
+  onOpenStudentProfile: (courseId: string, studentId: string) => void;
+}) {
+  const overdueCount = reminders.filter((item) => item.reviewDate < today).length;
+  return (
+    <section className="panel home-followups-panel" aria-labelledby="home-followups-title">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">ACOMPAÑAMIENTO · REVISIONES PENDIENTES</p>
+          <h2 id="home-followups-title">Seguimiento pedagógico</h2>
+          <p className="muted">Revisiones vencidas y próximas en los siguientes 14 días.</p>
+        </div>
+        {!loading && !error && reminders.length > 0 && (
+          <div className="home-followups-counts" aria-label="Resumen de revisiones">
+            {overdueCount > 0 && (
+              <span className="home-followups-overdue">
+                {overdueCount} vencida{overdueCount === 1 ? '' : 's'}
+              </span>
+            )}
+            <span>
+              {reminders.length - overdueCount} próxima
+              {reminders.length - overdueCount === 1 ? '' : 's'}
+            </span>
+          </div>
+        )}
+      </div>
+      {error ? (
+        <div className="notice warning" role="alert">
+          No se pudieron cargar las revisiones.{' '}
+          <button type="button" className="text-button" onClick={onReload}>
+            Reintentar
+          </button>
+        </div>
+      ) : loading ? (
+        <div className="loading-state" role="status">
+          <LoaderCircle className="spin" size={18} /> Consultando seguimientos…
+        </div>
+      ) : reminders.length === 0 ? (
+        <p className="home-followups-empty">
+          No hay revisiones vencidas ni previstas para los próximos 14 días.
+        </p>
+      ) : (
+        <>
+          <div className="home-followups-list">
+            {reminders.map((item) => {
+              const overdue = item.reviewDate < today;
+              const dueToday = item.reviewDate === today;
+              return (
+                <article
+                  className={
+                    'home-followup-item' +
+                    (overdue ? ' is-overdue' : dueToday ? ' is-due-today' : '')
+                  }
+                  key={item.id}
+                >
+                  <div className="home-followup-date">
+                    <strong>{formatDate(item.reviewDate)}</strong>
+                    <span>{overdue ? 'Vencida' : dueToday ? 'Hoy' : 'Próxima'}</span>
+                  </div>
+                  <div className="home-followup-content">
+                    <strong>{item.title}</strong>
+                    <span>
+                      {item.studentName} · {item.courseCode} · {item.period}
+                    </span>
+                    <small>{item.action || item.goal}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    aria-label={`Abrir seguimiento de ${item.studentName}`}
+                    onClick={() => onOpenStudentProfile(item.courseId, item.studentId)}
+                  >
+                    Revisar
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+          {reminders.length === 100 && (
+            <p className="home-followups-limit">
+              Se muestran hasta 100 seguimientos, priorizados desde el más vencido.
+            </p>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

@@ -842,6 +842,19 @@ export interface StudentFollowupInput {
   outcome?: string;
   resolved?: boolean;
 }
+export interface TeacherFollowupReminder {
+  id: string;
+  courseId: string;
+  courseCode: string;
+  courseName: string;
+  studentId: string;
+  studentName: string;
+  period: string;
+  title: string;
+  goal: string;
+  action: string;
+  reviewDate: string;
+}
 export interface StudentCourseBenchmark {
   studentCount: number;
   averageGrade: number | null;

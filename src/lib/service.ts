@@ -63,6 +63,7 @@ import {
   SharedActivityInput,
   Student,
   StudentFollowup,
+  TeacherFollowupReminder,
   StudentReport,
   StudentRiskLevel,
   TeacherLedgerSummary,
@@ -7200,6 +7201,39 @@ export class RegistroService {
       )
     ).rows;
     return rows.map(followupFromRow);
+  }
+
+  async teacherFollowupReminders(ownerId: string): Promise<TeacherFollowupReminder[]> {
+    await this.ensureOwner(ownerId);
+    await this.ensureFollowupsTable();
+    const rows = (
+      await this.db.query(
+        `SELECT f.id, f.course_id, c.code AS course_code, c.name AS course_name,
+                f.student_id, s.name AS student_name, f.period, f.title, f.goal, f.action,
+                f.review_date::text AS review_date
+         FROM student_followups f
+         JOIN courses c ON c.id=f.course_id AND c.owner_id=f.owner_id
+         JOIN students s ON s.id=f.student_id AND s.course_id=f.course_id AND s.owner_id=f.owner_id
+         WHERE f.owner_id=$1 AND f.resolved=false AND f.review_date IS NOT NULL
+           AND f.review_date <= ($2::date + INTERVAL '14 days')
+         ORDER BY f.review_date ASC, c.code, s.number, f.created_at DESC
+         LIMIT 100`,
+        [ownerId, this.today()],
+      )
+    ).rows;
+    return rows.map((row) => ({
+      id: str(row.id),
+      courseId: str(row.course_id),
+      courseCode: str(row.course_code),
+      courseName: str(row.course_name),
+      studentId: str(row.student_id),
+      studentName: str(row.student_name),
+      period: str(row.period),
+      title: str(row.title),
+      goal: str(row.goal),
+      action: str(row.action),
+      reviewDate: str(row.review_date).slice(0, 10),
+    }));
   }
 
   async saveStudentFollowup(ownerId: string, input: unknown): Promise<StudentFollowup> {

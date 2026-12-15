@@ -452,7 +452,6 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
     action: 'Practicar 20 minutos cada semana',
     reviewDate: '2026-11-26',
   });
-
   const list = await service.studentFollowups(owner, course.id, s1!.id);
   assert.equal(list.length, 2);
   assert.equal(list[0]?.id, savedFamily.id);
@@ -566,4 +565,49 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
     [savedFamily.id],
   );
   assert.equal(exported.studentFollowups[0]?.goal, 'Mejorar fluidez lectora');
+});
+
+test('el tablero de revisiones incluye vencidas y los próximos 14 días, no resueltas ni ajenas', async () => {
+  const owner = 'student-profile-reminder-dashboard';
+  const boot = await service.bootstrap(owner);
+  const course = await service.createCourse(owner, {
+    code: '5R',
+    name: 'Quinto R',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+  const [student] = await service.importRoster(owner, course.id, [
+    { externalId: 'reminder-1', number: 1, name: 'Estudiante Seguimiento' },
+  ]);
+  assert.ok(student);
+  const save = (title: string, reviewDate: string, resolved = false) =>
+    service.saveStudentFollowup(owner, {
+      courseId: course.id,
+      studentId: student.id,
+      period: boot.plan.period,
+      entryDate: '2026-11-18',
+      kind: 'plan_refuerzo',
+      visibility: 'docente',
+      title,
+      goal: 'Practicar lectura',
+      action: 'Lectura guiada',
+      reviewDate,
+      resolved,
+      outcome: resolved ? 'Revisión completada.' : '',
+    });
+
+  const overdue = await save('Vencida', '2026-11-19');
+  const today = await save('Para hoy', '2026-11-20');
+  const upcoming = await save('Dentro de 14 días', '2026-12-04');
+  await save('Fuera de ventana', '2026-12-05');
+  await save('Ya resuelta', '2026-11-19', true);
+
+  const reminders = await service.teacherFollowupReminders(owner);
+  assert.deepEqual(
+    reminders.map((item) => item.id),
+    [overdue.id, today.id, upcoming.id],
+  );
+  assert.equal(reminders[0]?.studentName, 'Estudiante Seguimiento');
+  assert.equal(reminders[0]?.courseCode, '5R');
+  assert.deepEqual(await service.teacherFollowupReminders('another-reminder-owner'), []);
 });

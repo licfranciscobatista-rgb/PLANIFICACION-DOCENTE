@@ -12202,9 +12202,146 @@ a.button {
 .home-hero-error {
   margin-top: 8px;
 }
+.home-followups-panel {
+  margin: 18px 0;
+  padding: 18px;
+}
+.home-followups-panel .section-heading {
+  margin-bottom: 12px;
+}
+.home-followups-panel .section-heading h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+.home-followups-panel .section-heading p {
+  margin: 0;
+}
+.home-followups-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+.home-followups-counts span,
+.home-followup-date span {
+  padding: 3px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.home-followups-counts .home-followups-overdue {
+  color: #a23c32;
+  background: #fff0ed;
+  border-color: #f0c7c0;
+}
+.home-followups-list {
+  display: grid;
+  gap: 8px;
+}
+.home-followup-item {
+  display: grid;
+  grid-template-columns: minmax(88px, 0.18fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.home-followup-item.is-overdue {
+  border-left: 3px solid #c75c50;
+}
+.home-followup-item.is-due-today {
+  border-left: 3px solid var(--orange);
+}
+.home-followup-date {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  font-size: 12px;
+}
+.home-followup-date span {
+  color: var(--muted);
+  font-size: 10px;
+}
+.home-followup-item.is-overdue .home-followup-date span {
+  color: #a23c32;
+  background: #fff0ed;
+  border-color: #f0c7c0;
+}
+.home-followup-content {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.home-followup-content strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-followup-content span,
+.home-followup-content small,
+.home-followups-limit {
+  color: var(--muted);
+  font-size: 11px;
+}
+.home-followup-content small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-followup-item .button {
+  padding: 8px 11px;
+  font-size: 11px;
+}
+.home-followups-empty {
+  margin: 0;
+  padding: 14px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  font-size: 12px;
+}
+.home-followups-limit {
+  margin: 9px 0 0;
+}
+html[data-theme='dark'] .home-followups-counts .home-followups-overdue,
+html[data-theme='dark'] .home-followup-item.is-overdue .home-followup-date span {
+  color: #ffb4a9;
+  background: #3a2524;
+  border-color: #67403a;
+}
+html[data-theme='dark'] .home-followup-item.is-overdue {
+  border-left-color: #e27f72;
+}
+html[data-theme='dark'] .home-followup-item.is-due-today {
+  border-left-color: #dca35a;
+}
 @media (max-width: 680px) {
   .home-hero-context {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .home-followups-panel {
+    padding: 14px;
+  }
+  .home-followup-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+  }
+  .home-followup-date {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .home-followup-content strong {
+    white-space: normal;
   }
 }
 

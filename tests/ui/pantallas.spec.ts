@@ -227,8 +227,20 @@ test('la bitácora permite guardar y resolver un seguimiento docente', async ({ 
   await page.getByLabel('Observación o acuerdo').fill('Revisar el avance en la próxima clase.');
   await page.getByLabel('Objetivo').fill('Completar ejercicios de fracciones.');
   await page.getByLabel('Acción o apoyo acordado').fill('Práctica guiada semanal.');
-  await page.getByLabel('Fecha de revisión').fill('2027-01-15');
+  await page.getByLabel('Fecha de revisión').fill('2026-11-19');
   await page.getByRole('button', { name: 'Guardar seguimiento' }).click();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  const studentName = await page.locator('#student-profile-title').innerText();
+  await page
+    .getByRole('navigation', { name: 'Secciones del registro' })
+    .getByRole('button', { name: 'Inicio' })
+    .click();
+  const reminder = page.getByRole('button', { name: `Abrir seguimiento de ${studentName}` });
+  await expect(reminder).toBeVisible();
+  await reminder.click();
+  await expect(
+    page.getByRole('heading', { name: 'Bitácora de seguimiento pedagógico' }),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
   await page.getByRole('button', { name: `Cerrar con resultado: ${title}` }).click();
