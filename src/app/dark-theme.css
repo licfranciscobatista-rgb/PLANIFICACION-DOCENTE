@@ -238,6 +238,7 @@
 }
 
 html[data-theme='dark'] {
+  --focus-ring: #63c8ba;
   color-scheme: dark;
   --bg: #101719;
   --panel: #192327;
