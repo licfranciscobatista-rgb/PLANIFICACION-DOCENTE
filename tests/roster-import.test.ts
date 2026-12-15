@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -19,22 +19,30 @@ async function rosterWorkbook({
   duplicateNumber = false,
   aliases = false,
   secondaryTable = false,
+  stableIdentifiers = false,
+  correctedName = false,
+  duplicateIdentity = false,
 } = {}) {
   const zip = new JSZip();
+  const withIdentity = (row: string[], identity: string) =>
+    stableIdentifiers ? [...row, identity] : row;
   const rows = {
     '5A': [
-      ['ID', 'Estudiante'],
-      ['1', 'Ana Pérez'],
-      [duplicateNumber ? '1' : '2', duplicateName ? 'Ana Perez' : 'Luis Mateo'],
+      withIdentity(['ID', 'Estudiante'], 'Matrícula'),
+      withIdentity(['1', correctedName ? 'Ana corregida' : 'Ana Pérez'], 'A-001'),
+      withIdentity(
+        [duplicateNumber ? '1' : '2', duplicateName ? 'Ana Perez' : 'Luis Mateo'],
+        duplicateIdentity ? 'A-001' : 'A-002',
+      ),
     ],
     '5B': [
-      ['ID', 'Estudiante'],
-      ['1', 'Beatriz Díaz'],
+      withIdentity(['ID', 'Estudiante'], 'Matrícula'),
+      withIdentity(['1', 'Beatriz Díaz'], 'B-001'),
       ...(secondaryTable ? [[], ['1', 'Jordaens · actividad']] : []),
     ],
     '5C': [
-      ['No.', 'Nombre'],
-      ['1', 'Carlos Gil'],
+      withIdentity(['No.', 'Nombre'], 'Matrícula'),
+      withIdentity(['1', 'Carlos Gil'], 'C-001'),
     ],
   };
   const strings = [...new Set(Object.values(rows).flat(2))];
@@ -89,6 +97,8 @@ test('lee las pestañas de cada curso y mantiene la identidad si cambia el orden
     ],
   );
   const ana = parsed.courses[0].rows.find((row) => row.name === 'Ana Pérez')!;
+  const legacyDigest = createHash('sha256').update('ana perez').digest('hex').slice(0, 24);
+  assert.equal(ana.externalId, `workbook-5A-${legacyDigest}`);
   const reordered = await parseRosterWorkbook(await rosterWorkbook(), ['5A', '5B', '5C']);
   const anaAgain = reordered.courses[0].rows.find((row) => row.name === 'Ana Pérez')!;
   assert.equal(ana.externalId, anaAgain.externalId);
@@ -108,6 +118,29 @@ test('rechaza hojas faltantes y nombres duplicados que no se pueden emparejar de
     parseRosterWorkbook(await rosterWorkbook({ duplicateNumber: true }), ['5A', '5B', '5C']),
     /repite el número de lista/,
   );
+  await assert.rejects(
+    parseRosterWorkbook(
+      await rosterWorkbook({ stableIdentifiers: true, duplicateIdentity: true }),
+      ['5A', '5B', '5C'],
+    ),
+    /repite la matrícula o identidad/,
+  );
+});
+
+test('la matrícula del libro conserva la identidad al corregir el nombre', async () => {
+  const original = await parseRosterWorkbook(await rosterWorkbook({ stableIdentifiers: true }), [
+    '5A',
+    '5B',
+    '5C',
+  ]);
+  const corrected = await parseRosterWorkbook(
+    await rosterWorkbook({ stableIdentifiers: true, correctedName: true }),
+    ['5A', '5B', '5C'],
+  );
+  const previous = original.courses[0]!.rows[0]!;
+  const updated = corrected.courses[0]!.rows[0]!;
+  assert.equal(updated.name, 'Ana corregida');
+  assert.equal(updated.externalId, previous.externalId);
 });
 
 test('reconoce pestañas Quinto A/B/C y no mezcla tablas separadas debajo de la nómina', async () => {
@@ -357,6 +390,36 @@ test('importa las tres listas en una transacción, conserva las identidades al r
   assert.equal(studentsAfter.find((student) => student.name === 'Luis Mateo')!.number, 1);
   const persistedGrades = await service.grades(owner, activity.id);
   assert.equal(persistedGrades.rows.find((row) => row.studentId === ana.id)?.score, 8);
+});
+
+test('la actualización Excel por matrícula actualiza el registro existente y no duplica al alumno', async () => {
+  const actor = `roster-stable-identity-${randomUUID()}`;
+  const course = await service.createCourse(actor, {
+    code: '5A',
+    name: 'Identidad estable',
+    startDate: '2026-10-20',
+    endDate: '2026-11-30',
+  });
+  const original = await parseRosterWorkbook(await rosterWorkbook({ stableIdentifiers: true }), [
+    '5A',
+    '5B',
+    '5C',
+  ]);
+  await service.importRoster(actor, course.id, original.courses[0]!.rows);
+  const corrected = await parseRosterWorkbook(
+    await rosterWorkbook({ stableIdentifiers: true, correctedName: true }),
+    ['5A', '5B', '5C'],
+  );
+  const review = await service.previewRosterImport(actor, [
+    { courseId: course.id, rows: corrected.courses[0]!.rows },
+  ]);
+  assert.equal(review.courses[0]!.added, 0);
+  assert.equal(review.courses[0]!.updated, 2);
+  await service.importRoster(actor, course.id, corrected.courses[0]!.rows);
+  const students = (await service.bootstrap(actor)).courses[0]!.students;
+  assert.equal(students.length, 2);
+  assert.ok(students.some((student) => student.name === 'Ana corregida'));
+  assert.ok(!students.some((student) => student.name === 'Ana Pérez'));
 });
 
 test('un conflicto de identidad revierte las importaciones de todos los cursos', async () => {

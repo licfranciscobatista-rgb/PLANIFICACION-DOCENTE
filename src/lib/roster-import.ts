@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
-import { DOMParser } from '@xmldom/xmldom';
 import type { RosterRow } from './model';
+import {
+  normalizeXlsxTarget,
+  parseXlsxXml,
+  xlsxCellText,
+  xlsxColumnIndex,
+  xlsxDescendants,
+} from './xlsx-xml';
 
 export interface ImportedCourseRoster {
   courseCode: string;
@@ -14,21 +20,6 @@ export interface ImportedRosterWorkbook {
 }
 
 const maxWorkbookBytes = 25 * 1024 * 1024;
-
-function xml(source: string, part: string): Document {
-  const doc = new DOMParser({
-    errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined },
-  }).parseFromString(source, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length || !doc.documentElement)
-    throw new Error(`El archivo Excel tiene un XML inválido (${part}).`);
-  return doc;
-}
-
-function descendants(node: Document | Element, localName: string): Element[] {
-  return Array.from(node.getElementsByTagName('*')).filter(
-    (element) => element.localName === localName,
-  );
-}
 
 function normalize(value: string): string {
   return value
@@ -50,40 +41,8 @@ function courseSheetAliases(courseCode: string): Set<string> {
   return aliases;
 }
 
-function normalizeTarget(target: string): string {
-  const absolute = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-  const parts: string[] = [];
-  for (const part of absolute.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') parts.pop();
-    else parts.push(part);
-  }
-  return parts.join('/');
-}
-
-function columnIndex(reference: string): number {
-  const letters = reference.match(/^[A-Z]+/i)?.[0]?.toUpperCase() ?? '';
-  let index = 0;
-  for (const letter of letters) index = index * 26 + letter.charCodeAt(0) - 64;
-  return index;
-}
-
-function cellText(cell: Element, sharedStrings: string[]): string {
-  const type = cell.getAttribute('t');
-  const value = descendants(cell, 'v')[0];
-  if (type === 's' && value) {
-    const index = Number(value.textContent);
-    return Number.isInteger(index) ? (sharedStrings[index] ?? '') : '';
-  }
-  if (type === 'inlineStr')
-    return descendants(cell, 't')
-      .map((node) => node.textContent ?? '')
-      .join('');
-  return value?.textContent?.trim() ?? '';
-}
-
-function stableStudentId(courseCode: string, name: string): string {
-  const canonical = normalize(name);
+function stableStudentId(courseCode: string, name: string, stableIdentity?: string): string {
+  const canonical = stableIdentity ? `identity:${normalize(stableIdentity)}` : normalize(name);
   const digest = createHash('sha256').update(canonical).digest('hex').slice(0, 24);
   return `workbook-${courseCode.toLocaleUpperCase()}-${digest}`;
 }
@@ -120,23 +79,25 @@ export async function parseRosterWorkbook(
     relationshipsFile.async('text'),
     archive.file('xl/sharedStrings.xml')?.async('text') ?? Promise.resolve(''),
   ]);
-  const workbook = xml(workbookText, 'workbook.xml');
-  const relationships = xml(relationshipsText, 'workbook.xml.rels');
-  const sharedStringsDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
+  const workbook = parseXlsxXml(workbookText, 'workbook.xml');
+  const relationships = parseXlsxXml(relationshipsText, 'workbook.xml.rels');
+  const sharedStringsDoc = sharedStringsText
+    ? parseXlsxXml(sharedStringsText, 'sharedStrings.xml')
+    : null;
   const sharedStrings = sharedStringsDoc
-    ? descendants(sharedStringsDoc, 'si').map((item) =>
-        descendants(item, 't')
+    ? xlsxDescendants(sharedStringsDoc, 'si').map((item) =>
+        xlsxDescendants(item, 't')
           .map((text) => text.textContent ?? '')
           .join(''),
       )
     : [];
   const targets = new Map(
-    descendants(relationships, 'Relationship').map((item) => [
+    xlsxDescendants(relationships, 'Relationship').map((item) => [
       item.getAttribute('Id'),
       item.getAttribute('Target'),
     ]),
   );
-  const sheets = descendants(workbook, 'sheet');
+  const sheets = xlsxDescendants(workbook, 'sheet');
 
   const imported: ImportedCourseRoster[] = [];
   for (const requestedCode of courseCodes) {
@@ -159,25 +120,26 @@ export async function parseRosterWorkbook(
       );
     const target = relationshipId ? targets.get(relationshipId) : null;
     if (!target) throw new Error(`No pude localizar la pestaña «${code}» dentro del libro.`);
-    const path = normalizeTarget(target);
+    const path = normalizeXlsxTarget(target);
     const file = archive.file(path);
     if (!file) throw new Error(`El archivo anuncia una pestaña «${code}» que no está incluida.`);
-    const sheetDoc = xml(await file.async('text'), path);
+    const sheetDoc = parseXlsxXml(await file.async('text'), path);
     const rows = new Map<number, Map<number, string>>();
-    for (const row of descendants(sheetDoc, 'row')) {
+    for (const row of xlsxDescendants(sheetDoc, 'row')) {
       const rowNumber = Number(row.getAttribute('r'));
       if (!Number.isInteger(rowNumber) || rowNumber < 1) continue;
       const cells = new Map<number, string>();
-      for (const cell of descendants(row, 'c')) {
-        const column = columnIndex(cell.getAttribute('r') ?? '');
-        if (column) cells.set(column, cellText(cell, sharedStrings).trim());
+      for (const cell of xlsxDescendants(row, 'c')) {
+        const column = xlsxColumnIndex(cell.getAttribute('r') ?? '');
+        if (column) cells.set(column, xlsxCellText(cell, sharedStrings).trim());
       }
       rows.set(rowNumber, cells);
     }
 
     let headerRow = 0,
       numberColumn = 0,
-      nameColumn = 0;
+      nameColumn = 0,
+      identityColumn = 0;
     for (const [rowNumber, row] of rows) {
       const headers = new Map(
         [...row].map(([column, value]) => [normalize(value).replace(/ /g, ''), column]),
@@ -188,10 +150,22 @@ export async function parseRosterWorkbook(
         ['estudiante', 'estudiantes', 'alumno', 'alumnos', 'nombre', 'nombrecompleto']
           .map((key) => headers.get(key))
           .find(Boolean) ?? 0;
+      const identity =
+        [
+          'matricula',
+          'idestudiante',
+          'iddelestudiante',
+          'codigoestudiante',
+          'identificadorestudiante',
+          'studentid',
+        ]
+          .map((key) => headers.get(key))
+          .find(Boolean) ?? 0;
       if (number && name) {
         headerRow = rowNumber;
         numberColumn = number;
         nameColumn = name;
+        identityColumn = identity;
         break;
       }
     }
@@ -212,6 +186,7 @@ export async function parseRosterWorkbook(
       previousRowNumber = rowNumber;
       const numberText = row.get(numberColumn)?.trim() ?? '';
       const name = row.get(nameColumn)?.trim() ?? '';
+      const stableIdentity = identityColumn ? (row.get(identityColumn)?.trim() ?? '') : '';
       if (!numberText && !name) {
         if (roster.length) break;
         continue;
@@ -232,10 +207,16 @@ export async function parseRosterWorkbook(
         throw new Error(
           `La pestaña «${code}», fila ${rowNumber}: escribe un nombre de 1 a 180 caracteres.`,
         );
-      const externalId = stableStudentId(code, name);
+      if (stableIdentity.length > 100)
+        throw new Error(
+          `La pestaña «${code}», fila ${rowNumber}: la matrícula o identidad no puede superar 100 caracteres.`,
+        );
+      const externalId = stableStudentId(code, name, stableIdentity || undefined);
       if (ids.has(externalId))
         throw new Error(
-          `La pestaña «${code}» repite el nombre «${name}». Asigna identificadores oficiales distintos antes de importar personas con nombres iguales.`,
+          stableIdentity
+            ? `La pestaña «${code}» repite la matrícula o identidad «${stableIdentity}».`
+            : `La pestaña «${code}» repite el nombre «${name}». Asigna identificadores oficiales distintos antes de importar personas con nombres iguales.`,
         );
       if (numbers.has(number))
         throw new Error(`La pestaña «${code}» repite el número de lista ${number}.`);

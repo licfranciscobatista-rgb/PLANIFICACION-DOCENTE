@@ -107,6 +107,9 @@ export function QuickGradeMatrix({
   const [resolveActivityId, setResolveActivityId] = useState('');
 
   const batch = remote.data?.batches.find((item) => item.id === batchId) ?? remote.data?.batches[0];
+  const selectedBatchId = batch?.id;
+  const selectedBatchRevision = batch?.revision;
+  const batchColumns = batch?.columns;
   const initialScores = useMemo(
     () =>
       batch
@@ -125,19 +128,19 @@ export function QuickGradeMatrix({
     [batch, remote.data?.students],
   );
   useEffect(() => {
-    if (!batch) {
+    if (!selectedBatchId || !batchColumns) {
       setBatchId('');
       setScores({});
       setSavedScores('');
       setHeaderDraft({});
       return;
     }
-    setBatchId(batch.id);
+    setBatchId(selectedBatchId);
     setScores(initialScores);
     setSavedScores(JSON.stringify(initialScores));
     setHeaderDraft(
       Object.fromEntries(
-        batch.columns.map((column) => [
+        batchColumns.map((column) => [
           column.id,
           {
             label: column.label,
@@ -149,7 +152,7 @@ export function QuickGradeMatrix({
       ),
     );
     setResolveColumn('');
-  }, [batch?.id, batch?.revision, initialScores]);
+  }, [selectedBatchId, selectedBatchRevision, batchColumns, initialScores]);
 
   const scoreDirty = Boolean(batch) && JSON.stringify(scores) !== savedScores;
   const matrixParts = batch

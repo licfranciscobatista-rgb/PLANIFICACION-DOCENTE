@@ -6366,11 +6366,15 @@ export class RegistroService {
     courseId: string,
     studentId: string,
     requestedPeriod?: string,
-    options?: { includeBenchmark?: boolean },
+    options?: { includeBenchmark?: boolean; knownStudent?: Student },
   ): Promise<StudentReport> {
     await this.ensureOwner(ownerId);
     const c = await this.requireCourse(ownerId, courseId);
-    const person = (await this.roster(ownerId, courseId)).find((s) => s.id === studentId);
+    const knownStudent = options?.knownStudent;
+    const person =
+      knownStudent?.id === studentId && knownStudent.courseId === courseId
+        ? knownStudent
+        : (await this.roster(ownerId, courseId)).find((s) => s.id === studentId);
     if (!person) throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
     const p = requestedPeriod
       ? await this.planForPeriod(ownerId, requestedPeriod)
@@ -7352,15 +7356,13 @@ export class RegistroService {
         this.currentPlan(ownerId),
         this.courseEvaluationProfileConfig(ownerId, courseId),
         this.registerSummary(ownerId, courseId),
-        this.db
-          .query<{ student_id: string; count: string }>(
-            `SELECT student_id, count(*)::text AS count
+        this.db.query<{ student_id: string; count: string }>(
+          `SELECT student_id, count(*)::text AS count
              FROM student_followups
              WHERE owner_id=$1 AND course_id=$2 AND visibility IN ('direccion','todos')
              GROUP BY student_id`,
-            [ownerId, courseId],
-          )
-          .catch(() => ({ rows: [] as { student_id: string; count: string }[], rowCount: 0 })),
+          [ownerId, courseId],
+        ),
       ],
     );
     const plans = planRows.rows
@@ -7380,14 +7382,24 @@ export class RegistroService {
       followupCounts.rows.map((row) => [str(row.student_id), Number(row.count)] as const),
     );
 
-    // Load reports per period so longitudinal trends and P1-P4 matrix are exact.
-    const reportsByPeriod = new Map<string, StudentReport[]>();
-    for (const p of plans) {
-      const list: StudentReport[] = [];
-      for (const student of students) {
-        list.push(await this.report(ownerId, courseId, student.id, p.period));
-      }
-      reportsByPeriod.set(p.period, list);
+    // Keep database work bounded while avoiding serial report generation per student.
+    const reportsByPeriod = new Map<string, StudentReport[]>(
+      plans.map((item) => [item.period, []]),
+    );
+    const reportTasks = plans.flatMap((item) =>
+      students.map((student) => ({ period: item.period, student })),
+    );
+    const reportConcurrency = 5;
+    for (let offset = 0; offset < reportTasks.length; offset += reportConcurrency) {
+      const batch = reportTasks.slice(offset, offset + reportConcurrency);
+      const reports = await Promise.all(
+        batch.map(({ period, student }) =>
+          this.report(ownerId, courseId, student.id, period, { knownStudent: student }),
+        ),
+      );
+      batch.forEach((task, index) => {
+        reportsByPeriod.get(task.period)!.push(reports[index]!);
+      });
     }
 
     const avgNumbers = (values: number[]) =>

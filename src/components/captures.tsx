@@ -219,7 +219,7 @@ export function AttendancePanel({
   useEffect(() => {
     if (manualBlockFor.current === dateKey || suggestedBlock === null) return;
     onBlockChange(suggestedBlock);
-  }, [course.id, date, today, clockTick, timetable.data, onBlockChange, suggestedBlock]);
+  }, [dateKey, today, clockTick, timetable.data, onBlockChange, suggestedBlock]);
   const blockHint = timetable.loading
     ? 'Revisando tu horario…'
     : suggestedBlock !== null
@@ -2453,8 +2453,9 @@ function RubricReference({ activity, course }: { activity: Activity; course: Cou
                       {c.indicator && <small>Indicador: {c.indicator}</small>}
                       <small>
                         Peso {Math.round((c.weight ?? 1) * 100) / 100} · máximo{' '}
-                        {Math.round(Math.max(...c.levels.map((l) => l.points)) * (c.weight ?? 1) * 100) /
-                          100}
+                        {Math.round(
+                          Math.max(...c.levels.map((l) => l.points)) * (c.weight ?? 1) * 100,
+                        ) / 100}
                       </small>
                     </th>
                   ))}

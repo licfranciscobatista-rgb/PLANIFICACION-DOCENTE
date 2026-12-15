@@ -1008,3 +1008,9 @@ html[data-theme='dark'] .overdue-activity-card {
 html[data-theme='dark'] .overdue-postpone-form {
   border-top-color: #2d3b40;
 }
+html[data-theme='dark'] .quick-nav-backdrop {
+  background: #061012c9;
+}
+html[data-theme='dark'] .quick-nav-dialog {
+  box-shadow: 0 24px 80px #0009;
+}

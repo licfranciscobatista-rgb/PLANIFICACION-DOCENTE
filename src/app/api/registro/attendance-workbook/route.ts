@@ -10,6 +10,7 @@ import {
 } from '@/lib/attendance-import';
 import { AppError, PERIOD_START } from '@/lib/model';
 import { RegistroService } from '@/lib/service';
+import { createRegistroServiceOptions } from '@/lib/service-options';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,14 +40,6 @@ function fail(error: unknown) {
     },
     { status: 500, headers },
   );
-}
-
-function serviceOptions() {
-  return {
-    demo: demoMode,
-    ...(demoMode && process.env.DEMO_TODAY ? { today: () => process.env.DEMO_TODAY! } : {}),
-    ...(demoMode && process.env.DEMO_NOTE ? { demoNote: process.env.DEMO_NOTE } : {}),
-  };
 }
 
 function safeFileName(value: string) {
@@ -338,7 +331,10 @@ export async function POST(request: NextRequest) {
       throw new AccessError(403, 'Origen de la solicitud no permitido.');
     const form = await request.formData();
     const mode = form.get('mode');
-    const service = new RegistroService(await getDatabase(), serviceOptions());
+    const service = new RegistroService(
+      await getDatabase(),
+      createRegistroServiceOptions(demoMode),
+    );
     if (mode === 'revert') {
       const batchId = String(form.get('batchId') ?? '');
       return NextResponse.json(

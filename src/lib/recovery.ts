@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import { scaleLabel } from './profile-grade';
+import { csvCell } from './csv';
 
 export const RECOVERY_PERIODS = ['P1', 'P2', 'P3', 'P4'] as const;
 export type RecoveryPeriodKey = (typeof RECOVERY_PERIODS)[number];
@@ -247,13 +248,6 @@ export function computeAnnualStudentRow(input: {
     statusLabel,
     needsAttention,
   };
-}
-
-function csvCell(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  const text = String(value);
-  if (/[",\r\n;]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
 }
 
 /** Genera la Sábana Anual (P1–P4, RP1–RP4, CF, Completivo/Extraordinario, Asistencia y Situación) en CSV para Excel. */

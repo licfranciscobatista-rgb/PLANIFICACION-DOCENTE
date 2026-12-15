@@ -193,9 +193,9 @@ export function RosterWorkbookImportPanel({
         </div>
         <p className="muted roster-workbook-note">
           La pestaña debe llamarse igual que el código del curso y contener encabezados de número/ID
-          y estudiante/nombre. El número organiza la lista; la app crea una identidad interna a
-          partir del nombre para que cambiar el orden no mueva su historial. Los alumnos no
-          incluidos nunca se borran.
+          y estudiante/nombre. Agrega una columna opcional «Matrícula» (o «ID estudiante») para
+          conservar la identidad si luego corriges el nombre; si no está, se usa el nombre como
+          referencia. El número solo organiza la lista. Los alumnos no incluidos nunca se borran.
         </p>
         {error && (
           <div className="notice warning" role="alert">
@@ -454,6 +454,7 @@ export default function StudentPanel({
     () => new Set(course.students.map((student) => student.externalId)),
     [course.students],
   );
+  const courseHasNoStudents = course.students.length === 0;
   const newRows = parsed?.rows.filter((row) => !existingIds.has(row.externalId)).length ?? 0;
 
   useEffect(() => {
@@ -464,8 +465,8 @@ export default function StudentPanel({
     setNumber('');
     setName('');
     setEditingId(null);
-    setManageOpen(course.students.length === 0);
-  }, [course.id]);
+    setManageOpen(courseHasNoStudents);
+  }, [course.id, courseHasNoStudents]);
 
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];

@@ -56,9 +56,8 @@ export const RISK_LEVEL_META: Record<
 };
 
 /**
- * Identificador que la app crea al importar una lista desde Excel cuando la hoja no trae
- * matrícula (ver `stableStudentId` en roster-import). Sirve para conservar la identidad del
- * estudiante, pero no es un dato que el docente necesite ver.
+ * Identificador generado al importar una nómina Excel. Se deriva de la matrícula cuando está
+ * disponible o, por compatibilidad, del nombre; no es un dato que el docente necesite ver.
  */
 const GENERATED_STUDENT_ID = /^workbook-.+-[0-9a-f]{24}$/i;
 

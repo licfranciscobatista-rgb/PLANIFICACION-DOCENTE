@@ -25,21 +25,11 @@ import {
   saveQuickGradeStudentScores,
 } from '@/lib/quick-grades';
 import { linkQuickGradeParts } from '@/lib/course-period-parts';
+import { createRegistroServiceOptions } from '@/lib/service-options';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
-function serviceOptions() {
-  const simulatedToday = demoMode ? process.env.DEMO_TODAY : undefined;
-  const demoNote = demoMode ? process.env.DEMO_NOTE : undefined;
-  const seedDemoRoster = demoMode && process.env.DEMO_SEED_ROSTER !== 'false';
-  return {
-    demo: demoMode,
-    ...(demoMode ? { seedDemoRoster } : {}),
-    ...(simulatedToday ? { today: () => simulatedToday } : {}),
-    ...(demoNote ? { demoNote } : {}),
-  };
-}
 function fail(e: unknown) {
   if (e instanceof AccessError || e instanceof AppError)
     return NextResponse.json({ error: e.message }, { status: e.status, headers });
@@ -58,7 +48,10 @@ function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unk
 export async function GET(req: NextRequest) {
   try {
     const owner = await requireOwner();
-    const service = new RegistroService(await getDatabase(), serviceOptions());
+    const service = new RegistroService(
+      await getDatabase(),
+      createRegistroServiceOptions(demoMode),
+    );
     const q = req.nextUrl.searchParams;
     const action = q.get('action');
     let data: unknown;
@@ -297,7 +290,10 @@ export async function POST(req: NextRequest) {
     } catch {
       throw new AccessError(400, 'El contenido enviado no es válido.');
     }
-    const service = new RegistroService(await getDatabase(), serviceOptions());
+    const service = new RegistroService(
+      await getDatabase(),
+      createRegistroServiceOptions(demoMode),
+    );
     let data: unknown;
     switch (body.action) {
       case 'attendance':

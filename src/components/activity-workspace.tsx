@@ -1006,7 +1006,7 @@ export function ActivityWorkspace({
         );
       const belongsToSequence = Boolean(evaluation.belongsToSequence);
       const finalSequenceCode = belongsToSequence
-        ? (evaluation.sequenceCode?.trim() || sourceActivity?.code || '')
+        ? evaluation.sequenceCode?.trim() || sourceActivity?.code || ''
         : '';
       if (belongsToSequence && !finalSequenceCode)
         throw new Error('Indica el número de actividad de la secuencia didáctica.');
@@ -1850,16 +1850,6 @@ export function ActivityWorkspace({
                 setShowActivity(true);
               }}
               onPrepareSequence={prepareSequenceEvaluation}
-              onLoadCriteria={() => {
-                if (!criteriaLoaded) {
-                  void fetch('/api/registro?action=bootstrap', { cache: 'no-store' })
-                    .then((response) => response.json())
-                    .then((body) => {
-                      setCriteria(body.data?.criteriaCatalog ?? []);
-                      setCriteriaLoaded(true);
-                    });
-                }
-              }}
             />
           ) : (
             <section className="panel empty-state">
@@ -3249,7 +3239,9 @@ function ActivityDrawer({
   const [activeForGrading, setActiveForGrading] = useState(true);
   const options = plan.categories.map((item) => ({ key: item.key, label: item.label }));
   const linkedSequence = sequence.activities.find((item) => item.id === code);
-  const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() => Boolean(linkedSequence));
+  const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() =>
+    Boolean(linkedSequence),
+  );
   const [sequenceNumber, setSequenceNumber] = useState<string>(() => linkedSequence?.code ?? '');
   const availableCeOptions = useMemo(() => {
     const seen = new Map<string, SpecificCompetency>();
@@ -3877,8 +3869,8 @@ function ActivityDrawer({
               {!alreadyCreated && (
                 <div className="activity-competency-picker">
                   <span className="muted">
-                    <strong>Competencia que alimenta esta actividad</strong> (el puntaje se convierte
-                    automáticamente al avance de esta competencia)
+                    <strong>Competencia que alimenta esta actividad</strong> (el puntaje se
+                    convierte automáticamente al avance de esta competencia)
                   </span>
                   {availableCeOptions.length > 0 && (
                     <div
@@ -4072,18 +4064,18 @@ function ActivityDrawer({
                     </div>
                     {manualIndicators.map((indicator, index) => (
                       <div className="activity-design-indicator-row" key={indicator.id}>
-                    <label>
-                      Indicador {index + 1} (opcional: si lo dejas vacío usa el nombre de la
-                      actividad)
-                      <input
-                        maxLength={500}
-                        value={indicator.label}
-                        onChange={(event) =>
-                          updateManualIndicator(indicator.id, { label: event.target.value })
-                        }
-                        placeholder={title || 'Ej.: Representa y compara vectores'}
-                      />
-                    </label>
+                        <label>
+                          Indicador {index + 1} (opcional: si lo dejas vacío usa el nombre de la
+                          actividad)
+                          <input
+                            maxLength={500}
+                            value={indicator.label}
+                            onChange={(event) =>
+                              updateManualIndicator(indicator.id, { label: event.target.value })
+                            }
+                            placeholder={title || 'Ej.: Representa y compara vectores'}
+                          />
+                        </label>
                         <label>
                           Competencia
                           <select
@@ -4495,7 +4487,6 @@ function ActivityList({
   onGrade,
   onCreate,
   onPrepareSequence,
-  onLoadCriteria,
 }: {
   activities: Activity[];
   courseActivities: Activity[];
@@ -4514,9 +4505,7 @@ function ActivityList({
   onGrade: (activityId: string, courseId: string) => void;
   onCreate: () => void;
   onPrepareSequence: (item: SequenceActivity) => void;
-  onLoadCriteria: () => void;
 }) {
-  useEffect(onLoadCriteria, []);
   return (
     <section className="panel">
       <div className="table-toolbar">

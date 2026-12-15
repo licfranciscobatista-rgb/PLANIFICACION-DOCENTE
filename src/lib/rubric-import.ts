@@ -1,6 +1,12 @@
 import JSZip from 'jszip';
-import { DOMParser } from '@xmldom/xmldom';
 import type { RubricLevel } from './model';
+import {
+  normalizeXlsxTarget,
+  parseXlsxXml,
+  xlsxCellText,
+  xlsxColumnIndex,
+  xlsxDescendants,
+} from './xlsx-xml';
 
 export interface ImportedRubricCriterion {
   label: string;
@@ -21,60 +27,12 @@ const levelOrder = [
   { key: 'excelente', label: 'Excelente', points: 3 },
 ] as const;
 
-function xml(source: string, part: string): Document {
-  const doc = new DOMParser({
-    errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined },
-  }).parseFromString(source, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length || !doc.documentElement) {
-    throw new Error(`El archivo Excel tiene un XML inválido (${part}).`);
-  }
-  return doc;
-}
-
-function descendants(node: Document | Element, localName: string): Element[] {
-  return Array.from(node.getElementsByTagName('*')).filter(
-    (element) => element.localName === localName,
-  );
-}
-
-function normalizeTarget(target: string): string {
-  const absolute = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-  const parts: string[] = [];
-  for (const part of absolute.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') parts.pop();
-    else parts.push(part);
-  }
-  return parts.join('/');
-}
-
 function normalizeHeader(value: string): string {
   return value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase()
     .replace(/[^a-z0-9]/g, '');
-}
-
-function columnIndex(reference: string): number {
-  const letters = reference.match(/^[A-Z]+/i)?.[0]?.toUpperCase() ?? '';
-  let index = 0;
-  for (const letter of letters) index = index * 26 + letter.charCodeAt(0) - 64;
-  return index;
-}
-
-function cellText(cell: Element, sharedStrings: string[]): string {
-  const type = cell.getAttribute('t');
-  const valueNode = descendants(cell, 'v')[0];
-  if (type === 's' && valueNode) {
-    const index = Number(valueNode.textContent);
-    return Number.isInteger(index) ? (sharedStrings[index] ?? '') : '';
-  }
-  if (type === 'inlineStr')
-    return descendants(cell, 't')
-      .map((node) => node.textContent ?? '')
-      .join('');
-  return valueNode?.textContent?.trim() ?? '';
 }
 
 export async function parseRubricWorkbook(
@@ -101,24 +59,26 @@ export async function parseRubricWorkbook(
     relationshipsFile.async('text'),
     archive.file('xl/sharedStrings.xml')?.async('text') ?? Promise.resolve(''),
   ]);
-  const workbook = xml(workbookText, 'workbook.xml');
-  const relationships = xml(relationshipsText, 'workbook.xml.rels');
-  const sharedStringsDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
+  const workbook = parseXlsxXml(workbookText, 'workbook.xml');
+  const relationships = parseXlsxXml(relationshipsText, 'workbook.xml.rels');
+  const sharedStringsDoc = sharedStringsText
+    ? parseXlsxXml(sharedStringsText, 'sharedStrings.xml')
+    : null;
   const sharedStrings = sharedStringsDoc
-    ? descendants(sharedStringsDoc, 'si').map((item) =>
-        descendants(item, 't')
+    ? xlsxDescendants(sharedStringsDoc, 'si').map((item) =>
+        xlsxDescendants(item, 't')
           .map((text) => text.textContent ?? '')
           .join(''),
       )
     : [];
 
   const targets = new Map(
-    descendants(relationships, 'Relationship').map((item) => [
+    xlsxDescendants(relationships, 'Relationship').map((item) => [
       item.getAttribute('Id'),
       item.getAttribute('Target'),
     ]),
   );
-  const criteriaSheet = descendants(workbook, 'sheet').find(
+  const criteriaSheet = xlsxDescendants(workbook, 'sheet').find(
     (item) => normalizeHeader(item.getAttribute('name') ?? '') === 'criterios',
   );
   if (!criteriaSheet) throw new Error('No encontré una hoja llamada «Criterios» en el libro.');
@@ -130,19 +90,19 @@ export async function parseRubricWorkbook(
     );
   const target = relationshipId ? targets.get(relationshipId) : null;
   if (!target) throw new Error('No pude localizar la hoja «Criterios» dentro del libro.');
-  const sheetPath = normalizeTarget(target);
+  const sheetPath = normalizeXlsxTarget(target);
   const sheetFile = archive.file(sheetPath);
   if (!sheetFile) throw new Error('El archivo anuncia una hoja «Criterios» que no está incluida.');
-  const sheet = xml(await sheetFile.async('text'), sheetPath);
+  const sheet = parseXlsxXml(await sheetFile.async('text'), sheetPath);
 
   const rows = new Map<number, Map<number, string>>();
-  for (const row of descendants(sheet, 'row')) {
+  for (const row of xlsxDescendants(sheet, 'row')) {
     const rowNumber = Number(row.getAttribute('r'));
     if (!Number.isInteger(rowNumber) || rowNumber < 1) continue;
     const cells = new Map<number, string>();
-    for (const cell of descendants(row, 'c')) {
-      const index = columnIndex(cell.getAttribute('r') ?? '');
-      if (index) cells.set(index, cellText(cell, sharedStrings).trim());
+    for (const cell of xlsxDescendants(row, 'c')) {
+      const index = xlsxColumnIndex(cell.getAttribute('r') ?? '');
+      if (index) cells.set(index, xlsxCellText(cell, sharedStrings).trim());
     }
     rows.set(rowNumber, cells);
   }

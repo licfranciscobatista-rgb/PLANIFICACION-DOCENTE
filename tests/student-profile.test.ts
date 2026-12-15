@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { createTestDatabase } from '../src/lib/db';
+import { createTestDatabase, type DBAdapter } from '../src/lib/db';
 import { RegistroService } from '../src/lib/service';
 import type { StudentFollowup, StudentReport } from '../src/lib/model';
 import {
@@ -500,6 +500,22 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
   const executiveAnnual = await service.courseExecutiveReport(owner, course.id, 'ANUAL');
   assert.equal(executiveAnnual.period, 'ANUAL');
   assert.equal(executiveAnnual.students.length, 2);
+
+  const failingFollowupDb: DBAdapter = {
+    query: async <T>(sql: string, params?: unknown[]) => {
+      if (sql.includes('FROM student_followups') && sql.includes('GROUP BY student_id'))
+        throw new Error('fallo simulado al leer seguimientos');
+      return db.query<T>(sql, params);
+    },
+    exec: (sql) => db.exec(sql),
+    transaction: (work) => db.transaction(work),
+    close: () => db.close(),
+  };
+  const failingFollowupService = new RegistroService(failingFollowupDb);
+  await assert.rejects(
+    failingFollowupService.courseExecutiveReport(owner, course.id, boot.plan.period),
+    /fallo simulado al leer seguimientos/,
+  );
 
   // Verify PDF generation produces valid PDF binaries
   const familyPdf = await buildStudentFamilyPdf({

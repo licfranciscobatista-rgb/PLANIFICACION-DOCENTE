@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useEffect, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import dynamic from 'next/dynamic';
 import { createAuthClient } from '@neon/auth/next';
 import {
@@ -19,6 +19,7 @@ import {
   House,
   LoaderCircle,
   LogOut,
+  Search,
   Settings2,
   ShieldCheck,
   Table2,
@@ -137,6 +138,29 @@ const viewValues = new Set<View>([
   'settings',
   'account',
 ]);
+const quickNavigationPages: { view: View; label: string; detail: string }[] = [
+  { view: 'home', label: 'Inicio', detail: 'Jornada y cursos' },
+  { view: 'courses', label: 'Administrar cursos', detail: 'Cursos y listas' },
+  { view: 'students-general', label: 'Lista general', detail: 'Estudiantes' },
+  { view: 'teacher-profile', label: 'Perfil docente', detail: 'Datos del docente' },
+  { view: 'timetable', label: 'Mi jornada', detail: 'Horario de clases' },
+  { view: 'activities', label: 'Actividades', detail: 'Secuencias y evaluaciones' },
+  { view: 'attendance', label: 'Registro diario', detail: 'Asistencia y participación' },
+  {
+    view: 'attendance-summary',
+    label: 'Registro oficial mensual',
+    detail: 'Asistencia del mes',
+  },
+  { view: 'attendance-weekly', label: 'Resumen semanal', detail: 'Asistencia por estudiante' },
+  { view: 'grades', label: 'Calificar', detail: 'Captura por actividad' },
+  { view: 'quick-grades', label: 'Captura directa', detail: 'Calificación rápida' },
+  { view: 'general', label: 'Libro de calificaciones', detail: 'Resumen del período' },
+  { view: 'recovery', label: 'Recuperación y cierre anual', detail: 'Recuperación pedagógica' },
+  { view: 'reports', label: 'Informe por estudiante', detail: 'Progreso individual' },
+  { view: 'executive-report', label: 'Reporte a Dirección', detail: 'Informe final' },
+  { view: 'settings', label: 'Plan de evaluación', detail: 'Períodos y ponderaciones' },
+  { view: 'history', label: 'Historial y respaldo', detail: 'Cambios y exportaciones' },
+];
 export default function RegistroApp({
   demo,
   teacherName = 'Docente de prueba',
@@ -159,6 +183,15 @@ export default function RegistroApp({
   const [activityCourseScopeId, setActivityCourseScopeId] = useState<string | null>(null);
   const [periodBusy, setPeriodBusy] = useState(false);
   const [periodError, setPeriodError] = useState('');
+  const [quickNavOpen, setQuickNavOpen] = useState(false);
+  const [quickNavQuery, setQuickNavQuery] = useState('');
+  const [quickNavIndex, setQuickNavIndex] = useState(0);
+  const quickNavInput = useRef<HTMLInputElement>(null);
+  const quickNavDialog = useRef<HTMLElement>(null);
+  const closeQuickNav = useCallback(() => {
+    setQuickNavOpen(false);
+    setQuickNavQuery('');
+  }, []);
   const [coursesOpen, setCoursesOpen] = useState(
     ['courses', 'course-config'].includes(initialView),
   );
@@ -223,6 +256,33 @@ export default function RegistroApp({
     return () => window.removeEventListener('popstate', applyLocation);
   }, [initialView]);
   const data = boot.data;
+  const quickNavOptions: {
+    view: View;
+    label: string;
+    detail: string;
+    courseId?: string;
+  }[] = [
+    ...quickNavigationPages,
+    ...(data?.courses ?? []).map((item) => ({
+      view: 'courses' as View,
+      label: `Curso ${item.code}`,
+      detail: item.name,
+      courseId: item.id,
+    })),
+  ];
+  const normalizedQuickNavQuery = quickNavQuery
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const quickNavMatches = quickNavOptions.filter((option) =>
+    `${option.label} ${option.detail}`
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .includes(normalizedQuickNavQuery),
+  );
+  const activeQuickNavIndex = Math.min(quickNavIndex, quickNavMatches.length - 1);
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
   const globalView =
     view === 'home' ||
@@ -270,8 +330,9 @@ export default function RegistroApp({
     settings: 'Plan de evaluación',
     account: 'Cuenta',
   };
+  const hasNoCourses = Boolean(data && data.courses.length === 0);
   useEffect(() => {
-    if (data && data.courses.length === 0 && view !== 'account' && view !== 'teacher-profile') {
+    if (hasNoCourses && view !== 'account' && view !== 'teacher-profile') {
       if (view !== 'courses') setView('courses');
       setCoursesOpen(!window.matchMedia('(max-width: 800px)').matches);
       setTeacherOpen(false);
@@ -280,7 +341,7 @@ export default function RegistroApp({
       setActivitiesOpen(false);
       setGradesOpen(false);
     }
-  }, [data?.courses.length, view]);
+  }, [hasNoCourses, view]);
   useEffect(() => {
     if (view !== 'activities' || !data || activityEntryInitialized) return;
     setActivitySection('all');
@@ -303,6 +364,32 @@ export default function RegistroApp({
     return () => query.removeEventListener('change', collapse);
   }, []);
   useEffect(() => {
+    if (quickNavOpen) quickNavInput.current?.focus();
+  }, [quickNavOpen]);
+  useEffect(() => {
+    if (!quickNavOpen) return;
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const focusable =
+        quickNavDialog.current?.querySelectorAll<HTMLElement>(
+          'input:not([disabled]), button:not([disabled])',
+        ) ?? [];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', trapFocus);
+    return () => document.removeEventListener('keydown', trapFocus);
+  }, [quickNavOpen]);
+  useEffect(() => {
     const closeMenus = () => {
       setCoursesOpen(false);
       setTeacherOpen(false);
@@ -312,7 +399,14 @@ export default function RegistroApp({
       setGradesOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeMenus();
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setQuickNavOpen(true);
+      }
+      if (event.key === 'Escape') {
+        closeMenus();
+        closeQuickNav();
+      }
     };
     const onPointerDown = (event: PointerEvent) => {
       if (window.matchMedia('(max-width: 800px)').matches) {
@@ -326,7 +420,7 @@ export default function RegistroApp({
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, []);
+  }, [closeQuickNav]);
   function go(
     v: View,
     id?: string,
@@ -457,6 +551,105 @@ export default function RegistroApp({
   return (
     <EvaluationProfileContext.Provider value={profileConfig}>
       <div className="app-shell">
+        {quickNavOpen && (
+          <div
+            className="quick-nav-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                closeQuickNav();
+              }
+            }}
+          >
+            <section
+              ref={quickNavDialog}
+              className="quick-nav-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="quick-nav-title"
+            >
+              <h2 id="quick-nav-title" className="sr-only">
+                Ir rápido a una sección
+              </h2>
+              <div className="quick-nav-search">
+                <Search size={19} aria-hidden="true" />
+                <input
+                  ref={quickNavInput}
+                  type="search"
+                  value={quickNavQuery}
+                  placeholder="Buscar secciones o cursos…"
+                  aria-label="Buscar secciones o cursos"
+                  aria-controls="quick-nav-options"
+                  aria-activedescendant={
+                    activeQuickNavIndex >= 0 ? `quick-nav-option-${activeQuickNavIndex}` : undefined
+                  }
+                  onChange={(event) => {
+                    setQuickNavQuery(event.target.value);
+                    setQuickNavIndex(0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      setQuickNavIndex((index) => Math.min(index + 1, quickNavMatches.length - 1));
+                    } else if (event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      setQuickNavIndex((index) => Math.max(index - 1, 0));
+                    } else if (event.key === 'Enter' && activeQuickNavIndex >= 0) {
+                      event.preventDefault();
+                      const option = quickNavMatches[activeQuickNavIndex];
+                      closeQuickNav();
+                      go(option.view, option.courseId);
+                    }
+                  }}
+                />
+                <kbd>ESC</kbd>
+              </div>
+              <div
+                className="quick-nav-options"
+                id="quick-nav-options"
+                role="listbox"
+                aria-label="Secciones disponibles"
+              >
+                {quickNavMatches.length ? (
+                  quickNavMatches.map((option, index) => (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={index === activeQuickNavIndex}
+                      id={`quick-nav-option-${index}`}
+                      key={`${option.view}-${option.courseId ?? ''}`}
+                      className="quick-nav-option"
+                      onMouseEnter={() => setQuickNavIndex(index)}
+                      onClick={() => {
+                        closeQuickNav();
+                        go(option.view, option.courseId);
+                      }}
+                    >
+                      <span>
+                        <strong>{option.label}</strong>
+                        <small>{option.detail}</small>
+                      </span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+                  ))
+                ) : (
+                  <p className="quick-nav-empty">No se encontraron secciones ni cursos.</p>
+                )}
+              </div>
+              <p className="quick-nav-hint">
+                <span>
+                  <kbd>↑</kbd> <kbd>↓</kbd> para moverte
+                </span>
+                <span>
+                  <kbd>ENTER</kbd> para abrir
+                </span>
+                <span>
+                  <kbd>CTRL</kbd> <kbd>K</kbd> para buscar
+                </span>
+              </p>
+            </section>
+          </div>
+        )}
         <aside className="sidebar">
           <button
             type="button"
@@ -901,6 +1094,18 @@ export default function RegistroApp({
               Mi registro <ChevronRight size={14} />
               <strong>{viewLabel[view]}</strong>
             </div>
+            <button
+              type="button"
+              className="quick-nav-trigger"
+              aria-label="Ir rápido… Ctrl K"
+              aria-haspopup="dialog"
+              aria-expanded={quickNavOpen}
+              onClick={() => setQuickNavOpen(true)}
+            >
+              <Search size={15} aria-hidden="true" />
+              <span className="quick-nav-trigger-label">Ir rápido…</span>
+              <kbd>Ctrl K</kbd>
+            </button>
             <div className="topbar-right">
               <span className="year-pill">
                 {(
@@ -1527,7 +1732,7 @@ function Home({
               >
                 <CalendarCheck2 size={15} /> Asistencia
               </button>
-              <button type="button" className="button secondary" onClick={() => go('grades', c.id)}>
+              <button type="button" className="button primary" onClick={() => go('grades', c.id)}>
                 <ClipboardList size={15} /> Calificaciones
               </button>
             </div>

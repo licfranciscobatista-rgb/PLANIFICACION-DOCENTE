@@ -238,3 +238,33 @@ test('la bitácora permite guardar y resolver un seguimiento docente', async ({ 
   await expect(page.getByText('Seguimiento cerrado con resultado.')).toBeVisible();
   expect(errores, 'errores en la consola').toEqual([]);
 });
+
+test('la búsqueda rápida filtra con y sin tilde y navega con el teclado', async ({ page }) => {
+  const errores: string[] = [];
+  await abrirApp(page, errores);
+
+  expect(await revisarAccesibilidad(page), 'accesibilidad · acceso rápido').toEqual([]);
+  await page.keyboard.press('Control+k');
+  const search = page.getByRole('searchbox', { name: 'Buscar secciones o cursos' });
+  await expect(search).toBeFocused();
+  expect(await revisarAccesibilidad(page), 'accesibilidad · búsqueda rápida').toEqual([]);
+  await search.fill('plan de evaluacion');
+  const result = page.getByRole('option', { name: /Plan de evaluación/ });
+  await expect(result).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(result).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
+
+  await search.fill('registro');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => new URL(location.href).searchParams.get('view')))
+    .toBe('attendance-summary');
+  expect(errores, 'errores en la consola').toEqual([]);
+});

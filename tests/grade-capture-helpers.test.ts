@@ -6,7 +6,16 @@ import {
   lpiScoreFor,
   parseScoreColumnPaste,
 } from '../src/lib/grade-capture-helpers';
+import { csvCell } from '../src/lib/csv';
 import type { TeacherLedgerSummary } from '../src/lib/model';
+
+test('CSV neutraliza fórmulas en texto y conserva los valores numéricos', () => {
+  assert.equal(csvCell('=1+1'), "'=1+1");
+  assert.equal(csvCell(' \t@SUM(A1:A2)'), "' \t@SUM(A1:A2)");
+  assert.equal(csvCell('-12'), "'-12");
+  assert.equal(csvCell(-12), '-12');
+  assert.equal(csvCell('Ana, "López"'), '"Ana, ""López"""');
+});
 
 test('convierte entre códigos L/P/I y puntos de una actividad', () => {
   assert.equal(lpiScoreFor('L', 20), 20);

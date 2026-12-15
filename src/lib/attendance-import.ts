@@ -1,6 +1,12 @@
 import JSZip from 'jszip';
-import { DOMParser } from '@xmldom/xmldom';
 import type { AttendanceMark } from './model';
+import {
+  normalizeXlsxTarget,
+  parseXlsxXml,
+  xlsxCellText,
+  xlsxColumnIndex,
+  xlsxDescendants,
+} from './xlsx-xml';
 
 const maxWorkbookBytes = 25 * 1024 * 1024;
 const maxRows = 50_000;
@@ -58,39 +64,6 @@ interface AttendanceMatrixLayout {
   courseCode: string;
   sessions: MatrixSession[];
   studentRows: number[];
-}
-
-function xml(source: string, name: string): Document {
-  const doc = new DOMParser({
-    errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined },
-  }).parseFromString(source, 'application/xml');
-  if (!doc.documentElement || doc.getElementsByTagName('parsererror').length)
-    throw new Error(`El archivo tiene una hoja inválida (${name}).`);
-  return doc;
-}
-
-function descendants(node: Document | Element, localName: string): Element[] {
-  return Array.from(node.getElementsByTagName('*')).filter(
-    (element) => element.localName === localName,
-  );
-}
-
-function normalizeTarget(target: string): string {
-  const absolute = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-  const parts: string[] = [];
-  for (const part of absolute.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') parts.pop();
-    else parts.push(part);
-  }
-  return parts.join('/');
-}
-
-function columnIndex(reference: string): number {
-  const letters = reference.match(/^[A-Z]+/i)?.[0]?.toUpperCase() ?? '';
-  let index = 0;
-  for (const letter of letters) index = index * 26 + letter.charCodeAt(0) - 64;
-  return index;
 }
 
 function columnLetter(index: number): string {
@@ -171,25 +144,31 @@ async function readWorkbook(
     relationshipsFile.async('text'),
     archive.file('xl/sharedStrings.xml')?.async('text') ?? Promise.resolve(''),
   ]);
-  const workbook = xml(workbookText, 'workbook.xml');
-  const relationships = xml(relationshipsText, 'workbook.xml.rels');
-  const sharedDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
+  const workbook = parseXlsxXml(workbookText, 'workbook.xml', 'El archivo tiene una hoja inválida');
+  const relationships = parseXlsxXml(
+    relationshipsText,
+    'workbook.xml.rels',
+    'El archivo tiene una hoja inválida',
+  );
+  const sharedDoc = sharedStringsText
+    ? parseXlsxXml(sharedStringsText, 'sharedStrings.xml', 'El archivo tiene una hoja inválida')
+    : null;
   const sharedStrings = sharedDoc
-    ? descendants(sharedDoc, 'si').map((item) =>
-        descendants(item, 't')
+    ? xlsxDescendants(sharedDoc, 'si').map((item) =>
+        xlsxDescendants(item, 't')
           .map((text) => text.textContent ?? '')
           .join(''),
       )
     : [];
   const targets = new Map(
-    descendants(relationships, 'Relationship').map((item) => [
+    xlsxDescendants(relationships, 'Relationship').map((item) => [
       item.getAttribute('Id'),
       item.getAttribute('Target'),
     ]),
   );
-  const date1904 = descendants(workbook, 'workbookPr')[0]?.getAttribute('date1904') === '1';
+  const date1904 = xlsxDescendants(workbook, 'workbookPr')[0]?.getAttribute('date1904') === '1';
   const sheets: SheetXml[] = [];
-  for (const item of descendants(workbook, 'sheet')) {
+  for (const item of xlsxDescendants(workbook, 'sheet')) {
     const name = item.getAttribute('name') ?? '';
     const stateValue = item.getAttribute('state');
     const state: SheetXml['state'] =
@@ -202,29 +181,23 @@ async function readWorkbook(
       );
     const target = relationshipId ? targets.get(relationshipId) : null;
     if (!name || !target) continue;
-    const path = normalizeTarget(target);
+    const path = normalizeXlsxTarget(target);
     const sheetFile = archive.file(path);
     if (!sheetFile) continue;
-    const doc = xml(await sheetFile.async('text'), path);
+    const doc = parseXlsxXml(
+      await sheetFile.async('text'),
+      path,
+      'El archivo tiene una hoja inválida',
+    );
     const rows = new Map<number, Map<number, string>>();
-    for (const row of descendants(doc, 'row')) {
+    for (const row of xlsxDescendants(doc, 'row')) {
       const rowNumber = Number(row.getAttribute('r'));
       if (!Number.isInteger(rowNumber) || rowNumber < 1) continue;
       const cells = new Map<number, string>();
-      for (const cell of descendants(row, 'c')) {
-        const column = columnIndex(cell.getAttribute('r') ?? '');
+      for (const cell of xlsxDescendants(row, 'c')) {
+        const column = xlsxColumnIndex(cell.getAttribute('r') ?? '');
         if (!column) continue;
-        const value = descendants(cell, 'v')[0]?.textContent?.trim() ?? '';
-        const type = cell.getAttribute('t');
-        const text =
-          type === 's' && value
-            ? (sharedStrings[Number(value)] ?? '')
-            : type === 'inlineStr'
-              ? descendants(cell, 't')
-                  .map((textNode) => textNode.textContent ?? '')
-                  .join('')
-              : value;
-        cells.set(column, text.trim());
+        cells.set(column, xlsxCellText(cell, sharedStrings).trim());
       }
       if (cells.size) rows.set(rowNumber, cells);
       if (rows.size > maxRows)
