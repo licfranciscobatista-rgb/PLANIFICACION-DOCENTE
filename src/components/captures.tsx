@@ -1100,52 +1100,60 @@ function AttendanceCapture({
         <>
           <section className="panel">
             <fieldset disabled={saving} className="bare-fieldset">
-              <div className="form-grid session-fields">
-                <label>
-                  Tipo de clase
-                  <select
-                    value={attendanceDraft.value.lessonType}
-                    onChange={(e) =>
-                      attendanceDraft.set({
-                        ...attendanceDraft.value,
-                        lessonType: e.target.value as ClassLessonType,
-                      })
-                    }
-                  >
-                    {initial.session.lessonType === 'importada' && (
-                      <option value="importada">Tipo no especificado, importado</option>
-                    )}
-                    <option value="teoria">Teórica</option>
-                    <option value="practica">Práctica</option>
-                    <option value="ejercicios">Ejercicios</option>
-                    <option value="repaso">Repaso</option>
-                    <option value="correcciones">Correcciones</option>
-                    <option value="actividad_escolar">Actividad escolar</option>
-                  </select>
-                </label>
-                <label>
-                  Tema trabajado
-                  <input
-                    placeholder="Tema o actividad del día"
-                    maxLength={200}
-                    value={attendanceDraft.value.topic}
-                    onChange={(e) =>
-                      attendanceDraft.set({ ...attendanceDraft.value, topic: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  Observación de la clase
-                  <input
-                    placeholder="Opcional"
-                    maxLength={1000}
-                    value={attendanceDraft.value.notes}
-                    onChange={(e) =>
-                      attendanceDraft.set({ ...attendanceDraft.value, notes: e.target.value })
-                    }
-                  />
-                </label>
-              </div>
+              <details className="attendance-class-details">
+                <summary>
+                  <span>
+                    Datos de la clase <small>Opcional · tipo, tema y observación</small>
+                  </span>
+                  {attendanceDraft.value.topic && <strong>{attendanceDraft.value.topic}</strong>}
+                </summary>
+                <div className="form-grid session-fields">
+                  <label>
+                    Tipo de clase
+                    <select
+                      value={attendanceDraft.value.lessonType}
+                      onChange={(e) =>
+                        attendanceDraft.set({
+                          ...attendanceDraft.value,
+                          lessonType: e.target.value as ClassLessonType,
+                        })
+                      }
+                    >
+                      {initial.session.lessonType === 'importada' && (
+                        <option value="importada">Tipo no especificado, importado</option>
+                      )}
+                      <option value="teoria">Teórica</option>
+                      <option value="practica">Práctica</option>
+                      <option value="ejercicios">Ejercicios</option>
+                      <option value="repaso">Repaso</option>
+                      <option value="correcciones">Correcciones</option>
+                      <option value="actividad_escolar">Actividad escolar</option>
+                    </select>
+                  </label>
+                  <label>
+                    Tema trabajado
+                    <input
+                      placeholder="Tema o actividad del día"
+                      maxLength={200}
+                      value={attendanceDraft.value.topic}
+                      onChange={(e) =>
+                        attendanceDraft.set({ ...attendanceDraft.value, topic: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Observación de la clase
+                    <input
+                      placeholder="Opcional"
+                      maxLength={1000}
+                      value={attendanceDraft.value.notes}
+                      onChange={(e) =>
+                        attendanceDraft.set({ ...attendanceDraft.value, notes: e.target.value })
+                      }
+                    />
+                  </label>
+                </div>
+              </details>
               <div className="table-toolbar">
                 <div className="search-field">
                   <Search size={17} />

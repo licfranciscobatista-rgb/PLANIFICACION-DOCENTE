@@ -15082,3 +15082,130 @@ h2 {
     transition: none;
   }
 }
+
+/* Flow: keep attendance controls in the first viewport and defer optional class details. */
+.attendance-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+.attendance-metrics-primary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.attendance-count-card {
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  gap: 8px;
+}
+.attendance-count-card span {
+  font-size: 10px;
+}
+.attendance-count-card strong {
+  font-size: 14px;
+}
+.attendance-metrics-secondary {
+  justify-content: flex-end;
+  flex: 1 1 320px;
+}
+.attendance-class-details {
+  margin: 0 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--teal) 3%, var(--panel));
+}
+.attendance-class-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 7px 12px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+.attendance-class-details > summary::-webkit-details-marker {
+  display: none;
+}
+.attendance-class-details > summary span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.attendance-class-details > summary small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+.attendance-class-details > summary > strong {
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attendance-class-details[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.attendance-class-details .session-fields {
+  padding: 10px 12px 12px;
+}
+.attendance-table .attendance-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.attendance-mark {
+  width: auto;
+  min-width: 82px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.attendance-mark-full {
+  display: inline;
+}
+.attendance-mark-short {
+  display: none;
+}
+.quick-matrix-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--teal) 3%, var(--panel));
+}
+.quick-matrix-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--teal) 8%, var(--panel));
+}
+@media (max-width: 700px) {
+  .attendance-metrics-secondary {
+    justify-content: flex-start;
+    flex-basis: 100%;
+  }
+  .attendance-class-details > summary span {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .attendance-class-details > summary > strong {
+    max-width: 42%;
+  }
+  .attendance-mark {
+    min-width: 40px;
+    padding: 0 8px;
+  }
+  .attendance-mark-full {
+    display: none;
+  }
+  .attendance-mark-short {
+    display: inline;
+  }
+}
