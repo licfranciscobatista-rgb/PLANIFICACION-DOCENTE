@@ -818,6 +818,10 @@ export interface StudentFollowup {
   visibility: FollowupVisibility;
   title: string;
   notes: string;
+  goal: string;
+  action: string;
+  reviewDate: string | null;
+  outcome: string;
   resolved: boolean;
   createdAt: string;
   updatedAt: string;
@@ -832,6 +836,10 @@ export interface StudentFollowupInput {
   visibility: FollowupVisibility;
   title: string;
   notes?: string;
+  goal?: string;
+  action?: string;
+  reviewDate?: string | null;
+  outcome?: string;
   resolved?: boolean;
 }
 export interface StudentCourseBenchmark {

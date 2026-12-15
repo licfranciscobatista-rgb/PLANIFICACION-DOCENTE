@@ -16,6 +16,7 @@ import {
   type EducationLevelKey,
   type SchoolShiftKey,
 } from '@/lib/minerd';
+import { COURSE_WEEKDAYS, parseWeeklyCourseSchedule } from '@/lib/course-schedule';
 import { apiPost, errorText } from '@/lib/client';
 
 const startDefault = PERIOD_START;
@@ -61,6 +62,7 @@ export default function CoursesPanel({
   const [startDate, setStartDate] = useState(startDefault);
   const [endDate, setEndDate] = useState(endDefault);
   const [noClassText, setNoClassText] = useState('');
+  const [weeklyBlocks, setWeeklyBlocks] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -99,6 +101,7 @@ export default function CoursesPanel({
         .split(/[\n,;]/)
         .map((value) => value.trim())
         .filter(Boolean);
+      const weekly = parseWeeklyCourseSchedule(weeklyBlocks);
       const course = await apiPost<Course>('course', {
         code,
         name,
@@ -114,6 +117,7 @@ export default function CoursesPanel({
         startDate,
         endDate,
         noClassDates,
+        ...(weekly.length ? { weekly } : {}),
       });
       setSuccess(
         course.students.length
@@ -336,9 +340,37 @@ export default function CoursesPanel({
             </div>
             <p className="muted course-calendar-note">
               {hasLoadedCalendar
-                ? 'Si el rango incluye fechas del calendario de este curso, se cargarán sus sesiones diarias exactas. Los datos precargados llegan hasta el 20 de enero de 2027; no se inventan sesiones posteriores.'
-                : 'No hay un calendario diario precargado para este código; el curso se creará sin fechas de clase programadas.'}
+                ? 'Se cargarán las sesiones diarias exactas disponibles hasta el 20 de enero de 2027. Para fechas posteriores, indica abajo tu patrón semanal; no se generan clases sin esa confirmación.'
+                : 'No hay un calendario diario precargado para este código. Indica abajo los días y bloques para programar las clases.'}
             </p>
+            <fieldset className="course-weekly-schedule">
+              <legend>Clases recurrentes por semana (opcional)</legend>
+              <p className="muted">
+                Escribe los bloques del 1 al 12 separados por coma. En cursos con calendario
+                precargado, el patrón solo completa fechas posteriores al 20 de enero de 2027.
+              </p>
+              <div className="form-grid">
+                {COURSE_WEEKDAYS.map((day) => (
+                  <label key={day.value}>
+                    {day.label} · bloques
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={35}
+                      placeholder="Ej.: 2, 4"
+                      aria-label={`${day.label} · bloques`}
+                      value={weeklyBlocks[day.value] ?? ''}
+                      onChange={(event) =>
+                        setWeeklyBlocks((current) => ({
+                          ...current,
+                          [day.value]: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <label>
               Fechas sin clase (opcional)
               <textarea

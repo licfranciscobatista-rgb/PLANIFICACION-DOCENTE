@@ -273,6 +273,33 @@ test('al crear un curso conocido carga exactamente sus fechas y bloques diarios 
   }
 });
 
+test('el patrón semanal explícito completa un calendario precargado después de su fecha de cierre', async () => {
+  const owner = 'roster-import-calendar-extension';
+  const course = await service.createCourse(owner, {
+    code: '5A',
+    name: 'Quinto A',
+    startDate: '2027-01-18',
+    endDate: '2027-01-25',
+    weekly: [{ weekday: 1, blocks: [12] }],
+  });
+  const expected = classCalendar.sessions
+    .filter(
+      (slot) =>
+        slot.courseCode === course.code && slot.date >= '2027-01-18' && slot.date <= '2027-01-20',
+    )
+    .map((slot) => [slot.date, slot.block]);
+  expected.push(['2027-01-25', 12]);
+
+  const stored = await db.query(
+    'SELECT session_date::text AS date,block FROM scheduled_sessions WHERE owner_id=$1 AND course_id=$2 ORDER BY session_date,block',
+    [owner, course.id],
+  );
+  assert.deepEqual(
+    stored.rows.map((row) => [String(row.date).slice(0, 10), Number(row.block)]),
+    expected,
+  );
+});
+
 test('importa las tres listas en una transacción, conserva las identidades al reordenar y retiene notas', async () => {
   const parsed = await parseRosterWorkbook(await rosterWorkbook(), ['5A', '5B', '5C']);
   const batches = parsed.courses.map((course) => ({

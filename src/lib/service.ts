@@ -127,10 +127,17 @@ const followupSaveSchema = z.object({
   visibility: z.enum(['docente', 'padres', 'direccion', 'todos']),
   title: z.string().trim().min(1, 'Escribe un título para la anotación.').max(200),
   notes: z.string().max(4000).optional().default(''),
+  goal: z.string().max(1000).optional().default(''),
+  action: z.string().max(2000).optional().default(''),
+  reviewDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.null()])
+    .optional()
+    .default(null),
+  outcome: z.string().max(4000).optional().default(''),
   resolved: z.boolean().optional().default(false),
 });
 const followupFields =
-  'id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at';
+  'id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, goal, action, review_date::text AS review_date, outcome, resolved, created_at::text AS created_at, updated_at::text AS updated_at';
 function followupFromRow(row: Record<string, unknown>): StudentFollowup {
   return {
     id: str(row.id),
@@ -142,6 +149,10 @@ function followupFromRow(row: Record<string, unknown>): StudentFollowup {
     visibility: str(row.visibility) as FollowupVisibility,
     title: str(row.title),
     notes: str(row.notes),
+    goal: str(row.goal),
+    action: str(row.action),
+    reviewDate: row.review_date ? str(row.review_date) : null,
+    outcome: str(row.outcome),
     resolved: Boolean(row.resolved),
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
@@ -2072,15 +2083,16 @@ export class RegistroService {
         date: slot.date,
         block: slot.block,
       }));
-      if (!hasLoadedCourseCalendar && weekly.length) {
+      if (weekly.length) {
         const weeklyMap = new Map(weekly.map((item) => [item.weekday, item.blocks]));
         const cursor = new Date(value.startDate + 'T12:00:00Z');
         const end = new Date(value.endDate + 'T12:00:00Z');
         for (; cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+          const date = cursor.toISOString().slice(0, 10);
+          if (hasLoadedCourseCalendar && date <= classCalendar.through) continue;
           const weekday = cursor.getUTCDay() || 7;
           const blocks = weeklyMap.get(weekday);
           if (!blocks) continue;
-          const date = cursor.toISOString().slice(0, 10);
           if (noClassDates.has(date)) continue;
           for (const block of blocks) slots.push({ date, block });
         }
@@ -2118,7 +2130,9 @@ export class RegistroService {
         startDate: value.startDate,
         endDate: value.endDate,
         calendarSource: hasLoadedCourseCalendar
-          ? 'preloaded_daily_calendar'
+          ? weekly.length
+            ? 'preloaded_daily_calendar+weekly_extension'
+            : 'preloaded_daily_calendar'
           : weekly.length
             ? 'manual_weekly'
             : 'none',
@@ -6337,7 +6351,7 @@ export class RegistroService {
         ),
         studentFollowups: await read(
           'student_followups',
-          'id,course_id,student_id,period,entry_date::text AS entry_date,kind,visibility,title,notes,resolved,created_at::text,updated_at::text',
+          'id,course_id,student_id,period,entry_date::text AS entry_date,kind,visibility,title,notes,goal,action,review_date::text AS review_date,outcome,resolved,created_at::text,updated_at::text',
         ),
         audit: await read(
           'audit_entries',
@@ -7144,11 +7158,19 @@ export class RegistroService {
         visibility text NOT NULL DEFAULT 'docente' CHECK(visibility IN ('docente','padres','direccion','todos')),
         title text NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
         notes text NOT NULL DEFAULT '',
+        goal text NOT NULL DEFAULT '',
+        action text NOT NULL DEFAULT '',
+        review_date date,
+        outcome text NOT NULL DEFAULT '',
         resolved boolean NOT NULL DEFAULT false,
         created_at timestamptz NOT NULL DEFAULT now(),
         updated_at timestamptz NOT NULL DEFAULT now(),
         FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
       );
+      ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS goal text NOT NULL DEFAULT '';
+      ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT '';
+      ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS review_date date;
+      ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS outcome text NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_student_followups_student
         ON student_followups(owner_id,course_id,student_id,entry_date DESC,created_at DESC);
     `);
@@ -7180,6 +7202,21 @@ export class RegistroService {
     await this.ensureOwner(ownerId);
     await this.ensureFollowupsTable();
     const parsed = parse(followupSaveSchema, input);
+    if (
+      parsed.kind === 'plan_refuerzo' &&
+      (!parsed.goal.trim() || !parsed.action.trim() || !parsed.reviewDate)
+    )
+      throw new AppError(
+        400,
+        'Un plan de refuerzo necesita un objetivo, una acción y una fecha de revisión.',
+      );
+    if (parsed.resolved && !parsed.outcome.trim())
+      throw new AppError(400, 'Registra el resultado antes de cerrar el seguimiento.');
+    if (parsed.reviewDate) {
+      requireDate(parsed.reviewDate);
+      if (parsed.reviewDate < parsed.entryDate)
+        throw new AppError(400, 'La fecha de revisión no puede ser anterior al seguimiento.');
+    }
     await this.requireCourse(ownerId, parsed.courseId);
     const person = (await this.roster(ownerId, parsed.courseId)).find(
       (s) => s.id === parsed.studentId,
@@ -7201,7 +7238,8 @@ export class RegistroService {
           (
             await tx.query(
               `UPDATE student_followups
-               SET period=$5, entry_date=$6::date, kind=$7, visibility=$8, title=$9, notes=$10, resolved=$11, updated_at=now()
+               SET period=$5, entry_date=$6::date, kind=$7, visibility=$8, title=$9, notes=$10,
+                   goal=$11, action=$12, review_date=$13::date, outcome=$14, resolved=$15, updated_at=now()
                WHERE id=$1 AND owner_id=$2 AND course_id=$3 AND student_id=$4
                RETURNING ${followupFields}`,
               [
@@ -7215,6 +7253,10 @@ export class RegistroService {
                 parsed.visibility,
                 parsed.title,
                 parsed.notes.trim(),
+                parsed.goal.trim(),
+                parsed.action.trim(),
+                parsed.reviewDate,
+                parsed.outcome.trim(),
                 parsed.resolved,
               ],
             )
@@ -7233,8 +7275,11 @@ export class RegistroService {
       const inserted = followupFromRow(
         (
           await tx.query(
-            `INSERT INTO student_followups(id, owner_id, course_id, student_id, period, entry_date, kind, visibility, title, notes, resolved)
-             VALUES($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10,$11)
+            `INSERT INTO student_followups(
+               id, owner_id, course_id, student_id, period, entry_date, kind, visibility,
+               title, notes, goal, action, review_date, outcome, resolved
+             )
+             VALUES($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10,$11,$12,$13::date,$14,$15)
              RETURNING ${followupFields}`,
             [
               randomUUID(),
@@ -7247,6 +7292,10 @@ export class RegistroService {
               parsed.visibility,
               parsed.title,
               parsed.notes.trim(),
+              parsed.goal.trim(),
+              parsed.action.trim(),
+              parsed.reviewDate,
+              parsed.outcome.trim(),
               parsed.resolved,
             ],
           )

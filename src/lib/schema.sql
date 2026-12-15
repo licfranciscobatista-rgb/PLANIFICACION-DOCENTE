@@ -375,11 +375,19 @@ CREATE TABLE IF NOT EXISTS student_followups (
  visibility text NOT NULL DEFAULT 'docente' CHECK(visibility IN ('docente','padres','direccion','todos')),
  title text NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
  notes text NOT NULL DEFAULT '',
+ goal text NOT NULL DEFAULT '',
+ action text NOT NULL DEFAULT '',
+ review_date date,
+ outcome text NOT NULL DEFAULT '',
  resolved boolean NOT NULL DEFAULT false,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),
  FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
 );
+ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS goal text NOT NULL DEFAULT '';
+ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT '';
+ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS review_date date;
+ALTER TABLE student_followups ADD COLUMN IF NOT EXISTS outcome text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_student_followups_student ON student_followups(owner_id,course_id,student_id,entry_date DESC,created_at DESC);
 -- Per-course MINERD level/cycle/modality & evaluation configuration, plus official center metadata.
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS education_level text;

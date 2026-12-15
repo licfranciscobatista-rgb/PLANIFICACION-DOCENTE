@@ -1552,6 +1552,7 @@ input[type='checkbox'] {
   .sidebar-section-label,
   .nav-item > span,
   .sidebar-bottom,
+  .teacher-account-text,
   .teacher > div,
   .teacher > .icon-button {
     display: none;

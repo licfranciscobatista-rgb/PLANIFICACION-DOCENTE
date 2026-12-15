@@ -341,6 +341,10 @@ test('alerta temprana explica motivos, fortalezas, focos de mejora y respeta pri
       visibility: 'docente',
       title: 'Nota privada',
       notes: 'Solo mía',
+      goal: '',
+      action: '',
+      reviewDate: null,
+      outcome: '',
       resolved: false,
       createdAt: '',
       updatedAt: '',
@@ -355,6 +359,10 @@ test('alerta temprana explica motivos, fortalezas, focos de mejora y respeta pri
       visibility: 'padres',
       title: 'Acuerdo familiar',
       notes: 'Repasar lectura',
+      goal: 'Practicar lectura con fluidez',
+      action: 'Lectura breve en familia tres veces por semana',
+      reviewDate: '2026-11-23',
+      outcome: '',
       resolved: false,
       createdAt: '',
       updatedAt: '',
@@ -369,6 +377,10 @@ test('alerta temprana explica motivos, fortalezas, focos de mejora y respeta pri
       visibility: 'direccion',
       title: 'Informe a dirección',
       notes: 'Seguimiento',
+      goal: '',
+      action: '',
+      reviewDate: null,
+      outcome: '',
       resolved: false,
       createdAt: '',
       updatedAt: '',
@@ -383,6 +395,10 @@ test('alerta temprana explica motivos, fortalezas, focos de mejora y respeta pri
       visibility: 'todos',
       title: 'Plan de refuerzo',
       notes: 'Compartido',
+      goal: 'Completar ejercicios de fracciones',
+      action: 'Práctica guiada semanal',
+      reviewDate: '2026-11-25',
+      outcome: 'Resolvió correctamente los ejercicios',
       resolved: true,
       createdAt: '',
       updatedAt: '',
@@ -432,6 +448,9 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
     visibility: 'todos',
     title: 'Reunión con la familia',
     notes: 'Acordamos práctica semanal de 20 minutos.',
+    goal: 'Mejorar fluidez lectora',
+    action: 'Practicar 20 minutos cada semana',
+    reviewDate: '2026-11-26',
   });
 
   const list = await service.studentFollowups(owner, course.id, s1!.id);
@@ -449,8 +468,22 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
     title: 'Observación interna actualizada',
     notes: 'Ya revisado',
     resolved: true,
+    outcome: 'Se revisó el cuaderno y completó las actividades.',
   });
   assert.equal(updated.resolved, true);
+  assert.equal(updated.outcome, 'Se revisó el cuaderno y completó las actividades.');
+  await assert.rejects(
+    service.saveStudentFollowup(owner, {
+      courseId: course.id,
+      studentId: s1!.id,
+      period: boot.plan.period,
+      entryDate: '2026-11-20',
+      kind: 'plan_refuerzo',
+      visibility: 'docente',
+      title: 'Plan sin estructura',
+    }),
+    /objetivo, una acción y una fecha de revisión/,
+  );
 
   const withBenchmark = await service.report(owner, course.id, s1!.id, boot.plan.period, {
     includeBenchmark: true,
@@ -516,4 +549,5 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
     exported.studentFollowups.map((row) => row.id),
     [savedFamily.id],
   );
+  assert.equal(exported.studentFollowups[0]?.goal, 'Mejorar fluidez lectora');
 });

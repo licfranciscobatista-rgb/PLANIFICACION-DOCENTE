@@ -637,8 +637,17 @@ export async function buildStudentFamilyPdf(input: {
         color: C_INK,
       });
       y -= 11;
-      if (item.notes) {
-        for (const line of wrapText(item.notes, regular, 7.6, CONTENT_W, 2)) {
+      const details = [
+        item.goal ? `Objetivo: ${item.goal}` : '',
+        item.action ? `Apoyo acordado: ${item.action}` : '',
+        item.reviewDate ? `Revisión: ${fmtDate(item.reviewDate)}` : '',
+        item.outcome ? `Resultado: ${item.outcome}` : '',
+        item.notes,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      if (details) {
+        for (const line of wrapText(details, regular, 7.6, CONTENT_W, 3)) {
           page.drawText(line, { x: M + 8, y, size: 7.6, font: regular, color: C_MUTED });
           y -= 10;
         }

@@ -8,7 +8,8 @@ import path from 'node:path';
 const port = Number(process.env.UI_PORT || 3210);
 const databaseRoot = path.join(os.tmpdir(), 'registro-docente-ui');
 const databaseName = 'pantallas';
-if (!process.env.TEST_WORKER_INDEX) rmSync(path.join(databaseRoot, databaseName), { recursive: true, force: true });
+if (!process.env.TEST_WORKER_INDEX)
+  rmSync(path.join(databaseRoot, databaseName), { recursive: true, force: true });
 
 export default defineConfig({
   testDir: 'tests/ui',
@@ -37,6 +38,7 @@ export default defineConfig({
       DEMO_TODAY: '2026-11-18',
       DEMO_DATABASE_ROOT: databaseRoot,
       DEMO_DATABASE_PATH: databaseName,
+      APP_URL: `http://127.0.0.1:${port}`,
     },
   },
 });

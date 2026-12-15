@@ -113,6 +113,30 @@ const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'history', label: 'Historial y respaldo', icon: History },
   { id: 'settings', label: 'Plan de evaluación', icon: Settings2 },
 ];
+const viewValues = new Set<View>([
+  'home',
+  'general',
+  'courses',
+  'course-config',
+  'timetable',
+  'teacher-profile',
+  'students-general',
+  'student-profile',
+  'attendance',
+  'behavior',
+  'attendance-summary',
+  'attendance-weekly',
+  'grades',
+  'quick-grades',
+  'recovery',
+  'activities',
+  'students',
+  'reports',
+  'executive-report',
+  'history',
+  'settings',
+  'account',
+]);
 export default function RegistroApp({
   demo,
   teacherName = 'Docente de prueba',
@@ -162,6 +186,42 @@ export default function RegistroApp({
   const [planTargetPeriod, setPlanTargetPeriod] = useState('');
   const [registerDate, setRegisterDate] = useState('');
   const [registerBlock, setRegisterBlock] = useState(1);
+  useEffect(() => {
+    const applyLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const requestedView = params.get('view');
+      if (requestedView && viewValues.has(requestedView as View)) {
+        const nextView = requestedView === 'behavior' ? 'attendance' : (requestedView as View);
+        setView(nextView);
+        setCoursesOpen(['courses', 'course-config'].includes(nextView));
+        setTeacherOpen(['teacher-profile', 'timetable'].includes(nextView));
+        setStudentsOpen(['students-general', 'students', 'student-profile'].includes(nextView));
+        setAttendanceOpen(
+          ['attendance', 'attendance-summary', 'attendance-weekly'].includes(nextView),
+        );
+        setActivitiesOpen(nextView === 'activities');
+        setGradesOpen(
+          ['settings', 'grades', 'quick-grades', 'general', 'recovery'].includes(nextView),
+        );
+      } else {
+        setView(initialView);
+      }
+      const requestedCourse = params.get('course');
+      if (requestedCourse) setCourseId(requestedCourse);
+      else setCourseId('');
+      const requestedStudent = params.get('student');
+      if (requestedStudent) setProfileStudentId(requestedStudent);
+      else setProfileStudentId('');
+      const requestedReportStudent = params.get('reportStudent');
+      if (requestedReportStudent) setReportStudentId(requestedReportStudent);
+      else setReportStudentId('');
+      const requestedPeriod = params.get('period');
+      if (requestedPeriod) setActivityPeriod(requestedPeriod);
+    };
+    applyLocation();
+    window.addEventListener('popstate', applyLocation);
+    return () => window.removeEventListener('popstate', applyLocation);
+  }, [initialView]);
   const data = boot.data;
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
   const globalView =
@@ -242,10 +302,54 @@ export default function RegistroApp({
     query.addEventListener('change', collapse);
     return () => query.removeEventListener('change', collapse);
   }, []);
-  function go(v: View, id?: string) {
+  useEffect(() => {
+    const closeMenus = () => {
+      setCoursesOpen(false);
+      setTeacherOpen(false);
+      setStudentsOpen(false);
+      setAttendanceOpen(false);
+      setActivitiesOpen(false);
+      setGradesOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenus();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (window.matchMedia('(max-width: 800px)').matches) {
+        const target = event.target as Element;
+        if (!target.closest('.nav-group') && !target.closest('.brand-button')) closeMenus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, []);
+  function go(
+    v: View,
+    id?: string,
+    context?: { studentId?: string; reportStudentId?: string; period?: string },
+  ) {
     if (id) setCourseId(id);
-    setReportStudentId('');
+    if (context?.studentId !== undefined) setProfileStudentId(context.studentId);
+    if (context?.reportStudentId !== undefined) setReportStudentId(context.reportStudentId);
+    if (context?.reportStudentId === undefined) setReportStudentId('');
+    if (context?.period) setActivityPeriod(context.period);
     setView(v);
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', v);
+    const nextCourseId = id || courseId;
+    if (nextCourseId) url.searchParams.set('course', nextCourseId);
+    else url.searchParams.delete('course');
+    if (context?.studentId) url.searchParams.set('student', context.studentId);
+    else url.searchParams.delete('student');
+    if (context?.reportStudentId) url.searchParams.set('reportStudent', context.reportStudentId);
+    else url.searchParams.delete('reportStudent');
+    if (context?.period) url.searchParams.set('period', context.period);
+    else url.searchParams.delete('period');
+    if (url.href !== window.location.href) window.history.pushState({}, '', url);
     const compact = window.matchMedia('(max-width: 800px)').matches;
     setCoursesOpen(!compact && ['courses', 'course-config'].includes(v));
     setTeacherOpen(!compact && ['teacher-profile', 'timetable'].includes(v));
@@ -261,8 +365,7 @@ export default function RegistroApp({
   }
   function openStudentProfile(targetCourseId: string, studentId: string) {
     setProfileReturnView(view === 'students' ? 'students' : 'students-general');
-    setProfileStudentId(studentId);
-    go('student-profile', targetCourseId);
+    go('student-profile', targetCourseId, { studentId });
   }
   function toggleNavGroup(
     group: 'courses' | 'teacher' | 'students' | 'attendance' | 'activities' | 'grades',
@@ -1086,10 +1189,14 @@ export default function RegistroApp({
                     activePeriod={data.plan.period}
                     teacherProfile={data.teacherProfile}
                     onBack={() => go(profileReturnView)}
-                    onSelectStudent={setProfileStudentId}
+                    onSelectStudent={(studentId) => {
+                      setProfileStudentId(studentId);
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('student', studentId);
+                      window.history.pushState({}, '', url);
+                    }}
                     onOpenReport={() => {
-                      go('reports', course.id);
-                      setReportStudentId(profileStudentId);
+                      go('reports', course.id, { reportStudentId: profileStudentId });
                     }}
                     onOpenExecutiveReport={() => go('executive-report', course.id)}
                   />

@@ -19,10 +19,12 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { apiGet, useRemote } from '@/lib/client';
+import { apiGet, apiPost, errorText, useRemote } from '@/lib/client';
 import type {
   Course,
   EvaluationPlan,
+  FollowupKind,
+  FollowupVisibility,
   StudentFollowup,
   StudentReport,
   TeacherProfile,
@@ -59,6 +61,16 @@ const formatNumber = (value: number | null) =>
 const formatDate = (value: string) => {
   const [year, month, day] = value.split('-');
   return day && month && year ? `${day}/${month}/${year}` : value;
+};
+const schoolToday = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santo_Domingo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
 };
 const shortDate = new Intl.DateTimeFormat('es-DO', {
   day: 'numeric',
@@ -696,9 +708,13 @@ function StudentProfileContent({
               {audience !== 'padres' && (
                 <StudentPedagogicalLog
                   report={report}
+                  courseId={course.id}
+                  studentId={student.id}
                   followups={visibleFollowups}
                   loading={followupsRemote.loading}
                   error={followupsRemote.error}
+                  canManage={audience === 'docente'}
+                  onReload={followupsRemote.reload}
                 />
               )}
             </>
@@ -887,20 +903,181 @@ type PedagogicalLogEntry = {
   source: string;
   title: string;
   detail: string;
+  followup?: StudentFollowup;
 };
 
 function StudentPedagogicalLog({
   report,
+  courseId,
+  studentId,
   followups,
   loading,
   error,
+  canManage,
+  onReload,
 }: {
   report: StudentReport;
+  courseId: string;
+  studentId: string;
   followups: StudentFollowup[];
   loading: boolean;
   error: string;
+  canManage: boolean;
+  onReload: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [entryDate, setEntryDate] = useState(schoolToday);
+  const [kind, setKind] = useState<FollowupKind>('nota_docente');
+  const [visibility, setVisibility] = useState<FollowupVisibility>('docente');
+  const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
+  const [goal, setGoal] = useState('');
+  const [plannedAction, setPlannedAction] = useState('');
+  const [reviewDate, setReviewDate] = useState('');
+  const [outcome, setOutcome] = useState('');
+  const [resolved, setResolved] = useState(false);
+  const [closeOnSave, setCloseOnSave] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState('');
+  const [saveMessage, setSaveMessage] = useState('');
+
+  async function saveFollowup(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      setSaveError('Escribe un título para la anotación.');
+      return;
+    }
+    if (kind === 'plan_refuerzo' && (!goal.trim() || !plannedAction.trim() || !reviewDate)) {
+      setSaveError('Un plan de refuerzo necesita un objetivo, una acción y una fecha de revisión.');
+      return;
+    }
+    if (reviewDate && reviewDate < entryDate) {
+      setSaveError('La fecha de revisión no puede ser anterior al seguimiento.');
+      return;
+    }
+    const willResolve = resolved || closeOnSave;
+    if (willResolve && !outcome.trim()) {
+      setSaveError('Registra el resultado antes de cerrar el seguimiento.');
+      return;
+    }
+
+    setSaving(true);
+    setSaveError('');
+    setSaveMessage('');
+    const successMessage = closeOnSave
+      ? 'Seguimiento cerrado con resultado.'
+      : editingId
+        ? 'Seguimiento actualizado.'
+        : 'Seguimiento guardado.';
+    try {
+      await apiPost<StudentFollowup>('save-student-followup', {
+        ...(editingId ? { id: editingId } : {}),
+        courseId,
+        studentId,
+        period: report.plan.period,
+        entryDate,
+        kind,
+        visibility,
+        title: cleanTitle,
+        notes: notes.trim(),
+        goal: goal.trim(),
+        action: plannedAction.trim(),
+        reviewDate: reviewDate || null,
+        outcome: outcome.trim(),
+        resolved: willResolve,
+      });
+      setEditingId(null);
+      setTitle('');
+      setNotes('');
+      setGoal('');
+      setPlannedAction('');
+      setReviewDate('');
+      setOutcome('');
+      setResolved(false);
+      setCloseOnSave(false);
+      setFormOpen(false);
+      setSaveMessage(successMessage);
+      onReload();
+    } catch (cause) {
+      setSaveError(errorText(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function editFollowup(followup: StudentFollowup, close = false) {
+    setEditingId(followup.id);
+    setEntryDate(followup.entryDate);
+    setKind(followup.kind);
+    setVisibility(followup.visibility);
+    setTitle(followup.title);
+    setNotes(followup.notes);
+    setGoal(followup.goal);
+    setPlannedAction(followup.action);
+    setReviewDate(followup.reviewDate ?? '');
+    setOutcome(followup.outcome);
+    setResolved(followup.resolved || close);
+    setCloseOnSave(close);
+    setFormOpen(true);
+    setSaveError('');
+    setSaveMessage(close ? 'Añade el resultado de la revisión para cerrar este seguimiento.' : '');
+  }
+
+  function startNewFollowup() {
+    setEditingId(null);
+    setEntryDate(schoolToday());
+    setKind('nota_docente');
+    setVisibility('docente');
+    setTitle('');
+    setNotes('');
+    setGoal('');
+    setPlannedAction('');
+    setReviewDate('');
+    setOutcome('');
+    setResolved(false);
+    setCloseOnSave(false);
+    setSaveError('');
+    setSaveMessage('');
+    setFormOpen(true);
+  }
+
+  async function toggleResolved(followup: StudentFollowup) {
+    if (!followup.resolved) {
+      editFollowup(followup, true);
+      return;
+    }
+    setResolvingId(followup.id);
+    setSaveError('');
+    setSaveMessage('');
+    try {
+      await apiPost<StudentFollowup>('save-student-followup', {
+        id: followup.id,
+        courseId: followup.courseId,
+        studentId: followup.studentId,
+        period: followup.period,
+        entryDate: followup.entryDate,
+        kind: followup.kind,
+        visibility: followup.visibility,
+        title: followup.title,
+        notes: followup.notes,
+        goal: followup.goal,
+        action: followup.action,
+        reviewDate: followup.reviewDate,
+        outcome: followup.outcome,
+        resolved: false,
+      });
+      setSaveMessage('Seguimiento reabierto.');
+      onReload();
+    } catch (cause) {
+      setSaveError(errorText(cause));
+    } finally {
+      setResolvingId(null);
+    }
+  }
 
   const entries = useMemo<PedagogicalLogEntry[]>(() => {
     const categories = new Map([
@@ -957,9 +1134,17 @@ function StudentPedagogicalLog({
       period: item.period,
       source: FOLLOWUP_KIND_LABELS[item.kind],
       title: item.title,
-      detail: [item.notes.trim(), FOLLOWUP_VISIBILITY_LABELS[item.visibility]]
+      detail: [
+        item.goal.trim() ? `Objetivo: ${item.goal.trim()}` : '',
+        item.action.trim() ? `Acción: ${item.action.trim()}` : '',
+        item.reviewDate ? `Revisión: ${formatDate(item.reviewDate)}` : '',
+        item.outcome.trim() ? `Resultado: ${item.outcome.trim()}` : '',
+        item.notes.trim(),
+        FOLLOWUP_VISIBILITY_LABELS[item.visibility],
+      ]
         .filter(Boolean)
         .join(' · '),
+      followup: item,
     }));
 
     return [...daily, ...grades, ...legacyNotes].sort(
@@ -975,11 +1160,166 @@ function StudentPedagogicalLog({
         <div>
           <h2 id="student-followups-title">Bitácora de seguimiento pedagógico</h2>
           <p className="muted">
-            Recopila registros de asistencia, valoración diaria, calificaciones y notas previas.
-            Esta vista no crea ni modifica datos.
+            Recopila registros de asistencia, valoración diaria, calificaciones y notas previas. Las
+            anotaciones se mantienen separadas de las calificaciones oficiales.
           </p>
         </div>
+        {canManage && (
+          <button
+            type="button"
+            className="button secondary"
+            aria-expanded={formOpen}
+            onClick={() => (formOpen && !editingId ? setFormOpen(false) : startNewFollowup())}
+          >
+            {formOpen && !editingId ? 'Cancelar' : 'Añadir seguimiento'}
+          </button>
+        )}
       </div>
+
+      {canManage && formOpen && (
+        <form className="followup-form" onSubmit={(event) => void saveFollowup(event)}>
+          <h3>{editingId ? 'Editar seguimiento' : 'Nuevo seguimiento'}</h3>
+          <div className="form-grid followup-form-grid">
+            <label>
+              Fecha
+              <input
+                type="date"
+                required
+                value={entryDate}
+                onChange={(event) => setEntryDate(event.target.value)}
+              />
+            </label>
+            <label>
+              Tipo de seguimiento
+              <select
+                value={kind}
+                onChange={(event) => setKind(event.target.value as FollowupKind)}
+              >
+                {Object.entries(FOLLOWUP_KIND_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Visibilidad
+              <select
+                value={visibility}
+                onChange={(event) => setVisibility(event.target.value as FollowupVisibility)}
+              >
+                {Object.entries(FOLLOWUP_VISIBILITY_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            Título
+            <input
+              required
+              maxLength={200}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Ej.: Acordar apoyo para completar las actividades"
+            />
+          </label>
+          <label>
+            Observación o acuerdo
+            <textarea
+              maxLength={4000}
+              rows={3}
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              placeholder="Describe el contexto, el acuerdo o el apoyo realizado."
+            />
+          </label>
+          <label>
+            Objetivo
+            <textarea
+              maxLength={1000}
+              rows={2}
+              value={goal}
+              onChange={(event) => setGoal(event.target.value)}
+              placeholder="¿Qué progreso se espera observar?"
+              required={kind === 'plan_refuerzo'}
+            />
+          </label>
+          <label>
+            Acción o apoyo acordado
+            <textarea
+              maxLength={2000}
+              rows={2}
+              value={plannedAction}
+              onChange={(event) => setPlannedAction(event.target.value)}
+              placeholder="¿Qué hará el docente, el estudiante o la familia?"
+              required={kind === 'plan_refuerzo'}
+            />
+          </label>
+          <label>
+            Fecha de revisión
+            <input
+              type="date"
+              min={entryDate}
+              value={reviewDate}
+              onChange={(event) => setReviewDate(event.target.value)}
+              required={kind === 'plan_refuerzo'}
+            />
+          </label>
+          <label>
+            Resultado de revisión
+            <textarea
+              maxLength={4000}
+              rows={2}
+              value={outcome}
+              onChange={(event) => setOutcome(event.target.value)}
+              placeholder="Registra qué cambió al revisar el objetivo."
+              required={resolved || closeOnSave}
+            />
+          </label>
+          {(resolved || closeOnSave) && (
+            <p className="muted">Este seguimiento se cerrará al guardar el resultado.</p>
+          )}
+          <p className="muted">
+            La visibilidad define si la anotación aparece en informes para la familia o Dirección.
+            Por defecto, queda privada para el docente.
+          </p>
+          <div className="toolbar">
+            <button type="submit" className="button primary" disabled={saving || !title.trim()}>
+              {saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Guardar seguimiento'}
+            </button>
+            {editingId && (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={saving}
+                onClick={() => {
+                  setFormOpen(false);
+                  setEditingId(null);
+                  setResolved(false);
+                  setCloseOnSave(false);
+                }}
+              >
+                Cancelar edición
+              </button>
+            )}
+            <span className="muted">Período {report.plan.period}</span>
+          </div>
+        </form>
+      )}
+
+      {saveError && (
+        <div className="notice error" role="alert">
+          {saveError}
+        </div>
+      )}
+      {saveMessage && (
+        <div className="notice success" role="status">
+          {saveMessage}
+        </div>
+      )}
 
       {error && (
         <div className="notice warning" role="status">
@@ -992,14 +1332,52 @@ function StudentPedagogicalLog({
       {!loading && shownEntries.length > 0 && (
         <ul className="followup-list">
           {shownEntries.map((entry) => (
-            <li key={entry.id} className="followup-item">
+            <li
+              key={entry.id}
+              className={'followup-item' + (entry.followup?.resolved ? ' is-resolved' : '')}
+            >
               <div className="followup-item-top">
                 <div className="followup-badges">
                   <span className="pill">{entry.source}</span>
                   <span className="muted">
                     {formatDate(entry.date)} · {entry.period}
                   </span>
+                  {entry.followup && (
+                    <span className="pill">
+                      {entry.followup.resolved ? 'Resuelto' : 'Pendiente'}
+                    </span>
+                  )}
+                  {entry.followup?.reviewDate &&
+                    !entry.followup.resolved &&
+                    entry.followup.reviewDate < schoolToday() && (
+                      <span className="pill">Revisión vencida</span>
+                    )}
                 </div>
+                {canManage && entry.followup && (
+                  <div className="followup-actions">
+                    <button
+                      type="button"
+                      className="text-button"
+                      aria-label={`Editar seguimiento: ${entry.title}`}
+                      onClick={() => editFollowup(entry.followup!)}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button"
+                      aria-label={`${entry.followup.resolved ? 'Reabrir' : 'Cerrar con resultado'}: ${entry.title}`}
+                      disabled={resolvingId === entry.followup.id}
+                      onClick={() => void toggleResolved(entry.followup!)}
+                    >
+                      {resolvingId === entry.followup.id
+                        ? 'Guardando…'
+                        : entry.followup.resolved
+                          ? 'Reabrir'
+                          : 'Cerrar con resultado'}
+                    </button>
+                  </div>
+                )}
               </div>
               <h3>{entry.title}</h3>
               {entry.detail && <p>{entry.detail}</p>}

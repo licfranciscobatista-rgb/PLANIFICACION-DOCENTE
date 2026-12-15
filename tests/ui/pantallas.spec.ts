@@ -141,3 +141,100 @@ for (const pantalla of PANTALLAS) {
     expect(errores, 'errores en la consola').toEqual([]);
   });
 }
+
+test('flujo diario: historial, sesión futura y asistencia antes de valorar', async ({ page }) => {
+  const errores: string[] = [];
+  await abrirApp(page, errores);
+
+  const abierta = await irA(page, {
+    archivo: 'asistencia-diaria',
+    grupo: 'Asistencia',
+    boton: 'Registro diario',
+  });
+  test.skip(!abierta, 'El registro diario está desactivado.');
+  await expect
+    .poll(() => page.evaluate(() => new URL(location.href).searchParams.get('view')))
+    .toBe('attendance');
+
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Tu clase comienza aquí.' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => new URL(location.href).searchParams.get('view')))
+    .toBeNull();
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Registro de la clase' })).toBeVisible();
+
+  const courseLabel = await page.locator('.section-heading .eyebrow').innerText();
+  const courseCode = courseLabel.split('·').at(-1)?.trim();
+  expect(courseCode).toBeTruthy();
+
+  const date = page.locator('input[type="date"]');
+  await date.fill('2026-11-19');
+  await expect(page.locator('.notice')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Todos presentes' })).toBeDisabled();
+  await page.getByRole('tab', { name: /2 · Participación y comportamiento/ }).click();
+  await expect(page.getByRole('spinbutton', { name: /Participación/ }).first()).toBeDisabled();
+
+  await date.fill('2026-11-18');
+  const changeBlock = page.getByRole('button', { name: 'Cambiar', exact: true });
+  if (await changeBlock.isVisible()) await changeBlock.click();
+  const block = page.getByRole('combobox', { name: `Bloque de ${courseCode}` });
+  await block.selectOption('3');
+
+  await page.getByRole('tab', { name: /1 · Asistencia/ }).click();
+  await expect(page.getByRole('button', { name: 'Revisar y confirmar' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Todos presentes' }).click();
+  await page.getByRole('button', { name: 'Revisar y confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar asistencia' }).click();
+  await expect(page.getByText(/^Asistencia confirmada ·/)).toBeVisible();
+
+  await page.getByRole('tab', { name: /2 · Participación y comportamiento/ }).click();
+  const participation = page.getByRole('spinbutton', { name: /Participación/ }).first();
+  await expect(participation).toBeEnabled();
+  const studentName = (await participation.getAttribute('aria-label'))?.replace(
+    'Participación ',
+    '',
+  );
+  expect(studentName).toBeTruthy();
+  await participation.fill('8');
+  await page.getByRole('spinbutton', { name: `Comportamiento ${studentName}` }).fill('9');
+  await page.getByRole('spinbutton', { name: `Disciplina ${studentName}` }).fill('10');
+  await expect(page.getByText('Guardado en la cuenta')).toBeVisible();
+
+  expect(errores, 'errores en la consola').toEqual([]);
+});
+
+test('la bitácora permite guardar y resolver un seguimiento docente', async ({ page }) => {
+  const errores: string[] = [];
+  await abrirApp(page, errores);
+
+  const abierta = await irA(page, {
+    archivo: 'estudiantes-lista',
+    grupo: 'Estudiantes',
+    boton: 'Lista general',
+  });
+  test.skip(!abierta, 'La lista de estudiantes está desactivada.');
+  await page.locator('.student-profile-link').first().click();
+  await expect(
+    page.getByRole('heading', { name: 'Bitácora de seguimiento pedagógico' }),
+  ).toBeVisible();
+
+  const title = 'Seguimiento docente de prueba';
+  await page.getByRole('button', { name: 'Añadir seguimiento' }).click();
+  await page.getByLabel('Tipo de seguimiento').selectOption('plan_refuerzo');
+  await expect(page.getByLabel('Visibilidad')).toHaveValue('docente');
+  await page.getByLabel('Título', { exact: true }).fill(title);
+  await page.getByLabel('Observación o acuerdo').fill('Revisar el avance en la próxima clase.');
+  await page.getByLabel('Objetivo').fill('Completar ejercicios de fracciones.');
+  await page.getByLabel('Acción o apoyo acordado').fill('Práctica guiada semanal.');
+  await page.getByLabel('Fecha de revisión').fill('2027-01-15');
+  await page.getByRole('button', { name: 'Guardar seguimiento' }).click();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+
+  await page.getByRole('button', { name: `Cerrar con resultado: ${title}` }).click();
+  await page.getByLabel('Resultado de revisión').fill('Completó los ejercicios con apoyo.');
+  await page.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(page.getByRole('button', { name: `Reabrir: ${title}` })).toBeVisible();
+  await expect(page.getByText('Seguimiento cerrado con resultado.')).toBeVisible();
+  expect(errores, 'errores en la consola').toEqual([]);
+});
