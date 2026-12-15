@@ -669,7 +669,6 @@ html[data-theme='dark'] .activity-subtabs button.selected {
   color: #9adacc;
   border-color: #3f766c;
 }
-html[data-theme='dark'] .rubric-reference-note,
 html[data-theme='dark'] .weekly-register-note,
 html[data-theme='dark'] .monthly-register-legend {
   color: #acbabc;
@@ -696,12 +695,6 @@ html[data-theme='dark'] .monthly-register-fields {
 html[data-theme='dark'] .monthly-register-legend,
 html[data-theme='dark'] .monthly-register-signature {
   color: #aebfbc;
-}
-html[data-theme='dark'] .rubric-level-row td,
-html[data-theme='dark'] .rubric-level-row th {
-  background: #192327;
-  color: #dce7e8;
-  border-color: #354449;
 }
 html[data-theme='dark'] .course-prototype-shell,
 html[data-theme='dark'] .activity-flow-page {
