@@ -1080,7 +1080,12 @@ export default function RegistroApp({
                 {view === 'general' && (
                   <TeacherLedgerPanel onOpenCapture={(id) => go('quick-grades', id)} />
                 )}
-                {view === 'recovery' && course && <RecoveryPanel course={course} />}
+                {view === 'recovery' && course && (
+                  <RecoveryPanel
+                    course={course}
+                    onConfigureCourse={() => go('course-config', course.id)}
+                  />
+                )}
                 {view === 'attendance' && course && (
                   <AttendancePanel
                     course={course}

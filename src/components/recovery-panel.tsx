@@ -27,7 +27,13 @@ const PERIOD_TO_FIELD: Record<RecoveryPeriodKey, RpField> = {
   P4: 'rp4',
 };
 
-export default function RecoveryPanel({ course }: { course: Course }) {
+export default function RecoveryPanel({
+  course,
+  onConfigureCourse,
+}: {
+  course: Course;
+  onConfigureCourse?: () => void;
+}) {
   const profile = useEvaluationProfile();
   const remote = useRemote<CourseAnnualRecoverySummary>('annual-recovery', {
     courseId: course.id,
@@ -196,6 +202,20 @@ export default function RecoveryPanel({ course }: { course: Course }) {
         </div>
       </div>
 
+      {!course.educationLevel && (
+        <div className="notice warning" role="status">
+          <span>
+            Este curso aún no tiene nivel MINERD asignado (Inicial, Primaria o Secundaria). Asígnalo
+            para aplicar automáticamente su mínimo oficial (65 en Primaria, 70 en Secundaria), su
+            escala y las columnas de Completivo y Extraordinario cuando corresponda.
+          </span>
+          {onConfigureCourse && (
+            <button type="button" className="button secondary" onClick={onConfigureCourse}>
+              Configurar nivel del curso
+            </button>
+          )}
+        </div>
+      )}
       {remote.loading && !liveSummary && (
         <div className="loading-state">
           <LoaderCircle className="spin" /> Calculando sábana anual de {course.code}…

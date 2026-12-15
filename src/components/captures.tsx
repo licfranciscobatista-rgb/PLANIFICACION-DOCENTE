@@ -782,6 +782,7 @@ function AttendanceCapture({
     initial.session.assessmentRevision,
   );
   const captureModeKey = 'attendance-mode:' + sessionKey;
+  const profile = useEvaluationProfile();
   const [sessionRevision, setSessionRevision] = useState(initial.session.revision);
   const [captureMode, setCaptureMode] = useState<'attendance' | 'behavior'>(mode);
   const [search, setSearch] = useState('');
@@ -1551,8 +1552,9 @@ function AttendanceCapture({
               valoraciones completas
               <small>
                 {' '}
-                · El plan define el porcentaje de cada dimensión dentro de los 15 puntos del
-                período.
+                {profile.periodGrade === 'weighted_categories'
+                  ? '· El plan define el porcentaje de cada dimensión dentro de los 15 puntos del período.'
+                  : '· Valoración cualitativa del bloque (D · A · P · R) para seguimiento del estudiante.'}
               </small>
             </span>
             <div className="toolbar">
