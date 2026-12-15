@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { formatReportTimestamp } from '@/lib/school-clock';
 import {
   Bar,
   BarChart,
@@ -230,7 +231,10 @@ function StudentReportPanel({
         <div>
           <p className="eyebrow">Seguimiento individual · {plan.period}</p>
           <h2 id="student-report-title">Informe por estudiante</h2>
-          <p className="muted">Asistencia, comportamiento y evaluación de {course.code}.</p>
+          <p className="muted">
+            Asistencia, comportamiento y evaluación de {course.code} · Emitido:{' '}
+            <strong>{formatReportTimestamp()}</strong>.
+          </p>
         </div>
         <div className="toolbar">
           <button

@@ -48,6 +48,12 @@ import { ActivityWorkspace } from './activity-workspace';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { defaultEvaluationProfile, quickCaptureEnabled } from '@/lib/evaluation-profile';
 import { defaultProfileForLevel, getEducationLevelSpec } from '@/lib/minerd';
+import {
+  activeSchoolBlock,
+  DEFAULT_SCHOOL_TIMEZONE,
+  formatSchoolDateShort,
+  formatSchoolTime,
+} from '@/lib/school-clock';
 import { EvaluationProfileContext } from './evaluation-profile-context';
 import { EvaluationProfilePanel } from './evaluation-profile-panel';
 import { SpecificCompetenciesPanel } from './specific-competencies-panel';
@@ -896,6 +902,11 @@ export default function RegistroApp({
               </strong>
             </div>
             <div className="topbar-right">
+              <SchoolClockPill
+                courses={data?.courses ?? []}
+                onOpenTimetable={() => go('timetable')}
+                onOpenAttendance={(cid) => go('attendance', cid)}
+              />
               <button
                 type="button"
                 className="quick-jump-trigger"
@@ -1043,8 +1054,11 @@ export default function RegistroApp({
                       courses={data.courses}
                       onOpenCourse={(id) => go('students', id)}
                       onOpenProfile={openStudentProfile}
+                      onReload={boot.reload}
                     />
-                    <RosterWorkbookImportPanel courses={data.courses} onChange={boot.reload} />
+                    <div id="roster-workbook-import-anchor">
+                      <RosterWorkbookImportPanel courses={data.courses} onChange={boot.reload} />
+                    </div>
                   </>
                 )}
                 {view === 'home' && course && (
@@ -1269,7 +1283,7 @@ export default function RegistroApp({
         </div>
         {quickJumpOpen && (
           <div
-            className="modal-backdrop"
+            className="modal-backdrop workflow-fullscreen-backdrop"
             role="presentation"
             onClick={(event) => {
               if (event.target === event.currentTarget) setQuickJumpOpen(false);
@@ -1706,6 +1720,7 @@ function Home({
         </div>
       </section>
       <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
+      <OnboardingChecklist data={data} go={go} scheduleConfigured={scheduleConfigured} />
       <div className="metrics home-metrics">
         <button
           type="button"
@@ -2113,17 +2128,219 @@ function OverdueActivitiesPanel({
     </>
   );
 }
+function SchoolClockPill({
+  courses,
+  onOpenTimetable,
+  onOpenAttendance,
+}: {
+  courses: Course[];
+  onOpenTimetable: () => void;
+  onOpenAttendance: (courseId: string) => void;
+}) {
+  const [now, setNow] = useState<Date | null>(null);
+  const timetable = useRemote<TeacherTimetable>('/api/registro?action=teacher-timetable');
+
+  useEffect(() => {
+    setNow(new Date());
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const active = now
+    ? activeSchoolBlock(now, timetable.data, courses, DEFAULT_SCHOOL_TIMEZONE)
+    : null;
+  const timeText = now ? formatSchoolTime(now, DEFAULT_SCHOOL_TIMEZONE) : '--:--:--';
+  const dateText = now ? formatSchoolDateShort(now, DEFAULT_SCHOOL_TIMEZONE) : '';
+
+  return (
+    <button
+      type="button"
+      className={'school-clock-pill' + (active?.courseCode ? ' in-class' : '')}
+      title={
+        active
+          ? `Hora escolar (${DEFAULT_SCHOOL_TIMEZONE}) · Bloque ${active.block} (${active.startTime}–${active.endTime}) · quedan ${active.minutesLeft} min`
+          : `Reloj escolar (${DEFAULT_SCHOOL_TIMEZONE}) · ${dateText}. Haz clic para abrir Mi jornada.`
+      }
+      onClick={() => {
+        if (active?.courseId) {
+          onOpenAttendance(active.courseId);
+        } else {
+          onOpenTimetable();
+        }
+      }}
+    >
+      <Clock3 size={14} />
+      <span className="school-clock-time">{timeText}</span>
+      <span className="school-clock-tz">RD</span>
+      {active?.courseCode ? (
+        <span className="school-clock-block">
+          B{active.block} · {active.courseCode} ({active.minutesLeft}m)
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function OnboardingChecklist({
+  data,
+  go,
+  scheduleConfigured,
+}: {
+  data: Bootstrap;
+  go: (view: View, id?: string) => void;
+  scheduleConfigured: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const profileReady = Boolean(
+    data.teacherProfile.fullName.trim() && data.teacherProfile.schoolName.trim(),
+  );
+  const coursesWithMinerd = data.courses.filter((c) => Boolean(c.educationLevel)).length;
+  const coursesReady = data.courses.length > 0 && coursesWithMinerd === data.courses.length;
+  const studentsReady = data.courses.some((c) => c.students.length > 0);
+  const steps = [
+    {
+      id: 'profile',
+      done: profileReady && scheduleConfigured,
+      label: 'Perfil docente y Mi jornada',
+      detail: !profileReady
+        ? 'Completa tu centro educativo y datos MINERD'
+        : !scheduleConfigured
+          ? 'Asigna tus bloques en Mi jornada para ver tus clases de hoy'
+          : 'Listo',
+      action: () => go(profileReady ? 'timetable' : 'teacher-profile'),
+    },
+    {
+      id: 'courses',
+      done: coursesReady,
+      label: 'Nivel MINERD en tus cursos',
+      detail: coursesReady
+        ? 'Todos tus cursos tienen nivel configurado'
+        : `${coursesWithMinerd}/${data.courses.length} cursos con nivel y escala MINERD`,
+      action: () => go('courses'),
+    },
+    {
+      id: 'students',
+      done: studentsReady,
+      label: 'Cargar lista de estudiantes',
+      detail: studentsReady ? 'Matrícula cargada' : 'Añade o importa los estudiantes de tus cursos',
+      action: () => go('students-general'),
+    },
+    {
+      id: 'period',
+      done: data.plan.status === 'confirmed',
+      label: `Revisar período activo (${data.plan.period})`,
+      detail:
+        data.plan.status === 'confirmed'
+          ? 'Período confirmado'
+          : 'Confirma fechas y reglas del período cuando estés listo',
+      action: () => go('settings'),
+    },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+  if (doneCount === steps.length) return null;
+
+  return (
+    <section className="home-onboarding-card" aria-label="Primeros pasos de configuración">
+      <div className="home-onboarding-head">
+        <div>
+          <strong>
+            Primeros pasos ({doneCount}/{steps.length})
+          </strong>
+          <span className="muted">
+            {' '}
+            · Completa tu configuración inicial para aprovechar el horario y las normas MINERD.
+          </span>
+        </div>
+        <button
+          type="button"
+          className="text-button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? 'Ocultar' : 'Ver guía'}
+        </button>
+      </div>
+      {open && (
+        <div className="home-onboarding-list">
+          {steps.map((step) => (
+            <button
+              key={step.id}
+              type="button"
+              className={'home-onboarding-item' + (step.done ? ' done' : '')}
+              onClick={step.action}
+            >
+              <span className="home-onboarding-check" aria-hidden="true">
+                {step.done ? <Check size={13} /> : null}
+              </span>
+              <div>
+                <strong>{step.label}</strong>
+                <small>{step.detail}</small>
+              </div>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function StudentDirectory({
   courses,
   onOpenCourse,
   onOpenProfile,
+  onReload,
 }: {
   courses: Course[];
   onOpenCourse: (courseId: string) => void;
   onOpenProfile: (courseId: string, studentId: string) => void;
+  onReload: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [courseFilter, setCourseFilter] = useState('all');
+  const [addOpen, setAddOpen] = useState(false);
+  const [newCourseId, setNewCourseId] = useState(() => courses[0]?.id ?? '');
+  const [newName, setNewName] = useState('');
+  const [newNumber, setNewNumber] = useState('');
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState('');
+  const [addSuccess, setAddSuccess] = useState('');
+
+  async function submitQuickStudent(event: React.FormEvent) {
+    event.preventDefault();
+    const target = courses.find((c) => c.id === newCourseId) ?? courses[0];
+    if (!target) return;
+    const cleanName = newName.trim();
+    if (!cleanName) {
+      setAddError('Escribe el nombre completo del estudiante.');
+      return;
+    }
+    const maxNum = target.students.reduce((m, s) => Math.max(m, s.number), 0);
+    const parsedNum = newNumber.trim() ? Number(newNumber) : maxNum + 1;
+    if (!Number.isInteger(parsedNum) || parsedNum < 1) {
+      setAddError('El número de lista debe ser un entero positivo.');
+      return;
+    }
+    setAddBusy(true);
+    setAddError('');
+    setAddSuccess('');
+    try {
+      const autoId = `std-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      await apiPost('roster', {
+        courseId: target.id,
+        rows: [{ externalId: autoId, number: parsedNum, name: cleanName }],
+      });
+      setNewName('');
+      setNewNumber('');
+      setAddSuccess(`Se agregó a ${cleanName} (#${parsedNum}) en ${target.code}.`);
+      onReload();
+    } catch (cause) {
+      setAddError(errorText(cause));
+    } finally {
+      setAddBusy(false);
+    }
+  }
+
   const rows = courses
     .flatMap((course) => course.students.map((student) => ({ course, student })))
     .filter(({ course }) => courseFilter === 'all' || course.id === courseFilter)
@@ -2151,12 +2368,94 @@ function StudentDirectory({
           <p className="eyebrow">ESTUDIANTES · LISTA GENERAL</p>
           <h1>Estudiantes</h1>
           <p className="muted">
-            Una identidad por curso. Desde aquí puedes revisar la matrícula y abrir la lista que
-            alimenta asistencia, conducta y calificaciones.
+            Una identidad por curso. Desde aquí puedes agregar estudiantes, importar listas o abrir
+            cada sección.
           </p>
         </div>
-        <span className="pill">{total} activos</span>
+        <div className="toolbar">
+          {courses.length > 0 && (
+            <button
+              type="button"
+              className="button primary"
+              aria-expanded={addOpen}
+              onClick={() => {
+                setAddOpen((current) => !current);
+                setAddError('');
+                setAddSuccess('');
+                if (!newCourseId && courses[0]) setNewCourseId(courses[0].id);
+              }}
+            >
+              {addOpen ? 'Cerrar formulario' : '+ Añadir estudiante'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() =>
+              document
+                .getElementById('roster-workbook-import-anchor')
+                ?.scrollIntoView({ behavior: 'smooth' })
+            }
+          >
+            <Download size={15} /> Importar Excel
+          </button>
+          <span className="pill">{total} activos</span>
+        </div>
       </div>
+      {addOpen && courses.length > 0 && (
+        <section className="panel quick-student-panel">
+          <form onSubmit={submitQuickStudent} className="quick-student-form">
+            <label>
+              Curso
+              <select
+                value={newCourseId || courses[0]?.id || ''}
+                onChange={(event) => setNewCourseId(event.target.value)}
+              >
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} · {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Nombre completo del estudiante
+              <input
+                required
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+                placeholder="Ej.: Pérez Gómez, Ana María"
+              />
+            </label>
+            <label>
+              N.º de lista (opcional)
+              <input
+                type="number"
+                min={1}
+                value={newNumber}
+                onChange={(event) => setNewNumber(event.target.value)}
+                placeholder="Automático"
+              />
+            </label>
+            <button type="submit" className="button primary" disabled={addBusy}>
+              {addBusy ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />} Guardar
+            </button>
+          </form>
+          <small className="muted">
+            El identificador interno se genera automáticamente para mantener estable su historial.
+          </small>
+          {addError && (
+            <div className="notice warning" role="alert">
+              {addError}
+            </div>
+          )}
+          {addSuccess && (
+            <div className="notice ok" role="status">
+              {addSuccess}
+            </div>
+          )}
+        </section>
+      )}
       <div className="metrics compact student-directory-summary">
         <div className="metric">
           <span>Cursos configurados</span>

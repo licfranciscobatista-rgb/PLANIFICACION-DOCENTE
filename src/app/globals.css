@@ -13720,3 +13720,168 @@ a.button {
 [data-theme='dark'] .hero-secondary:hover {
   background: rgba(15, 23, 42, 0.65);
 }
+/* Garantizar que todos los modales queden por encima del botón flotante de Modo oscuro */
+.modal-backdrop {
+  z-index: 1200;
+}
+/* Buscadores con caja visible y clara */
+.search-box,
+.table-toolbar input[type='search'],
+.table-toolbar input:not([type='checkbox']):not([type='radio']):not([type='date']):not([type='number']) {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 7px 12px;
+}
+.search-box input {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+}
+/* Reloj escolar interno en tiempo real (America/Santo_Domingo) */
+.school-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.school-clock-pill svg {
+  color: var(--teal);
+  flex: none;
+}
+.school-clock-pill:hover,
+.school-clock-pill:focus-visible {
+  border-color: var(--teal);
+  background: var(--teal-pale);
+}
+.school-clock-pill.in-class {
+  border-color: rgba(45, 114, 93, 0.45);
+  background: var(--teal-pale);
+}
+.school-clock-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.school-clock-tz {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg);
+}
+.school-clock-block {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--teal-dark);
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+}
+/* Tarjeta colapsable de Primeros pasos en Inicio */
+.home-onboarding-card {
+  margin-bottom: 14px;
+  padding: 11px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  font-size: 13px;
+}
+.home-onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.home-onboarding-list {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.home-onboarding-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.home-onboarding-item:hover,
+.home-onboarding-item:focus-visible {
+  border-color: var(--teal);
+  background: var(--teal-pale);
+}
+.home-onboarding-item.done {
+  opacity: 0.72;
+}
+.home-onboarding-item > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.home-onboarding-item strong {
+  font-size: 12.5px;
+}
+.home-onboarding-item small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.home-onboarding-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.home-onboarding-item.done .home-onboarding-check {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #fff;
+}
+/* Formulario rápido de añadir estudiante en Lista general */
+.quick-student-panel {
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.quick-student-form {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) minmax(220px, 1.6fr) minmax(110px, 0.7fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+.quick-student-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (max-width: 820px) {
+  .quick-student-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .school-clock-tz,
+  .school-clock-block {
+    display: none;
+  }
+}
