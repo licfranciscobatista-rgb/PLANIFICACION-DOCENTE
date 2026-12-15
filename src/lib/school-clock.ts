@@ -53,6 +53,34 @@ export function schoolClockParts(
   return { weekday, hour, minute, second, totalMinutes: hour * 60 + minute };
 }
 
+/** Formatea la fecha actual como YYYY-MM-DD en la zona horaria escolar. */
+export function schoolDateIso(
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_SCHOOL_TIMEZONE,
+): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const byType = new Map(parts.map((part) => [part.type, part.value]));
+  return `${byType.get('year')}-${byType.get('month')}-${byType.get('day')}`;
+}
+
+/** Formatea la hora corta (ej.: "08:42 a. m.") para sellos de incidencias. */
+export function formatSchoolTimeShort(
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_SCHOOL_TIMEZONE,
+): string {
+  return new Intl.DateTimeFormat('es-DO', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(now);
+}
+
 /** Formatea la hora en vivo (ej.: "08:42:15 a. m."). */
 export function formatSchoolTime(
   now: Date = new Date(),
