@@ -59,7 +59,11 @@ const PANTALLAS: Pantalla[] = [
   { archivo: 'calificaciones-libro', grupo: 'Calificaciones', boton: 'Libro de calificaciones' },
   { archivo: 'informe-estudiante', boton: 'Informe por estudiante' },
   { archivo: 'historial-respaldo', boton: 'Historial y respaldo' },
-  { archivo: 'plan-evaluacion', grupo: 'Calificaciones', boton: 'Plan de evaluación' },
+  {
+    archivo: 'plan-evaluacion',
+    grupo: 'Planificación por período',
+    boton: 'Configurar períodos (P1–P4)',
+  },
 ];
 
 const NORMAS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];

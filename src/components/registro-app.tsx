@@ -2174,7 +2174,7 @@ function SchoolClockPill({
   const [incBusy, setIncBusy] = useState(false);
   const [incError, setIncError] = useState('');
   const [incSuccess, setIncSuccess] = useState('');
-  const timetable = useRemote<TeacherTimetable>('/api/registro?action=teacher-timetable');
+  const timetable = useRemote<TeacherTimetable>('teacher-timetable');
 
   useEffect(() => {
     setNow(new Date());
