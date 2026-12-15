@@ -244,6 +244,8 @@ const dailyAssessmentSchema = z.object({
       }),
     )
     .max(1000),
+  // Aspectos que no se evalúan en esta clase (por ejemplo, participación en un examen).
+  skip: z.array(z.enum(['participation', 'behavior', 'discipline'])).max(3).optional(),
 });
 const gradesSchema = z.object({
   requestId: z.string().min(1).max(200),
@@ -2907,7 +2909,7 @@ export class RegistroService {
     tx: DBAdapter,
   ): Promise<AttendanceView> {
     const sessions = await tx.query(
-      'SELECT id,course_id,session_date::text AS date,block,lesson_type,topic,notes,revision,assessment_revision FROM class_sessions WHERE owner_id=$1 AND course_id=$2 AND session_date=$3 AND block=$4',
+      'SELECT id,course_id,session_date::text AS date,block,lesson_type,topic,notes,revision,assessment_revision,skipped_dimensions FROM class_sessions WHERE owner_id=$1 AND course_id=$2 AND session_date=$3 AND block=$4',
       [ownerId, courseId, date, block],
     );
     const s = sessions.rows[0];
@@ -2977,6 +2979,10 @@ export class RegistroService {
         notes: str(s?.notes),
         revision: Number(s?.revision ?? 0),
         assessmentRevision: Number(s?.assessment_revision ?? 0),
+        skippedDimensions: ((s?.skipped_dimensions as string[] | undefined) ?? []).filter(
+          (key): key is 'participation' | 'behavior' | 'discipline' =>
+            key === 'participation' || key === 'behavior' || key === 'discipline',
+        ),
         scheduled,
         calendarThrough: str(through.rows[0]?.date) || classCalendar.through,
         status: sessionStatus(
@@ -4140,6 +4146,7 @@ export class RegistroService {
           )
         )
           throw new AppError(400, `Cada valoración debe estar entre 0 y ${max} puntos.`);
+        const skip = new Set(v.skip ?? []);
         const before = await this.attendanceView(ownerId, v.courseId, v.date, v.block, tx);
         if (!before.rows.some((row) => row.status === 'P' || row.status === 'T'))
           throw new AppError(
@@ -4157,24 +4164,25 @@ export class RegistroService {
             );
             continue;
           }
+          // Un aspecto que no se evalúa en esta clase queda vacío; la clase lo registra aparte.
           await tx.query(
             'UPDATE attendance SET behavior=$4,behavior_max=$5,participation=$6,participation_max=$5,discipline=$7,discipline_max=$5,daily_assessment_required=true,comment=$8,updated_at=now() WHERE owner_id=$1 AND session_id=$2 AND student_id=$3',
             [
               ownerId,
               locked.id,
               row.studentId,
-              row.behavior,
+              skip.has('behavior') ? null : row.behavior,
               max,
-              row.participation,
-              row.discipline,
+              skip.has('participation') ? null : row.participation,
+              skip.has('discipline') ? null : row.discipline,
               row.comment ?? '',
             ],
           );
         }
         const revision = v.assessmentRevision + 1;
         await tx.query(
-          'UPDATE class_sessions SET assessment_revision=$3,updated_at=now() WHERE owner_id=$1 AND id=$2',
-          [ownerId, locked.id, revision],
+          'UPDATE class_sessions SET assessment_revision=$3,skipped_dimensions=$4,updated_at=now() WHERE owner_id=$1 AND id=$2',
+          [ownerId, locked.id, revision, [...skip]],
         );
         const after = await this.attendanceView(ownerId, v.courseId, v.date, v.block, tx);
         await this.log(tx, ownerId, 'daily-assessment.saved', str(locked.id), before, after);
@@ -6379,7 +6387,7 @@ export class RegistroService {
       : await this.currentPlan(ownerId);
     const sessions = (
       await this.db.query(
-        "SELECT s.id,s.session_date::text AS date,s.block,a.status,a.behavior,a.behavior_max,a.participation,a.participation_max,a.discipline,a.discipline_max,a.daily_assessment_required,a.comment,EXISTS(SELECT 1 FROM scheduled_sessions cal WHERE cal.owner_id=s.owner_id AND cal.course_id=s.course_id AND cal.session_date=s.session_date AND cal.block=s.block) AS scheduled,(SELECT count(*) FROM attendance marks WHERE marks.session_id=s.id AND marks.owner_id=s.owner_id AND marks.status IN ('P','A','T','E')) AS mark_count FROM class_sessions s LEFT JOIN attendance a ON a.session_id=s.id AND a.student_id=$3 AND a.owner_id=s.owner_id WHERE s.owner_id=$1 AND s.course_id=$2 AND s.session_date BETWEEN $4 AND $5 ORDER BY s.session_date,s.block",
+        "SELECT s.id,s.session_date::text AS date,s.block,s.skipped_dimensions,a.status,a.behavior,a.behavior_max,a.participation,a.participation_max,a.discipline,a.discipline_max,a.daily_assessment_required,a.comment,EXISTS(SELECT 1 FROM scheduled_sessions cal WHERE cal.owner_id=s.owner_id AND cal.course_id=s.course_id AND cal.session_date=s.session_date AND cal.block=s.block) AS scheduled,(SELECT count(*) FROM attendance marks WHERE marks.session_id=s.id AND marks.owner_id=s.owner_id AND marks.status IN ('P','A','T','E')) AS mark_count FROM class_sessions s LEFT JOIN attendance a ON a.session_id=s.id AND a.student_id=$3 AND a.owner_id=s.owner_id WHERE s.owner_id=$1 AND s.course_id=$2 AND s.session_date BETWEEN $4 AND $5 ORDER BY s.session_date,s.block",
         [ownerId, courseId, studentId, p.startDate, p.endDate],
       )
     ).rows;
@@ -6573,6 +6581,8 @@ export class RegistroService {
           const entries = sessionsForDaily.flatMap((session) => {
             const status = (session.status as AttendanceRow['status']) ?? null;
             if (status === 'R') return [];
+            // Un aspecto que no se evaluó en esa clase no cuenta ni a favor ni en contra.
+            if (((session.skipped_dimensions as string[] | null) ?? []).includes(key)) return [];
             if (absenceIsZero && (status === 'A' || status === 'E'))
               return [{ score: 0, max: num(session.participation_max) ?? maximum }];
             if (status !== null && !eligible(status)) return [];

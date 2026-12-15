@@ -308,6 +308,7 @@ export interface ClassSession {
   notes: string;
   revision: number;
   assessmentRevision: number;
+  skippedDimensions?: ('participation' | 'behavior' | 'discipline')[];
   scheduled: boolean;
   calendarThrough: string;
   status: SessionStatus;
@@ -474,6 +475,7 @@ export interface DailyAssessmentInput {
     discipline: number | null;
     comment?: string;
   }[];
+  skip?: ('participation' | 'behavior' | 'discipline')[];
 }
 export interface RubricLevel {
   label: string;

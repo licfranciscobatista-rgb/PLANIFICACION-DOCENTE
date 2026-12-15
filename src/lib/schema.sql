@@ -442,3 +442,4 @@ CREATE TABLE IF NOT EXISTS teaching_resources (
  updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_teaching_resources_owner ON teaching_resources(owner_id, created_at DESC);
+ALTER TABLE class_sessions ADD COLUMN IF NOT EXISTS skipped_dimensions text[] NOT NULL DEFAULT '{}';

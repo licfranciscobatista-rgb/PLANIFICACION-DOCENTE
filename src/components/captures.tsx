@@ -80,6 +80,20 @@ function scoreForQualitativeLevel(
   return Math.round(max * level.ratio * 10) / 10;
 }
 
+type AssessmentDimension = 'participation' | 'behavior' | 'discipline';
+const ASSESSMENT_DIMENSIONS: { key: AssessmentDimension; label: string }[] = [
+  { key: 'participation', label: 'Participación' },
+  { key: 'behavior', label: 'Comportamiento' },
+  { key: 'discipline', label: 'Disciplina' },
+];
+/** Plantillas por tipo de clase: indican qué aspectos no se evalúan ese día. */
+const LESSON_ASSESSMENT_TEMPLATES: { id: string; label: string; skip: AssessmentDimension[] }[] = [
+  { id: 'regular', label: 'Clase regular', skip: [] },
+  { id: 'exam', label: 'Examen o prueba', skip: ['participation'] },
+  { id: 'practice', label: 'Práctica o trabajo en grupo', skip: ['discipline'] },
+  { id: 'behavior-only', label: 'Solo comportamiento', skip: ['participation', 'discipline'] },
+];
+
 const quickObservationOptions = [
   'Participación destacada',
   'Requiere apoyo académico',
@@ -784,6 +798,8 @@ function AttendanceCapture({
         comment,
       }),
     ),
+    // La clase guarda qué aspectos no se evaluaron ese día.
+    skip: (initial.session.skippedDimensions ?? []) as AssessmentDimension[],
   };
   const attendanceDraft = useDraft(
     'attendance:' + sessionKey,
@@ -826,15 +842,26 @@ function AttendanceCapture({
     const attendance = attendanceDraft.value.rows.find((item) => item.studentId === r.studentId);
     return (attendance?.status === 'P' || attendance?.status === 'T') && r.behavior !== null;
   }).length;
+  const skipped = new Set<AssessmentDimension>(assessmentDraft.value.skip ?? []);
+  const evaluated = ASSESSMENT_DIMENSIONS.filter((item) => !skipped.has(item.key));
   const completedAssessmentCount = assessmentDraft.value.rows.filter((r) => {
     const attendance = attendanceDraft.value.rows.find((item) => item.studentId === r.studentId);
     return (
       (attendance?.status === 'P' || attendance?.status === 'T') &&
-      r.participation !== null &&
-      r.behavior !== null &&
-      r.discipline !== null
+      evaluated.every((item) => r[item.key] !== null && r[item.key] !== undefined)
     );
   }).length;
+  function setSkipped(next: AssessmentDimension[]) {
+    assessmentDraft.set({
+      ...assessmentDraft.value,
+      skip: next,
+      rows: assessmentDraft.value.rows.map((row) => {
+        const patch: Partial<typeof row> = {};
+        for (const key of next) patch[key] = null;
+        return { ...row, ...patch };
+      }),
+    });
+  }
   useEffect(() => {
     if (initial.session.status !== 'impartida') return;
     try {
@@ -949,16 +976,15 @@ function AttendanceCapture({
         revision: sessionRevision,
         assessmentRevision: assessmentDraft.revision,
         rows: assessmentDraft.value.rows,
+        skip: assessmentDraft.value.skip ?? [],
       });
       assessmentDraft.saved(receipt.revision);
       setAssessmentAutoSave('saved');
       setMessage(
-        automatic
-          ? 'Valoración parcial guardada en la cuenta, puedes cambiar de curso y retomarla aquí.'
-          : 'Participación, comportamiento y disciplina guardados, ' +
-              completedAssessmentCount +
-              ' valoraciones completas, comprobante ' +
-              receipt.operationId.slice(0, 8),
+        completedAssessmentCount >= assessableCount && assessableCount > 0
+          ? `Valoración completa guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes. Ya puedes pasar a otra clase.`
+          : `Valoración guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes completos. Los espacios sin marcar siguen pendientes y puedes retomarlos aquí.` +
+              (automatic ? '' : ` Comprobante ${receipt.operationId.slice(0, 8)}.`),
       );
     } catch (e) {
       setAssessmentAutoSave('error');
@@ -1422,9 +1448,13 @@ function AttendanceCapture({
                         );
                         return {
                           ...item,
-                          participation: item.participation ?? adecuado,
-                          behavior: item.behavior ?? adecuado,
-                          discipline: item.discipline ?? adecuado,
+                          participation: skipped.has('participation')
+                            ? null
+                            : (item.participation ?? adecuado),
+                          behavior: skipped.has('behavior') ? null : (item.behavior ?? adecuado),
+                          discipline: skipped.has('discipline')
+                            ? null
+                            : (item.discipline ?? adecuado),
                         };
                       }),
                     });
@@ -1449,6 +1479,53 @@ function AttendanceCapture({
                 saving || !behaviorReady || future || attendanceDraft.dirty || assessmentDraft.stale
               }
             >
+              <div className="lesson-template-bar">
+                <div className="lesson-template-row" role="group" aria-label="Tipo de clase">
+                  <span>Tipo de clase</span>
+                  {LESSON_ASSESSMENT_TEMPLATES.map((template) => {
+                    const active =
+                      template.skip.length === skipped.size &&
+                      template.skip.every((key) => skipped.has(key));
+                    return (
+                      <button
+                        key={template.id}
+                        type="button"
+                        aria-pressed={active}
+                        className={'lesson-template' + (active ? ' active' : '')}
+                        onClick={() => setSkipped(template.skip)}
+                      >
+                        {template.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="lesson-template-row" role="group" aria-label="Aspectos a evaluar">
+                  <span>Evaluar hoy</span>
+                  {ASSESSMENT_DIMENSIONS.map((item) => (
+                    <label key={item.key} className="lesson-dimension">
+                      <input
+                        type="checkbox"
+                        checked={!skipped.has(item.key)}
+                        disabled={!skipped.has(item.key) && evaluated.length === 1}
+                        onChange={(event) =>
+                          setSkipped(
+                            event.target.checked
+                              ? [...skipped].filter((key) => key !== item.key)
+                              : [...skipped, item.key],
+                          )
+                        }
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </div>
+                {skipped.size > 0 && (
+                  <p className="muted">
+                    Lo que no se evalúa hoy no cuenta en la nota de esta clase, ni a favor ni en
+                    contra.
+                  </p>
+                )}
+              </div>
               <div className="table-wrap">
                 <table className="data-table attendance-table">
                   <thead>
@@ -1456,9 +1533,9 @@ function AttendanceCapture({
                       <th>N.º</th>
                       <th>Estudiante</th>
                       <th>Asistencia</th>
-                      <th>Participación</th>
-                      <th>Comportamiento</th>
-                      <th>Disciplina</th>
+                      {evaluated.map((item) => (
+                        <th key={item.key}>{item.label}</th>
+                      ))}
                       <th>Observación</th>
                     </tr>
                   </thead>
@@ -1523,30 +1600,20 @@ function AttendanceCapture({
                               {marks.find(([m]) => m === r.status)?.[1] ?? 'Pendiente'}
                             </span>
                           </td>
-                          <td>
-                            {renderQualitativeCell(
-                              'participation',
-                              'Participación',
-                              rating?.participation,
-                              'Sin asistencia',
-                            )}
-                          </td>
-                          <td>
-                            {renderQualitativeCell(
-                              'behavior',
-                              'Comportamiento',
-                              rating?.behavior,
-                              'No evaluado',
-                            )}
-                          </td>
-                          <td>
-                            {renderQualitativeCell(
-                              'discipline',
-                              'Disciplina',
-                              rating?.discipline,
-                              'No evaluada',
-                            )}
-                          </td>
+                          {evaluated.map((item) => (
+                            <td key={item.key}>
+                              {renderQualitativeCell(
+                                item.key,
+                                item.label,
+                                rating?.[item.key],
+                                item.key === 'participation'
+                                  ? 'Sin asistencia'
+                                  : item.key === 'behavior'
+                                    ? 'No evaluado'
+                                    : 'No evaluada',
+                              )}
+                            </td>
+                          ))}
                           <td>
                             <div className="attendance-observation-cell">
                               <select
@@ -1600,8 +1667,8 @@ function AttendanceCapture({
           <div className="save-bar">
             <span>
               <strong>{behaviorRecordedCount}</strong> de {assessableCount} estudiantes con
-              comportamiento registrado y <strong>{completedAssessmentCount}</strong> con las tres
-              valoraciones completas
+              comportamiento registrado y <strong>{completedAssessmentCount}</strong> con la
+              valoración completa
               <small>
                 {' '}
                 {profile.periodGrade === 'weighted_categories'
@@ -1629,8 +1696,18 @@ function AttendanceCapture({
                 }
                 onClick={() => void saveDailyAssessment(false)}
               >
-                {saving ? <LoaderCircle className="spin" size={17} /> : <Save size={17} />}{' '}
-                {saving ? 'Guardando…' : 'Guardar ahora'}
+                {saving ? (
+                  <LoaderCircle className="spin" size={17} />
+                ) : !assessmentDraft.dirty && assessmentAutoSave === 'saved' ? (
+                  <Check size={17} />
+                ) : (
+                  <Save size={17} />
+                )}{' '}
+                {saving
+                  ? 'Guardando…'
+                  : !assessmentDraft.dirty && assessmentAutoSave === 'saved'
+                    ? 'Guardado'
+                    : 'Guardar ahora'}
               </button>
             </div>
           </div>
