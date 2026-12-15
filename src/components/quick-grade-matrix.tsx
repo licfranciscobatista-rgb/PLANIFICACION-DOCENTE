@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ClipboardEvent, type FormEvent } from 'react';
-import { Check, ClipboardPaste, LoaderCircle, Plus, Save, Tag, Trash2 } from 'lucide-react';
+import { Check, ClipboardPaste, LoaderCircle, Plus, Save, Tag, Trash2, X } from 'lucide-react';
 import type { ActivityCategoryKey, Course } from '@/lib/model';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
@@ -542,7 +542,7 @@ export function QuickGradeMatrix({
               className="button primary"
               onClick={() => setCreateOpen((value) => !value)}
             >
-              <Plus size={16} />
+              {createOpen ? <X size={16} /> : <Plus size={16} />}
               {createOpen ? 'Cerrar' : 'Nueva captura'}
             </button>
             {batch && (

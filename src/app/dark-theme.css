@@ -74,17 +74,18 @@
 .course-list-status {
   align-self: flex-start;
   padding: 4px 8px;
-  border-radius: 20px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   font-size: 9px;
   font-weight: 700;
 }
 .course-list-status.ready {
-  background: #e7f4ed;
-  color: #367757;
+  background: var(--status-success-bg);
+  color: var(--status-success-text);
 }
 .course-list-status.pending {
-  background: #fff3df;
-  color: #9a7029;
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
 }
 .course-overview-card > .button {
   width: 100%;
@@ -249,6 +250,22 @@ html[data-theme='dark'] {
   --teal-dark: #48ac9f;
   --teal-pale: #1b3835;
   --sidebar: #091b20;
+  --action-primary: #42c3a3;
+  --action-primary-hover: #68d4b6;
+  --action-on-primary: #062721;
+  --action-secondary-bg: #223136;
+  --action-secondary-bg-hover: #2b3d42;
+  --action-secondary-border: #3a4a4f;
+  --action-secondary-text: #d2dfe1;
+  --action-icon-bg: #1b282c;
+  --action-icon-border: #3a4a4f;
+  --action-icon-hover: #293a3e;
+  --focus-ring: #72d7c1;
+  --focus-ring-soft: #335b54;
+  --status-success-bg: #1e392b;
+  --status-success-text: #b7dfc0;
+  --status-warning-bg: #42371f;
+  --status-warning-text: #e2c785;
   --shadow: 0 8px 32px #0005;
 }
 html[data-theme='dark'] body,
@@ -362,20 +379,21 @@ html[data-theme='dark'] .connection > span {
   background: #67c59d;
 }
 html[data-theme='dark'] .button.secondary {
-  background: #223136;
-  color: #d2dfe1;
-  border-color: #3a4a4f;
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-text);
+  border-color: var(--action-secondary-border);
 }
 html[data-theme='dark'] .button.secondary:hover {
-  background: #2b3d42;
+  background: var(--action-secondary-bg-hover);
 }
 html[data-theme='dark'] .button.primary {
-  background: var(--teal-dark);
-  border-color: var(--teal-dark);
-  color: #061b1a;
+  background: var(--action-primary);
+  border-color: var(--action-primary);
+  color: var(--action-on-primary);
 }
 html[data-theme='dark'] .button.primary:hover {
-  background: #65c9bb;
+  background: var(--action-primary-hover);
+  border-color: var(--action-primary-hover);
 }
 html[data-theme='dark'] .text-button,
 html[data-theme='dark'] .eyebrow {
@@ -383,9 +401,13 @@ html[data-theme='dark'] .eyebrow {
 }
 html[data-theme='dark'] .icon-button {
   color: #b4c2c4;
+  background: var(--action-icon-bg);
+  border-color: var(--action-icon-border);
 }
 html[data-theme='dark'] .icon-button:hover {
-  background: #ffffff14;
+  background: var(--action-icon-hover);
+  border-color: var(--focus-ring);
+  color: #a7e6d7;
 }
 html[data-theme='dark'] .theme-toggle {
   min-height: 35px;
