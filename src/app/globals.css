@@ -6,19 +6,33 @@
   --ink: #173038;
   --muted: #5b6870;
   --line: #e5ecee;
-  --teal: #0b8279;
+  --teal: #0a7970;
   --teal-dark: #096b65;
   --teal-pale: #e7f5f1;
   --sidebar: #112e36;
   --orange: #e8a24a;
   --radius: 18px;
   --shadow: 0 8px 32px #17303805;
+  --focus-ring: #0a7970;
+  --tag-exam-ink: #467561;
+  --tag-sequence-ink: #786095;
+  --tag-notebook-ink: #536c97;
+  --tag-homework-ink: #89693c;
+  --mark-present-ink: #3c7350;
+  --mark-absent-ink: #a64d4d;
+  --mark-late-ink: #7f6732;
+  --mark-excused-ink: #466d9e;
+  --mark-empty-ink: #5c7279;
 }
 * {
   box-sizing: border-box;
 }
+html {
+  overflow-x: clip;
+}
 body {
   margin: 0;
+  overflow-x: clip;
   color: var(--ink);
   background: var(--bg);
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
@@ -58,12 +72,12 @@ textarea {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: 3px solid #64bcb4;
+  outline: 3px solid var(--focus-ring);
 }
 input:focus,
 textarea:focus,
 select:focus {
-  outline: 2px solid #9bd2cc;
+  outline: 2px solid var(--focus-ring);
   border-color: var(--teal);
 }
 a {
@@ -104,9 +118,8 @@ small {
   color: var(--muted);
 }
 .eyebrow {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.16em;
   color: var(--teal-dark);
   margin-bottom: 10px;
 }
@@ -163,9 +176,8 @@ small {
   color: #bce3d6;
 }
 .sidebar-section-label {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.14em;
   margin: 44px 13px 13px;
   color: #7698a0;
 }
@@ -367,7 +379,11 @@ small {
   font-weight: 750;
   color: var(--muted);
   border-radius: 7px;
-  transition: all 0.2s;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
 }
 .course-tabs button span {
   font-size: 9px;
@@ -706,7 +722,7 @@ small {
   font-size: 19px;
 }
 .course-tone-1 .course-emblem {
-  color: #627da1;
+  color: #566e8f;
   background: #edf2fa;
 }
 .course-tone-2 .course-emblem {
@@ -832,7 +848,7 @@ small {
 .notice.draft-notice {
   background: #edf4fa;
   border-color: #d7e5f2;
-  color: #557795;
+  color: #4f6f8b;
 }
 .notice .text-button {
   margin-left: 5px;
@@ -859,19 +875,19 @@ small {
 }
 .pill.category-exam {
   background: #e8f4ef;
-  color: #50856e;
+  color: var(--tag-exam-ink);
 }
 .pill.category-sequence {
   background: #f1ecf8;
-  color: #8a73a5;
+  color: var(--tag-sequence-ink);
 }
 .pill.category-notebook {
   background: #ecf0f9;
-  color: #6b83ad;
+  color: var(--tag-notebook-ink);
 }
 .pill.category-homework {
   background: #fcf3e7;
-  color: #b48c54;
+  color: var(--tag-homework-ink);
 }
 .pending-label {
   font-size: 10px;
@@ -1057,7 +1073,7 @@ input[type='checkbox'] {
   height: 31px;
   display: grid;
   place-items: center;
-  color: #adbcc1;
+  color: var(--mark-empty-ink);
   font-size: 10px;
   font-weight: 650;
   transition:
@@ -1071,22 +1087,22 @@ input[type='checkbox'] {
 }
 .mark-P.selected {
   background: #ddf0e5;
-  color: #4d9567;
+  color: var(--mark-present-ink);
   border-color: #badfc8;
 }
 .mark-A.selected {
   background: #fbe9e9;
-  color: #be7272;
+  color: var(--mark-absent-ink);
   border-color: #efc9c9;
 }
 .mark-T.selected {
   background: #fbf0d9;
-  color: #b69348;
+  color: var(--mark-late-ink);
   border-color: #eddbad;
 }
 .mark-E.selected {
   background: #e8eff8;
-  color: #7899c3;
+  color: var(--mark-excused-ink);
   border-color: #cedbef;
 }
 .mark-color-P {
@@ -1311,7 +1327,6 @@ input[type='checkbox'] {
   height: 100%;
   background: var(--teal);
   border-radius: 9px;
-  transition: width 0.5s;
 }
 .students-import {
   padding: 23px;
@@ -2288,9 +2303,8 @@ input[type='checkbox'] {
 .course-prototype-label {
   margin: 45px 7px 13px;
   color: #7698a0;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.15em;
 }
 .course-prototype-steps {
   position: relative;
@@ -2895,7 +2909,6 @@ input[type='checkbox'] {
   height: 100%;
   border-radius: 8px;
   background: #50a58a;
-  transition: width 0.2s;
 }
 .course-prototype-roster-form {
   margin-top: 12px;
@@ -3735,9 +3748,8 @@ input[type='checkbox'] {
   display: block;
   margin: 0 0 7px;
   color: #28836f;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.12em;
 }
 .activity-flow-header h1 {
   margin: 0 0 8px;
@@ -4728,7 +4740,7 @@ input[type='checkbox'] {
 .ledger-table thead tr:nth-child(2) th {
   top: 39px;
   background: #f7f9f8;
-  color: #627982;
+  color: #5e747c;
   white-space: normal;
   min-width: 138px;
   max-width: 220px;
@@ -4764,7 +4776,7 @@ input[type='checkbox'] {
   color: var(--muted);
 }
 .ledger-excluded {
-  color: #a08a5e;
+  color: #806e4b;
   background: #fbfaf6;
 }
 .ledger-excluded strong,
@@ -4957,9 +4969,8 @@ input[type='checkbox'] {
 .nav-divider-label {
   padding: 9px 13px 3px;
   color: #7698a0;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 750;
-  letter-spacing: 0.13em;
 }
 .nav-workflow-label {
   margin-top: 8px;
@@ -4979,9 +4990,8 @@ input[type='checkbox'] {
 .nav-phase {
   margin-left: auto;
   color: #90aeb2;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 750;
-  letter-spacing: 0.08em;
 }
 .nav-group-button[aria-expanded='true'] .nav-phase {
   color: #c1ded2;
@@ -5268,10 +5278,8 @@ input[type='checkbox'] {
 }
 .rubric-metadata span {
   color: var(--muted);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 750;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .rubric-metadata strong {
   overflow-wrap: anywhere;
@@ -5583,7 +5591,7 @@ input[type='checkbox'] {
 }
 .register-mark-T {
   background: #fff7e4;
-  color: #9b7425;
+  color: #8b6821;
 }
 .register-mark-E {
   background: #edf2fa;
@@ -5684,8 +5692,7 @@ input[type='checkbox'] {
 }
 .monthly-register-ministry {
   margin: 0 0 5px;
-  font-size: 9px;
-  letter-spacing: 0.11em;
+  font-size: 12px;
   font-weight: 800;
   color: #4f7267;
 }
@@ -6020,7 +6027,11 @@ input[type='checkbox'] {
   color: #173038;
   text-align: left;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .course-prototype-period-tabs button:hover {
   border-color: #9ac5b5;
@@ -7954,7 +7965,7 @@ input[type='checkbox'] {
   height: 26px;
   border-radius: 50%;
   background: #edf1ef;
-  color: #758681;
+  color: #606d69;
   font-size: 10px;
   font-weight: 750;
 }
@@ -7988,7 +7999,7 @@ input[type='checkbox'] {
 }
 .activity-sequence-steps li.skipped {
   background: #f8f9f8;
-  color: #929b97;
+  color: #69726e;
 }
 .sequence-source-grid {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -8121,7 +8132,7 @@ input[type='checkbox'] {
   padding: 9px 10px;
   border-radius: 8px;
   background: #f5f8f6;
-  color: #74847f;
+  color: #63716d;
   font-size: 9px;
   text-align: center;
 }
@@ -8463,10 +8474,8 @@ input[type='checkbox'] {
 }
 .linked-sequence-activity > span {
   color: #34745d;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 .linked-sequence-activity strong {
   color: #274e42;
@@ -9546,9 +9555,8 @@ input[type='checkbox'] {
 .course-inline-panel > summary .eyebrow {
   margin: 0 0 4px;
   color: var(--teal-dark);
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.1em;
 }
 .course-inline-state {
   margin-left: auto;
@@ -9606,9 +9614,8 @@ input[type='checkbox'] {
 .teacher-timetable-heading .eyebrow {
   margin: 0 0 4px;
   color: var(--teal-dark);
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.1em;
 }
 .teacher-timetable-heading p:last-child {
   max-width: 680px;
@@ -10974,9 +10981,8 @@ input[type='checkbox'] {
 .timetable-editor-heading .eyebrow {
   margin: 0 0 4px;
   color: var(--teal-dark);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.1em;
 }
 .timetable-editor-heading h2 {
   margin: 0;
@@ -11190,9 +11196,8 @@ input[type='checkbox'] {
 .teacher-school-year .eyebrow {
   margin: 0 0 5px;
   color: var(--teal-dark);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.1em;
 }
 .teacher-school-year strong {
   color: var(--ink);
@@ -12181,10 +12186,8 @@ a.button {
 }
 .home-hero-context span {
   color: var(--teal-dark);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .home-hero-context strong {
   color: var(--ink);
@@ -12424,7 +12427,6 @@ a.button {
   height: 100%;
   border-radius: inherit;
   background: var(--teal);
-  transition: width 0.25s ease;
 }
 .student-period-trend-value {
   text-align: right;
@@ -12952,8 +12954,8 @@ a.button {
 }
 .lpi-pill.lpi-p.selected,
 .lpi-pill.lpi-p:hover {
-  background: #b7791f;
-  border-color: #b7791f;
+  background: #9d681b;
+  border-color: #9d681b;
   color: #fff;
 }
 .lpi-pill.lpi-i.selected,
@@ -13061,7 +13063,9 @@ a.button {
   font-size: 12px;
   line-height: 1.2;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 .home-overdue-pill svg {
   color: #b7791f;
@@ -13666,7 +13670,10 @@ a.button {
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    border-color 0.16s ease;
 }
 .metric-interactive:hover,
 .metric-interactive:focus-visible {
@@ -13686,7 +13693,10 @@ a.button {
   flex: none;
 }
 .course-card {
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
 }
 .course-card:hover {
   transform: translateY(-3px);
@@ -13727,7 +13737,8 @@ a.button {
 /* Buscadores con caja visible y clara */
 .search-box,
 .table-toolbar input[type='search'],
-.table-toolbar input:not([type='checkbox']):not([type='radio']):not([type='date']):not([type='number']) {
+.table-toolbar
+  input:not([type='checkbox']):not([type='radio']):not([type='date']):not([type='number']) {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
@@ -13884,4 +13895,22 @@ a.button {
   .school-clock-block {
     display: none;
   }
+}
+
+/* Foco visible con teclado en todos los controles, también donde el campo quita su contorno */
+html
+  :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+:is(button, .button, input, select, textarea):disabled {
+  cursor: not-allowed;
+}
+h1,
+h2 {
+  text-wrap: balance;
+}
+.data-table td,
+.score-input {
+  font-variant-numeric: tabular-nums;
 }

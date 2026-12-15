@@ -282,7 +282,9 @@ export default function RegistroApp({
       !compact && ['attendance', 'attendance-summary', 'attendance-weekly'].includes(v),
     );
     setActivitiesOpen(
-      !compact && v === 'activities' && (activitySection === 'all' || activitySection === 'criteria'),
+      !compact &&
+        v === 'activities' &&
+        (activitySection === 'all' || activitySection === 'criteria'),
     );
     setPlanningOpen(
       !compact &&
@@ -417,7 +419,7 @@ export default function RegistroApp({
             </span>
             <span className="sr-only"> · Ir a Inicio</span>
           </button>
-          <div className="sidebar-section-label">MENÚ PRINCIPAL</div>
+          <div className="sidebar-section-label">Menú principal</div>
           <nav aria-label="Secciones del registro">
             <button
               type="button"
@@ -430,7 +432,7 @@ export default function RegistroApp({
               <span>Inicio</span>
               {view === 'home' && <span className="active-dot" />}
             </button>
-            <div className="nav-divider-label nav-workflow-label">CURSOS Y ESTUDIANTES</div>
+            <div className="nav-divider-label nav-workflow-label">Cursos y estudiantes</div>
             <div className="nav-group">
               <button
                 type="button"
@@ -561,7 +563,7 @@ export default function RegistroApp({
                 </div>
               )}
             </div>
-            <div className="nav-divider-label">PLANIFICACIÓN</div>
+            <div className="nav-divider-label">Planificación</div>
             <div className="nav-group">
               <button
                 type="button"
@@ -690,7 +692,7 @@ export default function RegistroApp({
                 </div>
               )}
             </div>
-            <div className="nav-divider-label">REGISTRO</div>
+            <div className="nav-divider-label">Registro</div>
             <div className="nav-group">
               <button
                 type="button"
@@ -790,7 +792,7 @@ export default function RegistroApp({
                 </div>
               )}
             </div>
-            <div className="nav-divider-label">INFORMES</div>
+            <div className="nav-divider-label">Informes</div>
             <button
               type="button"
               aria-label="Informe por estudiante"
@@ -812,7 +814,7 @@ export default function RegistroApp({
               <span>Reporte a Dirección</span>
               {view === 'executive-report' && <span className="active-dot" />}
             </button>
-            <div className="nav-divider-label">HERRAMIENTAS</div>
+            <div className="nav-divider-label">Herramientas</div>
             {nav
               .filter((item) => item.id === 'history')
               .map((item) => (
