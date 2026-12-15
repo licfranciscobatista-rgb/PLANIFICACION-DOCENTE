@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { formatReportTimestamp } from '@/lib/school-clock';
 import {
   AlertTriangle,
   Building2,
@@ -94,7 +95,8 @@ export default function ExecutiveReportPanel({
           <h1 id="executive-report-title">Reporte ejecutivo del curso</h1>
           <p className="muted">
             Consolidado gráfico de aprobación, asistencia, competencias y seguimiento para entrega
-            oficial a Dirección y Supervisores.
+            oficial a Dirección y Supervisores · Emitido: <strong>{formatReportTimestamp()}</strong>
+            .
           </p>
         </div>
         <div className="toolbar">

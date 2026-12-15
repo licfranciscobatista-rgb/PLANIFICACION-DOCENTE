@@ -1566,16 +1566,18 @@ export function ActivityWorkspace({
         <section className="panel activity-preparation-card">
           <div className="activity-preparation-copy">
             <p className="eyebrow">
-              {sequenceDraft.planningMode === 'manual' ? 'MODO MANUAL' : 'SECUENCIA CONFIRMADA'}
+              {sequenceDraft.planningMode === 'manual' || sequenceDraft.activities.length === 0
+                ? 'MODO MANUAL'
+                : 'SECUENCIA CONFIRMADA'}
             </p>
             <h2>
-              {sequenceDraft.planningMode === 'manual'
-                ? 'Actividades sin secuencia'
+              {sequenceDraft.planningMode === 'manual' || sequenceDraft.activities.length === 0
+                ? 'Actividades listas para crear'
                 : `${sequenceDraft.activities.length} elementos revisados`}
             </h2>
             <p className="muted">
-              {sequenceDraft.planningMode === 'manual'
-                ? 'Crea la actividad y elige si evaluarás con puntos directos o por competencias. Los criterios y sus puntos se preparan en esa misma valoración.'
+              {sequenceDraft.planningMode === 'manual' || sequenceDraft.activities.length === 0
+                ? 'Crea una actividad o examen directo aquí. Si luego deseas cargar una secuencia didáctica, puedes hacerlo en Planificación por período.'
                 : 'La secuencia está lista para distribuir. Si haces cambios, vuelve a revisar antes de usarla en una actividad.'}
             </p>
           </div>
@@ -3690,17 +3692,17 @@ function ActivityDrawer({
             <h2 id="new-activity-title">
               {linkedSequence
                 ? 'Preparar evaluación'
-                : `Nueva actividad${courseScopeCode ? ` · ${courseScopeCode}` : ''}`}
+                : selectedCourseIds.length === 1
+                  ? `Nueva actividad · ${courses.find((c) => c.id === selectedCourseIds[0])?.code ?? courseScopeCode ?? ''}`
+                  : 'Nueva actividad'}
             </h2>
             <p className="muted">
               {linkedSequence
                 ? 'La secuencia aporta el nombre, los criterios y la escala disponible. Confirma qué evaluarás y guarda la matriz en este mismo formulario.'
                 : 'Crea la actividad y deja definida aquí su forma de calificar. Las notas irán al mismo registro del período.'}{' '}
-              {courseScopeCode
-                ? `Esta actividad se guardará solo para ${courseScopeCode}.`
-                : selectedCourseIds.length === 1
-                  ? `Esta actividad se guardará solo para ${courses.find((c) => c.id === selectedCourseIds[0])?.code ?? 'el curso seleccionado'}.`
-                  : `Esta actividad se guardará en ${selectedCourseIds.length} cursos seleccionados.`}
+              {selectedCourseIds.length === 1
+                ? `Esta actividad se guardará solo para ${courses.find((c) => c.id === selectedCourseIds[0])?.code ?? courseScopeCode ?? 'el curso seleccionado'}.`
+                : `Esta actividad se guardará en ${selectedCourseIds.length} cursos seleccionados.`}
             </p>
           </div>
           <button
@@ -3978,49 +3980,61 @@ function ActivityDrawer({
                       </>
                     )}
                   </small>
-                  {sequence.indicators.length > 0 ? (
-                    <div className="activity-indicator-picker">
-                      <span className="muted">
-                        <strong>Indicador(es) de logro que evalúa</strong> (opcional · 1 clic)
-                      </span>
-                      <div
-                        className="rubric-pill-group"
-                        role="group"
-                        aria-label="Indicadores de logro de la actividad"
-                      >
-                        {sequence.indicators.map((ind) => {
-                          const active = selectedIndicatorIds.includes(ind.id);
-                          return (
-                            <button
-                              key={ind.id}
-                              type="button"
-                              aria-pressed={active}
-                              title={`${ind.code}: ${ind.label}`}
-                              className={'rubric-level-pill' + (active ? ' selected' : '')}
-                              onClick={() => {
-                                setSelectedIndicatorIds((current) =>
-                                  current.includes(ind.id)
-                                    ? current.filter((item) => item !== ind.id)
-                                    : [...current, ind.id],
-                                );
-                                if (!active && ind.competency) {
-                                  setSelectedCompetency(ind.competency);
+                  {(() => {
+                    const validIndicators = sequence.indicators.filter(
+                      (ind) => ind.code.trim() || ind.label.trim(),
+                    );
+                    return validIndicators.length > 0 ? (
+                      <div className="activity-indicator-picker">
+                        <span className="muted">
+                          <strong>Indicador(es) de logro que evalúa</strong> (opcional · 1 clic)
+                        </span>
+                        <div
+                          className="rubric-pill-group"
+                          role="group"
+                          aria-label="Indicadores de logro de la actividad"
+                        >
+                          {validIndicators.map((ind) => {
+                            const active = selectedIndicatorIds.includes(ind.id);
+                            const labelText = ind.label.trim();
+                            const codeText = ind.code.trim();
+                            return (
+                              <button
+                                key={ind.id}
+                                type="button"
+                                aria-pressed={active}
+                                title={
+                                  codeText && labelText
+                                    ? `${codeText}: ${labelText}`
+                                    : labelText || codeText
                                 }
-                              }}
-                            >
-                              <strong>{ind.code}</strong> ·{' '}
-                              {ind.label.length > 42 ? `${ind.label.slice(0, 42)}…` : ind.label}
-                            </button>
-                          );
-                        })}
+                                className={'rubric-level-pill' + (active ? ' selected' : '')}
+                                onClick={() => {
+                                  setSelectedIndicatorIds((current) =>
+                                    current.includes(ind.id)
+                                      ? current.filter((item) => item !== ind.id)
+                                      : [...current, ind.id],
+                                  );
+                                  if (!active && ind.competency) {
+                                    setSelectedCompetency(ind.competency);
+                                  }
+                                }}
+                              >
+                                {codeText ? <strong>{codeText}</strong> : null}
+                                {codeText && labelText ? ' · ' : ''}
+                                {labelText.length > 42 ? `${labelText.slice(0, 42)}…` : labelText}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <small className="muted">
-                      Si deseas etiquetar indicadores de logro aquí, regístralos una sola vez en{' '}
-                      <strong>Planificación por período → Indicadores de logro</strong>.
-                    </small>
-                  )}
+                    ) : (
+                      <small className="muted">
+                        Si deseas etiquetar indicadores de logro aquí, regístralos una sola vez en{' '}
+                        <strong>Planificación por período → Indicadores de logro</strong>.
+                      </small>
+                    );
+                  })()}
                 </div>
               )}
               {!alreadyCreated && (
