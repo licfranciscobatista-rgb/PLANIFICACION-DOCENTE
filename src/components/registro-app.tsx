@@ -2195,6 +2195,11 @@ function SchoolClockPill({
     const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
+  useEffect(() => {
+    const syncTimetable = () => timetable.reload();
+    window.addEventListener('registro:timetable-updated', syncTimetable);
+    return () => window.removeEventListener('registro:timetable-updated', syncTimetable);
+  }, [timetable]);
 
   const active = now
     ? activeSchoolBlock(now, timetable.data, courses, DEFAULT_SCHOOL_TIMEZONE)

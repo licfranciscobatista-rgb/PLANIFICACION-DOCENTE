@@ -15,6 +15,7 @@ import {
   studentRiskAssessment,
 } from './student-profile';
 import { defaultTeacherProfile } from './teacher-config';
+import { formatReportTimestamp } from './school-clock';
 
 type Helvetica = Awaited<ReturnType<PDFDocument['embedFont']>>;
 
@@ -261,6 +262,7 @@ export async function buildStudentFamilyPdf(input: {
       `Estudiante: ${report.student.name}`,
       `Curso ${report.course.code} (${report.course.name}) · N.º ${report.student.number}`,
       `Período ${report.plan.period} (${fmtDate(report.plan.startDate)} al ${fmtDate(report.plan.endDate)})`,
+      `Emitido: ${formatReportTimestamp()}`,
     ],
     demo,
   );
@@ -684,6 +686,7 @@ export async function buildCourseFinalPdf(input: {
       `Curso: ${executive.course.code} - ${executive.course.name}`,
       periodLabel,
       `Fecha de corte: ${fmtDate(executive.generatedAt)} · Mínimo: ${executive.passingScore} pts`,
+      `Emitido: ${formatReportTimestamp()}`,
     ],
     demo,
   );

@@ -183,6 +183,7 @@ export default function TeacherTimetablePanel({ courses }: { courses: Course[] }
       setRevision(saved.revision);
       setEditing(false);
       remote.reload();
+      window.dispatchEvent(new Event('registro:timetable-updated'));
       setMessage(
         'Horario guardado. El registro diario sugerirá el curso y bloque según el día y la hora.',
       );
