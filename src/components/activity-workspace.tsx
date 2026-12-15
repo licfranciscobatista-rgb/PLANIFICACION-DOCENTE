@@ -509,7 +509,7 @@ function AlternativeInstrumentEditor({
                   (level) =>
                     `${level.label || 'Nivel'} ${pointText(scaleLevelScore(level.points, criterion.levels, maximum))}`,
                 )
-                .join(' · ')}
+                .join(', ')}
             </p>
             <div className="criterion-level-grid">
               {criterion.levels.map((level, index) => (
@@ -2064,8 +2064,8 @@ function SequenceAssignmentPicker({
                   <strong>{item.title}</strong>
                   <p>{item.description || item.theme || 'Sin descripción de contenido.'}</p>
                   <small>
-                    {item.indicatorIds.length} indicadores · {criterionCount} criterios fuente
-                    {item.plannedPoints ? ` · ${item.plannedPoints} puntos previstos` : ''}
+                    {item.indicatorIds.length} indicadores, {criterionCount} criterios fuente
+                    {item.plannedPoints ? `, ${item.plannedPoints} puntos previstos` : ''}
                   </small>
                   {periods.length > 0 && <small>En las listas: {periods.join(', ')}</small>}
                 </div>
@@ -2076,7 +2076,7 @@ function SequenceAssignmentPicker({
                   aria-pressed={included}
                   onClick={() => onToggle(item, !periods.includes(period))}
                 >
-                  {isUnscoredDiagnostic(item) ? 'Diagnóstica · sin nota' : buttonLabel}
+                  {isUnscoredDiagnostic(item) ? 'Diagnóstica, sin nota' : buttonLabel}
                 </button>
               </article>
             );
@@ -2174,8 +2174,8 @@ function SequenceSection({
               <p className="muted">
                 {draft.planningMode === 'manual'
                   ? 'Modo manual'
-                  : 'Fuente: ' + (draft.sourceName || 'entrada manual')}{' '}
-                · {draft.reviewed ? 'confirmada' : 'borrador'}
+                  : 'Fuente: ' + (draft.sourceName || 'entrada manual')},{' '}
+               {draft.reviewed ? 'confirmada' : 'borrador'}
               </p>
             </div>
             <button type="button" className="button secondary" onClick={() => setMode('review')}>
@@ -2187,7 +2187,7 @@ function SequenceSection({
               <article className="sequence-activity-card" key={item.id}>
                 <div className="sequence-activity-heading">
                   <strong>
-                    {item.code || `Actividad ${index + 1}`} · {item.title}
+                    {item.code || `Actividad ${index + 1}`}, {item.title}
                   </strong>
                   <span className="pill">{item.period || 'Sin período'}</span>
                 </div>
@@ -2727,7 +2727,7 @@ function IndicatorsSection({
                                         .map((row) => (
                                           <small key={row.courseId}>
                                             {row.courseCode}: {row.gradedStudents}/
-                                            {row.studentsInCourse} calificados ·{' '}
+                                            {row.studentsInCourse} calificados,{' '}
                                             {row.studentsWithData} con algún dato
                                           </small>
                                         ))}
@@ -2777,13 +2777,13 @@ function AssessmentSourcePreview({ instrument }: { instrument: SourceAssessmentI
   return (
     <details className="source-instrument-preview" data-annex={instrument.annexNumber}>
       <summary>
-        Instrumento fuente · Anexo {instrument.annexNumber} · {kindLabel}
+        Instrumento fuente. Anexo {instrument.annexNumber}, {kindLabel}
         {instrument.maxPoints !== null
-          ? ` · ${instrument.maxPoints} puntos`
+          ? `, ${instrument.maxPoints} puntos`
           : instrument.scored
-            ? ' · evaluación final'
-            : ' · diagnóstico sin ponderación'}
-        {instrument.relatedIndicatorText ? ` · Indicador: ${instrument.relatedIndicatorText}` : ''}
+            ? ', evaluación final'
+            : ', diagnóstico sin ponderación'}
+        {instrument.relatedIndicatorText ? `. Indicador: ${instrument.relatedIndicatorText}` : ''}
       </summary>
       <div className="source-instrument-body">
         <strong>{instrument.title}</strong>
@@ -2811,7 +2811,7 @@ function AssessmentSourcePreview({ instrument }: { instrument: SourceAssessmentI
             {instrument.levels.map((level) => (
               <div key={`${level.points}-${level.label}`}>
                 <strong>
-                  {level.label} · {level.points} pt{level.points === 1 ? '' : 's'}
+                  {level.label}, {level.points} pt{level.points === 1 ? '' : 's'}
                 </strong>
                 <span>{level.description}</span>
               </div>
@@ -2925,7 +2925,7 @@ function CriteriaSection({
             </p>
             <p className="criteria-catalog-count">
               {loaded
-                ? `${criteria.length} plantillas guardadas · ${criteria.filter((item) => item.levels.length === 4).length} con cuatro niveles completos`
+                ? `${criteria.length} plantillas guardadas, ${criteria.filter((item) => item.levels.length === 4).length} con cuatro niveles completos`
                 : 'Cargando plantillas…'}
             </p>
           </div>
@@ -2986,15 +2986,15 @@ function CriteriaSection({
               {filePreview && (
                 <div className="criteria-import-preview">
                   <div>
-                    <strong>Vista previa · {filePreview.name}</strong>
+                    <strong>Vista previa, {filePreview.name}</strong>
                     <p className="muted">
-                      Hoja «Criterios» ·{' '}
+                      Hoja «Criterios»,{' '}
                       {filePreview.visibility === 'visible'
                         ? 'visible'
                         : filePreview.visibility === 'veryHidden'
                           ? 'muy oculta'
-                          : 'oculta'}{' '}
-                      · {filePreview.criteria.length} criterios
+                          : 'oculta'},{' '}
+                     {filePreview.criteria.length} criterios
                     </p>
                   </div>
                   <details>
@@ -3007,7 +3007,7 @@ function CriteriaSection({
                             {item.levels.map((level) => (
                               <p key={level.label}>
                                 <b>
-                                  {level.label} · {level.points}
+                                  {level.label}, {level.points}
                                 </b>{' '}
                                 {level.description}
                               </p>
@@ -3092,7 +3092,7 @@ function CriteriaSection({
                   {levels.map((level, index) => (
                     <label className={`criterion-level level-${index}`} key={level.label}>
                       <span>
-                        {level.label} · {level.points} punto{level.points === 1 ? '' : 's'}
+                        {level.label}, {level.points} punto{level.points === 1 ? '' : 's'}
                       </span>
                       <textarea
                         required
@@ -3158,7 +3158,7 @@ function CriteriaSection({
                     {item.levels.map((level) => (
                       <div key={level.label}>
                         <strong>
-                          {level.label} · {level.points}
+                          {level.label}, {level.points}
                         </strong>
                         <p>{level.description}</p>
                       </div>
@@ -3300,7 +3300,7 @@ function ActivityDrawer({
     return sequence.indicators
       .filter((item) => selectedIndicatorIds.includes(item.id))
       .map((item) => `${item.code}: ${item.label}`)
-      .join(' · ')
+      .join(', ')
       .slice(0, 500);
   }, [selectedIndicatorIds, sequence.indicators]);
   useEffect(() => {
@@ -3706,7 +3706,7 @@ function ActivityDrawer({
               {linkedSequence
                 ? 'Preparar evaluación'
                 : selectedCourseIds.length === 1
-                  ? `Nueva actividad · ${courses.find((c) => c.id === selectedCourseIds[0])?.code ?? courseScopeCode ?? ''}`
+                  ? `Nueva actividad, ${courses.find((c) => c.id === selectedCourseIds[0])?.code ?? courseScopeCode ?? ''}`
                   : 'Nueva actividad'}
             </h2>
             <p className="muted">
@@ -3777,7 +3777,7 @@ function ActivityDrawer({
               </div>
               {linkedSequence ? (
                 <div className="linked-sequence-activity">
-                  <span>{linkedSequence.code || 'Secuencia'} · Actividad seleccionada</span>
+                  <span>{linkedSequence.code || 'Secuencia'}. Actividad seleccionada</span>
                   <strong>{linkedSequence.title}</strong>
                   <p>
                     {linkedSequence.description ||
@@ -3891,7 +3891,7 @@ function ActivityDrawer({
                   <p className="muted">
                     {isExamCategory ? (
                       <>
-                        <strong>Examen · Calificación directa</strong> (0 a {max} pts, sin rúbrica).{' '}
+                        <strong>Examen. Calificación directa</strong> (0 a {max} pts, sin rúbrica).{' '}
                         {usesCompetencyGrading
                           ? `El sistema convierte automáticamente el puntaje al avance de la competencia seleccionada en ${period}.`
                           : 'La nota entra directo al registro del período.'}
@@ -3944,7 +3944,7 @@ function ActivityDrawer({
                           }
                         >
                           {item.code}
-                          {item.subject ? ` · ${item.subject}` : ''}
+                          {item.subject ? `, ${item.subject}` : ''}
                         </button>
                       );
                     })}
@@ -3978,7 +3978,7 @@ function ActivityDrawer({
                               setSelectedCompetency(fundamentalForCeCode(ce.code));
                             }}
                           >
-                            <strong>{ce.code}</strong> ·{' '}
+                            <strong>{ce.code}</strong>,{' '}
                             {ce.label.length > 36 ? `${ce.label.slice(0, 36)}…` : ce.label}
                           </button>
                         );
@@ -4006,7 +4006,7 @@ function ActivityDrawer({
                         Según la Ordenanza 04-2023 del MINERD, el examen se califica con{' '}
                         <strong>puntos directos</strong> ({max} pts), y su resultado tributa a{' '}
                         <strong>
-                          {selectedCeCode ? `${selectedCeCode} · ` : ''}
+                          {selectedCeCode ? `${selectedCeCode}, ` : ''}
                           {COMPETENCY_GROUPS.find((g) => g.key === selectedCompetency)?.label}
                         </strong>{' '}
                         en {period}.
@@ -4016,7 +4016,7 @@ function ActivityDrawer({
                         Cálculo automático: al calificar sobre <strong>{max} pts</strong>, el
                         puntaje obtenido (0–100 %) pasará directo al avance de{' '}
                         <strong>
-                          {selectedCeCode ? `${selectedCeCode} · ` : ''}
+                          {selectedCeCode ? `${selectedCeCode}, ` : ''}
                           {COMPETENCY_GROUPS.find((g) => g.key === selectedCompetency)?.label}
                         </strong>{' '}
                         en {period}.
@@ -4031,7 +4031,7 @@ function ActivityDrawer({
                     return validIndicators.length > 0 ? (
                       <div className="activity-indicator-picker">
                         <span className="muted">
-                          <strong>Indicador(es) de logro que evalúa</strong> (opcional · 1 clic)
+                          <strong>Indicador(es) de logro que evalúa</strong> (opcional, 1 clic)
                         </span>
                         <div
                           className="rubric-pill-group"
@@ -4065,7 +4065,7 @@ function ActivityDrawer({
                                 }}
                               >
                                 {codeText ? <strong>{codeText}</strong> : null}
-                                {codeText && labelText ? ' · ' : ''}
+                                {codeText && labelText ? ', ' : ''}
                                 {labelText.length > 42 ? `${labelText.slice(0, 42)}…` : labelText}
                               </button>
                             );
@@ -4146,8 +4146,8 @@ function ActivityDrawer({
                                 value={item.id}
                                 disabled={isUnscoredDiagnostic(item)}
                               >
-                                {item.code} · {item.title}
-                                {isUnscoredDiagnostic(item) ? ' · diagnóstica, sin nota' : ''}
+                                {item.code}, {item.title}
+                                {isUnscoredDiagnostic(item) ? ', diagnóstica, sin nota' : ''}
                               </option>
                             ))}
                           </select>
@@ -4268,7 +4268,7 @@ function ActivityDrawer({
                     <strong>Indicadores disponibles de la secuencia</strong>
                     {sequenceIndicators.map((item) => (
                       <span key={item.id}>
-                        {item.code || 'Indicador'} · {item.label}
+                        {item.code || 'Indicador'}, {item.label}
                       </span>
                     ))}
                   </div>
@@ -4416,7 +4416,7 @@ function ActivityDrawer({
                               <option value="">Seleccionar indicador</option>
                               {availableIndicators.map((indicator) => (
                                 <option key={indicator.id} value={indicator.id}>
-                                  {indicator.code || '—'} · {indicator.label}
+                                  {indicator.code || '—'}, {indicator.label}
                                 </option>
                               ))}
                             </select>
@@ -4459,7 +4459,7 @@ function ActivityDrawer({
                             open={item.levels.some((level) => Boolean(level.description?.trim()))}
                           >
                             <summary>
-                              Añadir o editar descriptores por nivel (opcional · también puedes
+                              Añadir o editar descriptores por nivel (opcional, también puedes
                               hacerlo después)
                             </summary>
                             <div className="activity-design-levels">
@@ -4526,7 +4526,7 @@ function ActivityDrawer({
                       disabled={alreadyCreated}
                       onChange={(event) => setCode(event.target.value)}
                     >
-                      <option value="MANUAL">Manual · sin vínculo con la secuencia</option>
+                      <option value="MANUAL">Manual, sin vínculo con la secuencia</option>
                       {sequence.reviewed &&
                         sequence.activities.map((item) => (
                           <option
@@ -4534,11 +4534,11 @@ function ActivityDrawer({
                             value={item.id}
                             disabled={isUnscoredDiagnostic(item)}
                           >
-                            {item.code} · {item.title}
+                            {item.code}, {item.title}
                             {assignedPeriods(sequence, item).length
-                              ? ` · ${assignedPeriods(sequence, item).join(', ')}`
-                              : ' · sin período'}
-                            {isUnscoredDiagnostic(item) ? ' · diagnóstica, sin nota' : ''}
+                              ? `, ${assignedPeriods(sequence, item).join(', ')}`
+                              : ', sin período'}
+                            {isUnscoredDiagnostic(item) ? ', diagnóstica, sin nota' : ''}
                           </option>
                         ))}
                     </select>
@@ -4658,7 +4658,7 @@ function ActivityList({
           </p>
         </div>
         <span className="pill">
-          {activities.length} evaluaciones · {plannedActivities.length} por preparar
+          {activities.length} evaluaciones, {plannedActivities.length} por preparar
         </span>
       </div>
       {gradingError && (
@@ -4692,7 +4692,7 @@ function ActivityList({
                     <small>{activity.sequenceCode || 'Sin código'}</small>
                     {activity.sequencePlannedPeriod && (
                       <small>
-                        Planificada {activity.sequencePlannedPeriod} · evaluada {activity.period}
+                        Planificada {activity.sequencePlannedPeriod}, evaluada {activity.period}
                       </small>
                     )}
                   </td>
@@ -4712,7 +4712,7 @@ function ActivityList({
                         : activity.scoringMode === 'rubric'
                           ? 'Rúbrica pendiente de configurar'
                           : activity.rubric.length
-                            ? 'Criterios elegidos · valoración pendiente'
+                            ? 'Criterios elegidos, valoración pendiente'
                             : 'Valoración pendiente'}
                     </span>
                     <small>Máximo {activity.maxPoints} puntos</small>
@@ -4723,7 +4723,7 @@ function ActivityList({
                     ) : activity.indicatorPoints.length ? (
                       activity.indicatorPoints.map((point) => (
                         <small key={point.indicatorId}>
-                          {point.code || 'Indicador'} · {point.points} pts ·{' '}
+                          {point.code || 'Indicador'}, {point.points} pts,{' '}
                           {point.competency.replaceAll('_', ' ')}
                         </small>
                       ))
@@ -4735,7 +4735,7 @@ function ActivityList({
                       </small>
                     )}
                     {activity.rubric.map((item) => (
-                      <small key={item.id}>Criterio · {item.label}</small>
+                      <small key={item.id}>Criterio, {item.label}</small>
                     ))}
                   </td>
                   <td>
@@ -4774,7 +4774,7 @@ function ActivityList({
                               {target ? (
                                 <>
                                   <span className={'pill ' + (included ? '' : 'provisional')}>
-                                    {included ? 'Incluida en notas' : 'Preparada · no incluida'}
+                                    {included ? 'Incluida en notas' : 'Preparada, no incluida'}
                                   </span>
                                   <button
                                     type="button"
@@ -4845,7 +4845,7 @@ function ActivityList({
                   <td>
                     <span className="pill provisional">
                       {isUnscoredDiagnostic(item)
-                        ? 'Diagnóstica · sin nota'
+                        ? 'Diagnóstica, sin nota'
                         : 'Pendiente de valoración'}
                     </span>
                     <small>
@@ -4857,11 +4857,11 @@ function ActivityList({
                   <td>
                     {linkedIndicators.map((indicator) => (
                       <small key={indicator.id}>
-                        {indicator.code || 'Indicador'} · {indicator.label}
+                        {indicator.code || 'Indicador'}, {indicator.label}
                       </small>
                     ))}
                     {sourceCriteria.map((label, index) => (
-                      <small key={`${item.id}:criterion:${index}`}>Criterio fuente · {label}</small>
+                      <small key={`${item.id}:criterion:${index}`}>Criterio fuente, {label}</small>
                     ))}
                     {!linkedIndicators.length && !sourceCriteria.length && (
                       <small>Sin indicadores o criterios extraídos</small>
@@ -4914,7 +4914,7 @@ function ActivityList({
 function activityCategoryLabel(activity: Activity, plan: EvaluationPlan) {
   const category = plan.categories.find((item) => item.key === activity.category);
   if (!category) return CATEGORY_LABELS[activity.category];
-  return category.group ? `${category.label} · Se resume en ${category.group}` : category.label;
+  return category.group ? `${category.label}. Se resume en ${category.group}` : category.label;
 }
 
 type LinkedEvaluationCourse = { activityId: string; courseId: string; courseCode: string };
@@ -5643,7 +5643,7 @@ function EvaluationDrawer({
                 >
                   {availableIndicators.map((indicator) => (
                     <span className="pill" key={indicator.id}>
-                      {indicator.code || 'Indicador'} · {indicator.label}
+                      {indicator.code || 'Indicador'}, {indicator.label}
                     </span>
                   ))}
                 </div>
@@ -5698,7 +5698,7 @@ function EvaluationDrawer({
                             <option value="">Seleccionar indicador</option>
                             {availableIndicators.map((indicator) => (
                               <option key={indicator.id} value={indicator.id}>
-                                {indicator.code || '—'} · {indicator.label}
+                                {indicator.code || '—'}, {indicator.label}
                               </option>
                             ))}
                           </select>
@@ -5743,7 +5743,7 @@ function EvaluationDrawer({
                             key={`${selected.id}:${level.label}`}
                           >
                             <span>
-                              {level.label} · {level.points} punto{level.points === 1 ? '' : 's'}
+                              {level.label}, {level.points} punto{level.points === 1 ? '' : 's'}
                             </span>
                             <textarea
                               required
@@ -5823,7 +5823,7 @@ function EvaluationDrawer({
                             <small>
                               {item.levels
                                 .map((level) => `${level.label} ${level.points}`)
-                                .join(' · ')}
+                                .join(', ')}
                             </small>
                           </span>
                         </label>

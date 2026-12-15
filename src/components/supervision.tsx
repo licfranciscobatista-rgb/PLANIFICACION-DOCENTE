@@ -653,7 +653,7 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
         <div>
           <h3 id="shared-record-title">{access.label}</h3>
           <p className="muted" style={{ marginTop: 5, fontSize: 11 }}>
-            Consulta autorizada · hasta {expires(access.expiresAt)}
+            Consulta autorizada, hasta {expires(access.expiresAt)}
           </p>
         </div>
         <div className="toolbar">
@@ -662,7 +662,7 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
             <select value={courseId} onChange={(event) => changeCourse(event.target.value)}>
               {meta.courses.map((course) => (
                 <option key={course.id} value={course.id}>
-                  {course.code} · {course.name}
+                  {course.code}, {course.name}
                 </option>
               ))}
             </select>
@@ -731,7 +731,7 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
       </div>
       <p className="muted" style={{ padding: '12px 24px', fontSize: 12 }}>
         Curso {activeCourse?.code}
-        {context ? ' · ' + context : ''}
+        {context ? ', ' + context : ''}
       </p>
       {loading ? (
         <Loading>
@@ -771,7 +771,7 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
           <table className="data-table">
             <caption className="sr-only">
               {view === 'grades' ? 'Calificaciones' : 'Asistencia'} de {activeCourse?.code}
-              {context ? ' · ' + context : ''}
+              {context ? ', ' + context : ''}
             </caption>
             <thead>
               <tr>

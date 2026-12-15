@@ -67,7 +67,7 @@ export function SpecificCompetenciesPanel({
             >
               {courses.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.code} · {item.name}
+                  {item.code}, {item.name}
                 </option>
               ))}
             </select>
@@ -300,7 +300,7 @@ function ActivityAssignments({
               className={'pill' + (Math.round(planned * 100) === 10000 ? '' : ' provisional')}
               title={item.label}
             >
-              {item.code} · {fmt(planned)} de 100 puntos
+              {item.code}, {fmt(planned)} de 100 puntos
             </span>
           );
         })}

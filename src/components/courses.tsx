@@ -29,7 +29,7 @@ function courseIdentity(course: Course) {
     course.shift ? SCHOOL_SHIFT_LABELS[course.shift] : null,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
 /**
@@ -57,7 +57,7 @@ export default function CoursesPanel({
   const [section, setSection] = useState('A');
   const [subject, setSubject] = useState(defaultSubject);
   const [code, setCode] = useState(() => suggestCourseCode('5.º', 'A', 'primaria_c2'));
-  const [name, setName] = useState(() => `5.º A · ${defaultSubject}`);
+  const [name, setName] = useState(() => `5.º A, ${defaultSubject}`);
   const [shift, setShift] = useState<SchoolShiftKey>('jornada_extendida');
   const [copyRosterFromCourseId, setCopyRosterFromCourseId] = useState('');
   const [startDate, setStartDate] = useState(startDefault);
@@ -80,7 +80,7 @@ export default function CoursesPanel({
       nextSubject.trim(),
     ].filter(Boolean);
     if (suggestedCode) setCode(suggestedCode);
-    if (labelParts.length) setName(labelParts.join(' · '));
+    if (labelParts.length) setName(labelParts.join(', '));
   }
 
   function handleLevelChange(nextLevel: EducationLevelKey) {
@@ -315,7 +315,7 @@ export default function CoursesPanel({
                       maxLength={120}
                       value={name}
                       onChange={(event) => setName(event.target.value)}
-                      placeholder="Ej.: 5.º A · Matemática"
+                      placeholder="Ej.: 5.º A, Matemática"
                     />
                   </label>
                   <label>
@@ -344,7 +344,7 @@ export default function CoursesPanel({
             </div>
             {formMode === 'simple' && (
               <p className="muted course-calendar-note">
-                Se creará como <strong>{code || 'CURSO'}</strong> ·{' '}
+                Se creará como <strong>{code || 'CURSO'}</strong>,{' '}
                 <strong>{name || 'Nuevo curso'}</strong> con las reglas oficiales MINERD de{' '}
                 <strong>{levelSpec.shortLabel}</strong> (mínimo {levelSpec.passingScore}). Si
                 necesitas editar el código o fechas sin clase, cambia a{' '}
@@ -364,7 +364,7 @@ export default function CoursesPanel({
                       .filter((item) => item.students.length > 0)
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.code} · {item.name} ({item.students.length} estudiantes)
+                          {item.code}, {item.name} ({item.students.length} estudiantes)
                         </option>
                       ))}
                   </select>
@@ -437,7 +437,7 @@ export default function CoursesPanel({
                     <small>
                       {active} activos
                       {course.students.length > active
-                        ? ` · ${course.students.length - active} inactivos`
+                        ? `, ${course.students.length - active} inactivos`
                         : ''}
                     </small>
                   </div>

@@ -155,8 +155,8 @@ export default function PartActivityAssign({
           </label>
           {!options.length && (
             <p className="part-grade-hint">
-              No hay actividades de {fmt.format(column.maxPoints)} puntos sin notas en {courseCode}{' '}
-              · {period}. Puedes crearla ahora.
+              No hay actividades de {fmt.format(column.maxPoints)} puntos sin notas en {courseCode},{' '}
+              {period}. Puedes crearla ahora.
             </p>
           )}
         </fieldset>
@@ -171,7 +171,7 @@ export default function PartActivityAssign({
               <option value="">Selecciona la actividad</option>
               {options.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.title} · {CATEGORY_NAMES[item.category] ?? item.category} · de{' '}
+                  {item.title}, {CATEGORY_NAMES[item.category] ?? item.category}, de{' '}
                   {fmt.format(item.maxPoints)}
                 </option>
               ))}

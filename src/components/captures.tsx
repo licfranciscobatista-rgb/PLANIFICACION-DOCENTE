@@ -411,11 +411,11 @@ export function AttendanceSummaryPanel({
         <section className="panel monthly-register-sheet" aria-labelledby="monthly-register-title">
           <header className="monthly-register-top">
             {demo && (
-              <p className="monthly-register-demo-mark">MUESTRA FICTICIA · NO APTA PARA ENTREGA</p>
+              <p className="monthly-register-demo-mark">MUESTRA FICTICIA, NO APTA PARA ENTREGA</p>
             )}
             <p className="monthly-register-ministry">REGISTRO DE ASISTENCIA Y PUNTUALIDAD</p>
             <h2 id="monthly-register-title">
-              {course.subject || teacherProfile.subject || 'Materia'} · {data.course.code}
+              {course.subject || teacherProfile.subject || 'Materia'}, {data.course.code}
             </h2>
             <div className="monthly-register-meta">
               <span>{data.course.name}</span>
@@ -446,7 +446,7 @@ export function AttendanceSummaryPanel({
               >
                 {months.map((month) => (
                   <option key={month.key} value={month.key}>
-                    {month.label} · {month.taught} días trabajados
+                    {month.label}, {month.taught} días trabajados
                   </option>
                 ))}
               </select>
@@ -464,7 +464,7 @@ export function AttendanceSummaryPanel({
               <div className="table-wrap monthly-register-table-wrap">
                 <table className="data-table monthly-register-table">
                   <caption>
-                    {data.course.code} · {selectedMonth.label} · {selectedMonth.taught} días
+                    {data.course.code}, {selectedMonth.label}, {selectedMonth.taught} días
                     trabajados; {selectedMonth.notTaught} no impartidos, fuera del conteo.
                   </caption>
                   <thead>
@@ -472,7 +472,7 @@ export function AttendanceSummaryPanel({
                       <th rowSpan={2}>N.º</th>
                       <th rowSpan={2}>Alumnos</th>
                       <th colSpan={selectedMonth.slots.length}>
-                        DÍAS TRABAJADOS · UNA MARCA POR FECHA
+                        DÍAS TRABAJADOS, UNA MARCA POR FECHA
                       </th>
                       <th rowSpan={2}>T</th>
                       <th rowSpan={2}>%</th>
@@ -563,7 +563,7 @@ export function AttendanceSummaryPanel({
                   style={{ minWidth: `${Math.max(1100, 270 + weeks.length * 112)}px` }}
                 >
                   <caption>
-                    {data.course.code} · P + T muestra cuántas veces asistió. El porcentaje usa las
+                    {data.course.code}, P + T muestra cuántas veces asistió. El porcentaje usa las
                     clases impartidas y excluye los días con R desde el retiro.
                   </caption>
                   <thead>
@@ -576,7 +576,7 @@ export function AttendanceSummaryPanel({
                             {shortDate(week.startDate)}–{shortDate(week.endDate)}
                           </span>
                           <small>
-                            {week.taught} impartidas · {week.notTaught} no impartidas
+                            {week.taught} impartidas, {week.notTaught} no impartidas
                           </small>
                         </th>
                       ))}
@@ -636,7 +636,7 @@ export function AttendanceSummaryPanel({
                 <h2 id="weekly-detail-title">Marcas por día</h2>
                 <p>
                   {selectedWeek
-                    ? `Semana del ${shortDate(selectedWeek.startDate)} al ${shortDate(selectedWeek.endDate)} · ${selectedWeek.taught} impartidas · ${selectedWeek.notTaught} no impartidas`
+                    ? `Semana del ${shortDate(selectedWeek.startDate)} al ${shortDate(selectedWeek.endDate)}, ${selectedWeek.taught} impartidas, ${selectedWeek.notTaught} no impartidas`
                     : 'Selecciona una semana con clases registradas.'}
                 </p>
               </div>
@@ -896,14 +896,14 @@ function AttendanceCapture({
       setReviewOpen(false);
       if (receipt.status === 'impartida') changeCaptureMode('behavior', true);
       setMessage(
-        'Asistencia confirmada · ' +
+        'Asistencia confirmada, ' +
           receipt.savedRows +
-          ' estudiantes · ' +
+          ' estudiantes, ' +
           pendingCount +
           ' pendiente(s)' +
           (receipt.status === 'impartida'
-            ? ' · sesión impartida · completa la valoración del bloque'
-            : ' · sesión no impartida') +
+            ? ', sesión impartida, completa la valoración del bloque'
+            : ', sesión no impartida') +
           '.',
       );
     } catch (e) {
@@ -940,10 +940,10 @@ function AttendanceCapture({
       setAssessmentAutoSave('saved');
       setMessage(
         automatic
-          ? 'Valoración parcial guardada en la cuenta · puedes cambiar de curso y retomarla aquí.'
-          : 'Participación, comportamiento y disciplina guardados · ' +
+          ? 'Valoración parcial guardada en la cuenta, puedes cambiar de curso y retomarla aquí.'
+          : 'Participación, comportamiento y disciplina guardados, ' +
               completedAssessmentCount +
-              ' valoraciones completas · comprobante ' +
+              ' valoraciones completas, comprobante ' +
               receipt.operationId.slice(0, 8),
       );
     } catch (e) {
@@ -1096,7 +1096,7 @@ function AttendanceCapture({
                     }
                   >
                     {initial.session.lessonType === 'importada' && (
-                      <option value="importada">Tipo no especificado · importado</option>
+                      <option value="importada">Tipo no especificado, importado</option>
                     )}
                     <option value="teoria">Teórica</option>
                     <option value="practica">Práctica</option>
@@ -1214,7 +1214,7 @@ function AttendanceCapture({
                   <p className="eyebrow">Revisión antes de guardar</p>
                   <h2 id="attendance-confirmation-title">Confirma la lista de {courseCode}</h2>
                   <p>
-                    {shortDate} · Bloque {initial.session.block}. Al confirmar, la sesión y sus
+                    {shortDate}. Bloque {initial.session.block}. Al confirmar, la sesión y sus
                     marcas entran en los resúmenes y el registro mensual.
                   </p>
                 </div>
@@ -1328,8 +1328,8 @@ function AttendanceCapture({
                 <strong>Valoración cualitativa del bloque</strong>
                 <p className="muted">
                   Evalúa participación, comportamiento y disciplina de forma cualitativa (sin
-                  puntaje numérico): <strong>D</strong> Destacado · <strong>A</strong> Adecuado ·{' '}
-                  <strong>P</strong> En proceso · <strong>R</strong> Requiere apoyo. Los cambios se
+                  puntaje numérico): <strong>D</strong> Destacado, <strong>A</strong> Adecuado,{' '}
+                  <strong>P</strong> En proceso, <strong>R</strong> Requiere apoyo. Los cambios se
                   guardan automáticamente.
                 </p>
                 <p className="muted" role="status">
@@ -1553,8 +1553,8 @@ function AttendanceCapture({
               <small>
                 {' '}
                 {profile.periodGrade === 'weighted_categories'
-                  ? '· El plan define el porcentaje de cada dimensión dentro de los 15 puntos del período.'
-                  : '· Valoración cualitativa del bloque (D · A · P · R) para seguimiento del estudiante.'}
+                  ? 'El plan define el porcentaje de cada dimensión dentro de los 15 puntos del período.'
+                  : 'Valoración cualitativa del bloque (D, A, P, R) para seguimiento del estudiante.'}
               </small>
             </span>
             <div className="toolbar">
@@ -1759,7 +1759,7 @@ export function GradesPanel({
                 {pendingSetup.length === 1
                   ? `1 actividad incluida en ${course.code} todavía no aparece aquí porque falta configurarla`
                   : `${pendingSetup.length} actividades incluidas en ${course.code} todavía no aparecen aquí porque falta configurarlas`}
-                : {pendingSetup.map((a) => a.title).join(' · ')}.
+                : {pendingSetup.map((a) => a.title).join(', ')}.
               </span>{' '}
               <button
                 type="button"
@@ -1778,10 +1778,10 @@ export function GradesPanel({
                   {list.map((a) => (
                     <option value={a.id} key={a.id}>
                       {activityDateLabel(a.date) +
-                        ' · ' +
-                        (a.sequenceCode ? a.sequenceCode + ' · ' : '') +
+                        ', ' +
+                        (a.sequenceCode ? a.sequenceCode + ', ' : '') +
                         a.title +
-                        ' · ' +
+                        ', ' +
                         activityMethodLabel(a) +
                         ' / ' +
                         a.maxPoints}
@@ -2003,9 +2003,9 @@ function GradeCapture({
       onReload();
       onChange?.();
       setMessage(
-        'Calificaciones guardadas · ' +
+        'Calificaciones guardadas, ' +
           receipt.savedRows +
-          ' estudiantes · comprobante ' +
+          ' estudiantes, comprobante ' +
           receipt.operationId.slice(0, 8),
       );
     } catch (e) {
@@ -2018,7 +2018,7 @@ function GradeCapture({
     <>
       <div className="notice course-grade-scope">
         <strong>
-          {course.code} · {draft.value.length} estudiantes en esta lista
+          {course.code}, {draft.value.length} estudiantes en esta lista
         </strong>
         <span>
           Una sola actividad para el curso. Califica cada estudiante en esta matriz; puedes guardar
@@ -2203,7 +2203,7 @@ function GradeCapture({
                             {c.levels.map((item, index) => (
                               <p key={`${item.label}-${index}`}>
                                 <strong>
-                                  {item.label} ·{' '}
+                                  {item.label},{' '}
                                   {activity.scoringMode === 'rubric'
                                     ? item.points
                                     : item.points * (c.weight ?? 1)}
@@ -2455,7 +2455,7 @@ function RubricReference({ activity, course }: { activity: Activity; course: Cou
         <summary>
           <span>Consultar matriz completa y descriptores</span>
           <small>
-            {activity.rubric.length} criterios · {activity.maxPoints} puntos
+            {activity.rubric.length} criterios, {activity.maxPoints} puntos
           </small>
         </summary>
         <div className="rubric-reference-content">
@@ -2512,7 +2512,7 @@ function RubricReference({ activity, course }: { activity: Activity; course: Cou
                       </small>
                       {c.indicator && <small>Indicador: {c.indicator}</small>}
                       <small>
-                        Peso {Math.round((c.weight ?? 1) * 100) / 100} · máximo{' '}
+                        Peso {Math.round((c.weight ?? 1) * 100) / 100}, máximo{' '}
                         {Math.round(Math.max(...c.levels.map((l) => l.points)) * (c.weight ?? 1) * 100) /
                           100}
                       </small>

@@ -388,10 +388,10 @@ export function AttendanceWorkbookImportPanel({
                 {inspection.candidates.map((candidate) => (
                   <option value={candidate.name} key={candidate.name}>
                     {candidate.name}
-                    {candidate.state !== 'visible' ? ' · oculta' : ''}
+                    {candidate.state !== 'visible' ? ', oculta' : ''}
                     {candidate.format === 'attendance_matrix'
-                      ? ` · matriz · ${candidate.rowCount} estudiantes · ${candidate.sessionCount ?? 0} clases`
-                      : ` · ${candidate.rowCount} filas`}
+                      ? `, matriz, ${candidate.rowCount} estudiantes, ${candidate.sessionCount ?? 0} clases`
+                      : `, ${candidate.rowCount} filas`}
                   </option>
                 ))}
               </select>
@@ -408,7 +408,7 @@ export function AttendanceWorkbookImportPanel({
                 >
                   {courses.map((item) => (
                     <option value={item.id} key={item.id}>
-                      {item.code} · {item.name}
+                      {item.code}, {item.name}
                     </option>
                   ))}
                 </select>
@@ -448,7 +448,7 @@ export function AttendanceWorkbookImportPanel({
           <p className="muted roster-workbook-note">
             {selectedCandidate.format === 'attendance_matrix'
               ? `Matriz detectada: ${selectedCandidate.rowCount} estudiantes, ${selectedCandidate.sessionCount ?? 0} clases. Curso ${selectedCandidate.courseCode ?? 'por asignar'}; fecha y bloque se leen de los encabezados sobre cada columna.`
-              : `Encabezado detectado en fila ${selectedCandidate.headerRow}: ${selectedCandidate.columns.map((column) => `${column.letter} · ${column.header}`).join(' / ')}. ${hasCourseColumn ? 'La app usará el código de curso escrito en cada fila; los códigos desconocidos se bloquearán.' : 'La hoja no trae curso; se asignará explícitamente al curso seleccionado.'} ${hasBlockColumn ? 'Se usará el bloque de cada fila; cualquier fila sin bloque queda pendiente, salvo que elijas un respaldo.' : 'El bloque necesita confirmación explícita.'}`}{' '}
+              : `Encabezado detectado en fila ${selectedCandidate.headerRow}: ${selectedCandidate.columns.map((column) => `${column.letter}, ${column.header}`).join(' / ')}. ${hasCourseColumn ? 'La app usará el código de curso escrito en cada fila; los códigos desconocidos se bloquearán.' : 'La hoja no trae curso; se asignará explícitamente al curso seleccionado.'} ${hasBlockColumn ? 'Se usará el bloque de cada fila; cualquier fila sin bloque queda pendiente, salvo que elijas un respaldo.' : 'El bloque necesita confirmación explícita.'}`}{' '}
             Las celdas vacías no se convierten en ausencias.
           </p>
         )}
@@ -469,9 +469,9 @@ export function AttendanceWorkbookImportPanel({
           <div className="roster-workbook-preview">
             <div className="table-toolbar">
               <div>
-                <h3>Vista previa · {preview.fileName}</h3>
+                <h3>Vista previa, {preview.fileName}</h3>
                 <p className="muted">
-                  Pestaña {preview.fileSummary.sourceSheet} · {preview.fileSummary.sourceRows} filas
+                  Pestaña {preview.fileSummary.sourceSheet}, {preview.fileSummary.sourceRows} filas
                   analizadas
                 </p>
               </div>
@@ -560,7 +560,7 @@ export function AttendanceWorkbookImportPanel({
                     <thead>
                       <tr>
                         <th>Curso</th>
-                        <th>Fecha · bloque</th>
+                        <th>Fecha, bloque</th>
                         <th>Estudiante</th>
                         <th>Guardado en la app</th>
                         <th>Excel propone</th>
@@ -571,7 +571,7 @@ export function AttendanceWorkbookImportPanel({
                         <tr key={entry.key}>
                           <td>{entry.courseCode}</td>
                           <td>
-                            {dateLabel(entry.date)} · {entry.block}
+                            {dateLabel(entry.date)}, {entry.block}
                           </td>
                           <td>{entry.studentName}</td>
                           <td>{statusLabel(entry.existingStatus)}</td>
@@ -611,7 +611,7 @@ export function AttendanceWorkbookImportPanel({
                 <summary>
                   <strong>Filas que requieren revisión</strong>
                   <span>
-                    {preview.fileSummary.blockedRows} bloqueadas · {preview.fileSummary.reviewRows}{' '}
+                    {preview.fileSummary.blockedRows} bloqueadas, {preview.fileSummary.reviewRows}{' '}
                     avisos
                   </span>
                 </summary>
@@ -630,7 +630,7 @@ export function AttendanceWorkbookImportPanel({
                         <tr key={`${issue.sheet}-${issue.row}-${issue.code}-${index}`}>
                           <td>
                             {issue.sheet}
-                            {issue.row ? ` · fila ${issue.row}` : ' · sesión'}
+                            {issue.row ? `, fila ${issue.row}` : ', sesión'}
                           </td>
                           <td>{issue.student || '—'}</td>
                           <td>{issue.severity === 'blocked' ? 'Bloqueada' : 'Aviso'}</td>
@@ -692,8 +692,8 @@ export function AttendanceWorkbookImportPanel({
                 <div>
                   <strong>{batch.fileName}</strong>
                   <p className="muted">
-                    {new Date(batch.createdAt).toLocaleString('es-DO')} ·{' '}
-                    {String(batch.summary.imported ?? 0)} marcas ·{' '}
+                    {new Date(batch.createdAt).toLocaleString('es-DO')},{' '}
+                    {String(batch.summary.imported ?? 0)} marcas,{' '}
                     {batch.status === 'reverted' ? 'deshecho' : 'aplicado'}
                   </p>
                 </div>

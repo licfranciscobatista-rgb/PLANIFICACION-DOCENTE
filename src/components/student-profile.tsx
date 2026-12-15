@@ -329,7 +329,7 @@ function StudentProfileContent({
             <h1 id="student-profile-title">{student.name}</h1>
             <p className="muted">
               N.º {student.number}
-              {isGeneratedStudentId(student.externalId) ? '' : ` · ID ${student.externalId}`} ·{' '}
+              {isGeneratedStudentId(student.externalId) ? '' : `, ID ${student.externalId}`},{' '}
               {course.name}
             </p>
           </div>
@@ -465,16 +465,16 @@ function StudentProfileContent({
             <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
             <p className="muted">
               Docente: <strong>{teacherProfile?.fullName || 'Docente titular'}</strong>
-              {teacherProfile?.subject ? ` · Asignatura: ${teacherProfile.subject}` : ''}
-              {teacherProfile?.educationLevel ? ` · ${teacherProfile.educationLevel}` : ''}
-              {teacherProfile?.schoolYear ? ` · Año escolar ${teacherProfile.schoolYear}` : ''}
+              {teacherProfile?.subject ? `. Asignatura: ${teacherProfile.subject}` : ''}
+              {teacherProfile?.educationLevel ? `, ${teacherProfile.educationLevel}` : ''}
+              {teacherProfile?.schoolYear ? `. Año escolar ${teacherProfile.schoolYear}` : ''}
             </p>
           </div>
           <div className="profile-formal-student">
             <strong>{student.name}</strong>
             <span>
-              Curso {course.code} ({course.name}) · N.º {student.number}
-              {isGeneratedStudentId(student.externalId) ? '' : ` · ID ${student.externalId}`}
+              Curso {course.code} ({course.name}), N.º {student.number}
+              {isGeneratedStudentId(student.externalId) ? '' : `, ID ${student.externalId}`}
             </span>
             <span>
               Período {report.plan.period} ({formatDate(report.plan.startDate)} al{' '}
@@ -570,14 +570,14 @@ function StudentProfileContent({
           {/* Tarjetas KPI */}
           <div className="metrics compact student-profile-metrics">
             <div className="metric">
-              <span>Nota del período · {report.plan.period}</span>
+              <span>Nota del período, {report.plan.period}</span>
               <strong>{grade.value}</strong>
               <small>
                 {grade.detail}
                 {audience !== 'padres' &&
                 report.courseBenchmark?.averageGrade !== null &&
                 report.courseBenchmark?.averageGrade !== undefined
-                  ? ` · Media curso: ${formatNumber(report.courseBenchmark.averageGrade)}`
+                  ? `. Media curso: ${formatNumber(report.courseBenchmark.averageGrade)}`
                   : ''}
               </small>
             </div>
@@ -595,7 +595,7 @@ function StudentProfileContent({
                 {audience !== 'padres' &&
                 report.courseBenchmark?.averageAttendance !== null &&
                 report.courseBenchmark?.averageAttendance !== undefined
-                  ? ` · Curso: ${formatNumber(report.courseBenchmark.averageAttendance)} %`
+                  ? `. Curso: ${formatNumber(report.courseBenchmark.averageAttendance)} %`
                   : ''}
               </small>
             </div>
@@ -743,7 +743,7 @@ function StudentProfileContent({
                 </button>
                 {onOpenExecutiveReport && (
                   <>
-                    {' · '}
+                    {', '}
                     <button className="text-button" type="button" onClick={onOpenExecutiveReport}>
                       Ir al Reporte Final del curso para Dirección
                     </button>
@@ -864,7 +864,7 @@ function StudentRecordList({
                         ? 'Pendiente'
                         : 'Sin calificar'
                       : activity.countedInPeriod === false
-                        ? 'Registrada · fuera del cálculo actual'
+                        ? 'Registrada, fuera del cálculo actual'
                         : 'Calificada'}
                   </td>
                 </tr>
@@ -929,8 +929,8 @@ function StudentPedagogicalLog({
           date: entry.date,
           period: report.plan.period,
           source: 'Asistencia y valoración diaria',
-          title: `${formatDate(entry.date)} · Bloque ${entry.block}`,
-          detail: details.join(' · '),
+          title: `${formatDate(entry.date)}. Bloque ${entry.block}`,
+          detail: details.join(', '),
         };
       });
 
@@ -947,7 +947,7 @@ function StudentPedagogicalLog({
           item.comment.trim() ? `Comentario: ${item.comment.trim()}` : '',
         ]
           .filter(Boolean)
-          .join(' · '),
+          .join(', '),
       }));
 
     const legacyNotes = followups.map((item) => ({
@@ -958,7 +958,7 @@ function StudentPedagogicalLog({
       title: item.title,
       detail: [item.notes.trim(), FOLLOWUP_VISIBILITY_LABELS[item.visibility]]
         .filter(Boolean)
-        .join(' · '),
+        .join(', '),
     }));
 
     return [...daily, ...grades, ...legacyNotes].sort(
@@ -996,7 +996,7 @@ function StudentPedagogicalLog({
                 <div className="followup-badges">
                   <span className="pill">{entry.source}</span>
                   <span className="muted">
-                    {formatDate(entry.date)} · {entry.period}
+                    {formatDate(entry.date)}, {entry.period}
                   </span>
                 </div>
               </div>

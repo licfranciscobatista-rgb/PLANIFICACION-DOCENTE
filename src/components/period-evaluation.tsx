@@ -77,14 +77,14 @@ export default function PeriodEvaluationPanel({
         <div>
           <p className="eyebrow">Captura directa</p>
           <h2 id="period-evaluation-title">
-            {labels[captureType]} · {period}
+            {labels[captureType]}, {period}
           </h2>
           <p className="muted">
             Lista independiente para esta nota; sus resultados alimentan el resumen del período.
           </p>
         </div>
         <div className="toolbar">
-          <span className="pill">Período activo · {period}</span>
+          <span className="pill">Período activo, {period}</span>
           {courses.length > 1 && (
             <label>
               Curso
@@ -443,7 +443,7 @@ function SheetEditor({
           </p>
         </div>
         <span className="pill">
-          {category?.label ?? labels[captureType]} · {fmt(category?.weight)} pts
+          {category?.label ?? labels[captureType]}, {fmt(category?.weight)} pts
         </span>
       </div>
       {dimension ? (
@@ -812,7 +812,7 @@ function SheetEditor({
                       <th key={column.id}>
                         {column.label}
                         <small>
-                          Máximo {fmt(column.maxPoints)} pts{column.date ? ` · ${column.date}` : ''}
+                          Máximo {fmt(column.maxPoints)} pts{column.date ? `, ${column.date}` : ''}
                         </small>
                       </th>
                     ))}
@@ -845,7 +845,7 @@ function SheetEditor({
                           <td key={column.id}>
                             <input
                               className="score-input"
-                              aria-label={`${row.student.name} · ${column.label}`}
+                              aria-label={`${row.student.name}, ${column.label}`}
                               type="number"
                               min={0}
                               max={column.maxPoints}

@@ -144,7 +144,7 @@ export default function CourseConfigurationPanel({
                 <span>{item.code}</span>
                 <small>
                   {level && item.gradeLevel
-                    ? `${level} · ${item.gradeLevel}${item.section ? ` ${item.section}` : ''}`
+                    ? `${level}, ${item.gradeLevel}${item.section ? ` ${item.section}` : ''}`
                     : 'Ficha pendiente'}
                 </small>
               </button>
@@ -173,7 +173,7 @@ export default function CourseConfigurationPanel({
           <form onSubmit={save} className="course-academic-form">
             <div className="form-grid">
               <label>
-                Nivel y ciclo · MINERD
+                Nivel y ciclo, MINERD
                 <select
                   required
                   value={educationLevel}

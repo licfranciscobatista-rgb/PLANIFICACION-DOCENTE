@@ -116,7 +116,7 @@ export function EvaluationProfilePanel({
         </div>
         <span className="pill">
           {PRESET_LABELS[config.preset]}
-          {profile.version ? ` · versión ${profile.version}` : ' · por defecto'}
+          {profile.version ? `, versión ${profile.version}` : ', por defecto'}
         </span>
       </div>
       <div className="grading-method-options" role="radiogroup" aria-label="Perfil">
@@ -354,7 +354,7 @@ export function EvaluationProfilePanel({
               <ul>
                 {preview.largest.map((item) => (
                   <li key={item.course + item.student}>
-                    {item.course} · {item.student}: {item.before} → {item.after}
+                    {item.course}, {item.student}: {item.before} → {item.after}
                     {item.difference !== null
                       ? ` (${item.difference > 0 ? '+' : ''}${item.difference})`
                       : ''}

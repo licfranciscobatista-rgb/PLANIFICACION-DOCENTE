@@ -79,8 +79,8 @@ export default function StudentProfileCharts({
   const barData = competencyBars.length > 0 ? competencyBars : categoryBars;
   const barTitle =
     competencyBars.length > 0
-      ? `Dominio por competencia · ${report.plan.period}`
-      : `Avance por categoría (%) · ${report.plan.period}`;
+      ? `Dominio por competencia, ${report.plan.period}`
+      : `Avance por categoría (%), ${report.plan.period}`;
 
   const selectedTrend = useMemo(
     () => periodPoints.filter((point) => selectedPeriods.includes(point.period)),
@@ -122,7 +122,7 @@ export default function StudentProfileCharts({
         >
           <div className="student-chart-header">
             <div>
-              <p className="eyebrow">SEGUIMIENTO · {report.plan.period}</p>
+              <p className="eyebrow">SEGUIMIENTO, {report.plan.period}</p>
               <h2 id="profile-bars-title">{barTitle}</h2>
               <p className="muted">Nivel observado por criterio, en escala de 0 a 100.</p>
             </div>
@@ -177,7 +177,7 @@ export default function StudentProfileCharts({
                   <i className="student-domain-legend-achieved" /> Logro observado
                 </span>
                 <span>
-                  <i className="student-domain-legend-threshold" /> Corte de aprobación ·{' '}
+                  <i className="student-domain-legend-threshold" /> Corte de aprobación,{' '}
                   {passingScore}%
                 </span>
                 {showBenchmark && (

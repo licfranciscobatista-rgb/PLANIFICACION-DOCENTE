@@ -95,8 +95,7 @@ export default function ExecutiveReportPanel({
           <h1 id="executive-report-title">Reporte ejecutivo del curso</h1>
           <p className="muted">
             Consolidado gráfico de aprobación, asistencia, competencias y seguimiento para entrega
-            oficial a Dirección y Supervisores · Emitido: <strong>{formatReportTimestamp()}</strong>
-            .
+            oficial a Dirección y Supervisores. Emitido: <strong>{formatReportTimestamp()}</strong>.
           </p>
         </div>
         <div className="toolbar">
@@ -129,7 +128,7 @@ export default function ExecutiveReportPanel({
             <select value={course.id} onChange={(event) => onSelectCourse(event.target.value)}>
               {courses.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.code} · {item.name} ({item.students.length} est.)
+                  {item.code}, {item.name} ({item.students.length} est.)
                 </option>
               ))}
             </select>
@@ -555,7 +554,7 @@ export function ExecutiveReportView({
                         ? 'Sin clases'
                         : `${formatNum(row.attendancePercent)} %`}
                     </td>
-                    <td>{row.riskReasons.join(' · ') || '—'}</td>
+                    <td>{row.riskReasons.join(', ') || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -565,7 +564,7 @@ export function ExecutiveReportView({
       )}
 
       <section className="panel" aria-labelledby="exec-table-title">
-        <h2 id="exec-table-title">Sábana consolidada final · {report.course.code}</h2>
+        <h2 id="exec-table-title">Sábana consolidada final, {report.course.code}</h2>
         <p className="muted">
           Resumen por estudiante de los períodos {report.availablePeriods.join(', ')}, promedio
           anual, asistencia y estado de seguimiento.
@@ -607,7 +606,7 @@ export function ExecutiveReportView({
                     ) : (
                       row.student.name
                     )}
-                    {!row.student.active && <small className="muted"> · Inactivo</small>}
+                    {!row.student.active && <small className="muted"> (inactivo)</small>}
                   </td>
                   {report.availablePeriods.map((p) => (
                     <td key={p}>{formatNum(row.periodGrades[p])}</td>

@@ -141,7 +141,7 @@ export default function TeacherProfilePanel({
               onChange={(event) =>
                 setDraft((value) => ({ ...value, regional: event.target.value }))
               }
-              placeholder="Ej.: 15 · Santo Domingo III"
+              placeholder="Ej.: 15, Santo Domingo III"
             />
           </label>
           <label>

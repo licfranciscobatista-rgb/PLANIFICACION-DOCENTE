@@ -390,7 +390,7 @@ export default function TeacherLedgerPanel({
                     <h2 id="period-parts-title">
                       {partFilter === 'all'
                         ? 'Cuatro partes de 25 puntos'
-                        : `${partFilter}.ª parte · 25 puntos`}
+                        : `${partFilter}.ª parte, 25 puntos`}
                     </h2>
                     <p className="muted">
                       Estas partes determinan el acumulado del curso. Las categorías y actividades
@@ -569,7 +569,7 @@ export default function TeacherLedgerPanel({
             )}
             {legacyDirectPlan && (
               <section className="ledger-development panel">
-                <h2>Cuadro del período · {selectedPeriod}</h2>
+                <h2>Cuadro del período, {selectedPeriod}</h2>
                 <p className="muted">
                   Las columnas suman directamente hasta 100. Las actividades se conservan por
                   separado porque este cuadro no está asignado a categorías.
@@ -586,7 +586,7 @@ export default function TeacherLedgerPanel({
                             {column.label}
                             <small>
                               {fmt.format(column.maxPoints)} puntos
-                              {column.date ? ' · ' + column.date : ''}
+                              {column.date ? ', ' + column.date : ''}
                             </small>
                           </th>
                         ))}
@@ -718,7 +718,7 @@ export default function TeacherLedgerPanel({
                                     </strong>
                                   ) : (
                                     <strong className="pending-label">
-                                      Pendiente · {fmt.format(points)} /{' '}
+                                      Pendiente, {fmt.format(points)} /{' '}
                                       {fmt.format(category.weight)}
                                     </strong>
                                   )}
@@ -729,13 +729,13 @@ export default function TeacherLedgerPanel({
                                         {score?.points === null || score?.points === undefined
                                           ? 'Pend.'
                                           : `${fmt.format(score.points)} / ${fmt.format(category.categories[index]!.weight)}`}
-                                        {score?.pending ? ` · ${score.pending} pend.` : ''}
+                                        {score?.pending ? `, ${score.pending} pend.` : ''}
                                       </small>
                                     ))
                                   ) : (
                                     <small>
                                       {scores[0]
-                                        ? `${fmt.format(scores[0].rawEarned)} / ${fmt.format(scores[0].rawPossible)} bruto${pending ? ` · ${pending} pendiente(s)` : ''}`
+                                        ? `${fmt.format(scores[0].rawEarned)} / ${fmt.format(scores[0].rawPossible)} bruto${pending ? `, ${pending} pendiente(s)` : ''}`
                                         : 'Sin evidencia'}
                                     </small>
                                   )}
@@ -789,7 +789,7 @@ export default function TeacherLedgerPanel({
                                     {profile.scale.type === 'number_100'
                                       ? '/ 100'
                                       : fmt.format(row.profileGrade.score)}
-                                    {row.profileGrade.provisional ? ' · provisional' : ''}
+                                    {row.profileGrade.provisional ? ', provisional' : ''}
                                   </small>
                                 )}
                                 {row.profileGrade?.specificCompetencies &&
@@ -800,7 +800,7 @@ export default function TeacherLedgerPanel({
                                           (item) =>
                                             `${item.code} ${item.score === null ? '—' : fmt.format(item.score)}`,
                                         )
-                                        .join(' · ')}
+                                        .join(', ')}
                                     </small>
                                   )}
                               </td>
@@ -875,11 +875,11 @@ export default function TeacherLedgerPanel({
                       </tr>
                       <tr>
                         {columns.map((column) => (
-                          <th key={column.key} title={`${column.categoryLabel} · ${column.label}`}>
+                          <th key={column.key} title={`${column.categoryLabel}, ${column.label}`}>
                             <span className="ledger-column-title">{column.label}</span>
                             <small className="ledger-column-meta">
                               {categoryNames[column.category]}
-                              {column.date ? ` · creada ${column.date}` : ''} · máx.{' '}
+                              {column.date ? `, creada ${column.date}` : ''}, máx.{' '}
                               {fmt.format(column.maxPoints)}
                             </small>
                           </th>
@@ -978,11 +978,8 @@ export default function TeacherLedgerPanel({
                                 <strong>{fmt.format(row.weightedTotal)}</strong>
                               )}
                             </td>
-                            <td
-                              className="ledger-observations"
-                              title={row.observations.join(' · ')}
-                            >
-                              {row.observations.length ? row.observations.join(' · ') : '—'}
+                            <td className="ledger-observations" title={row.observations.join(', ')}>
+                              {row.observations.length ? row.observations.join(', ') : '—'}
                             </td>
                           </tr>
                         );

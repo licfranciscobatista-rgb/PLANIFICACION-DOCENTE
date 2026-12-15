@@ -96,7 +96,7 @@ function CompetencySummary({
         <div className="table-wrap">
           <table className="data-table competency-matrix">
             <caption>
-              {summary.course.code} · {summary.period}. Valores en puntos obtenidos / posibles.
+              {summary.course.code}, {summary.period}. Valores en puntos obtenidos / posibles.
             </caption>
             <thead>
               <tr>
@@ -135,7 +135,7 @@ function CompetencySummary({
             </tbody>
             <tfoot>
               <tr>
-                <th colSpan={2}>Curso · puntos acumulados</th>
+                <th colSpan={2}>Curso, puntos acumulados</th>
                 {summary.groups.map((group) => {
                   const points = summary.rows.reduce(
                     (sum, row) =>
@@ -199,7 +199,7 @@ function StudentReportPanel({
   const dailyRatings =
     report?.timeline.map((entry) => ({
       ...entry,
-      label: `${formatDate(entry.date)} · B${entry.block}`,
+      label: `${formatDate(entry.date)}, B${entry.block}`,
       participation: entry.sessionStatus === 'impartida' ? entry.participation : null,
       behavior: entry.sessionStatus === 'impartida' ? entry.behavior : null,
       discipline: entry.sessionStatus === 'impartida' ? entry.discipline : null,
@@ -232,7 +232,7 @@ function StudentReportPanel({
           <p className="eyebrow">Seguimiento individual, {plan.period}</p>
           <h2 id="student-report-title">Informe por estudiante</h2>
           <p className="muted">
-            Asistencia, comportamiento y evaluación de {course.code} · Emitido:{' '}
+            Asistencia, comportamiento y evaluación de {course.code}. Emitido:{' '}
             <strong>{formatReportTimestamp()}</strong>.
           </p>
         </div>
@@ -273,7 +273,7 @@ function StudentReportPanel({
               {students.map((student) => (
                 <option key={student.id} value={student.id}>
                   {student.number}. {student.name}
-                  {student.active ? '' : ' · Inactivo'}
+                  {student.active ? '' : ' (inactivo)'}
                 </option>
               ))}
             </select>
@@ -320,7 +320,7 @@ function StudentReportPanel({
           )}
           {partMode && (
             <section className="panel">
-              <h3>Libro oficial · cuatro partes de 25</h3>
+              <h3>Libro oficial, cuatro partes de 25</h3>
               <p className="muted">
                 Las categorías y actividades anteriores se conservan como respaldo; no se suman otra
                 vez.
@@ -346,7 +346,7 @@ function StudentReportPanel({
                 </table>
               </div>
               <p>
-                <strong>Acumulado: {formatNumber(report.provisionalTotal)} / 100</strong> ·{' '}
+                <strong>Acumulado: {formatNumber(report.provisionalTotal)} / 100</strong>,{' '}
                 {report.total === null ? 'En proceso' : 'Completo'}
               </p>
             </section>
@@ -355,8 +355,8 @@ function StudentReportPanel({
             <section className="panel">
               <h3>
                 {exclusiveDirect
-                  ? `Calificación del período · ${report.plan.period}`
-                  : `Captura directa integrada · ${report.plan.period}`}
+                  ? `Calificación del período, ${report.plan.period}`
+                  : `Captura directa integrada, ${report.plan.period}`}
               </h3>
               <p className="muted">
                 {exclusiveDirect
@@ -436,7 +436,7 @@ function StudentReportPanel({
                   <small>
                     {report.profileGrade.score === null
                       ? 'Todavía no hay evidencias calificadas.'
-                      : `${formatNumber(report.profileGrade.score)} / 100 · mínimo para aprobar ${formatNumber(profile.scale.passingScore)}${report.profileGrade.provisional ? ' · provisional: faltan notas' : ''}`}
+                      : `${formatNumber(report.profileGrade.score)} / 100, mínimo para aprobar ${formatNumber(profile.scale.passingScore)}${report.profileGrade.provisional ? ', provisional: faltan notas' : ''}`}
                   </small>
                 </div>
                 {report.profileGrade.passing !== null && (
@@ -573,7 +573,7 @@ function StudentReportPanel({
                       : `${formatNumber(report.attendance.percent)} %`}
                   </strong>
                   <small>
-                    {report.attendance.sessions} sesiones · {report.attendance.pending} registros
+                    {report.attendance.sessions} sesiones, {report.attendance.pending} registros
                     pendientes
                   </small>
                 </div>
@@ -582,10 +582,10 @@ function StudentReportPanel({
           )}
           <div className="metrics" aria-label="Conteo de asistencia">
             {[
-              { label: 'Presentes · P', value: report.attendance.present },
-              { label: 'Ausencias · A', value: report.attendance.absent },
-              { label: 'Tardanzas · T', value: report.attendance.late },
-              { label: 'Excusas · E', value: report.attendance.excused },
+              { label: 'Presentes, P', value: report.attendance.present },
+              { label: 'Ausencias, A', value: report.attendance.absent },
+              { label: 'Tardanzas, T', value: report.attendance.late },
+              { label: 'Excusas, E', value: report.attendance.excused },
             ].map((item) => (
               <div key={item.label} className="metric">
                 <span>{item.label}</span>
@@ -627,7 +627,7 @@ function StudentReportPanel({
                   return (
                     <div className="daily-earned-card" key={key}>
                       <span>
-                        {label} · {item.percentage}%
+                        {label}, {item.percentage}%
                       </span>
                       <strong>
                         {formatNumber(item.points)} / {formatNumber(allocated)} pts

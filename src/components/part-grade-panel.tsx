@@ -332,7 +332,7 @@ function PartGradeForm({
         </button>
       </div>
       <p className="part-grade-keys">
-        Enter guarda{hasNext ? ' y pasa al siguiente estudiante' : ''} · Esc cancela
+        Enter guarda{hasNext ? ' y pasa al siguiente estudiante' : ''}. Esc cancela
       </p>
     </form>
   );

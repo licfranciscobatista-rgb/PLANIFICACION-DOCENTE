@@ -225,8 +225,8 @@ export default function RegistroApp({
     behavior: 'Registro diario',
     'attendance-summary': 'Registro oficial mensual',
     'attendance-weekly': 'Resumen semanal',
-    grades: 'Calificar · actividad preparada',
-    'quick-grades': 'Calificar · captura directa',
+    grades: 'Calificar, actividad preparada',
+    'quick-grades': 'Calificar, captura directa',
     recovery: 'Recuperación y cierre anual',
     activities: 'Actividades',
     students: 'Lista del curso',
@@ -417,7 +417,7 @@ export default function RegistroApp({
             <span>
               Registro <span className="brand-light">docente</span>
             </span>
-            <span className="sr-only"> · Ir a Inicio</span>
+            <span className="sr-only">Ir a Inicio</span>
           </button>
           <div className="sidebar-section-label">Menú principal</div>
           <nav aria-label="Secciones del registro">
@@ -862,7 +862,7 @@ export default function RegistroApp({
               </span>
               <span className="teacher-account-text">
                 <strong>{effectiveTeacherName}</strong>
-                <small>Docente · Cuenta</small>
+                <small>Cuenta del docente</small>
               </span>
             </button>
             {!demo && (
@@ -895,14 +895,14 @@ export default function RegistroApp({
               <strong>
                 {view === 'activities'
                   ? activitySection === 'sequence'
-                    ? 'Planificación por período · Secuencia'
+                    ? 'Planificación por período › Secuencia'
                     : activitySection === 'indicators'
-                      ? 'Planificación por período · Indicadores'
+                      ? 'Planificación por período › Indicadores'
                       : activitySection === 'criteria'
-                        ? 'Actividades · Plantillas de criterios'
+                        ? 'Actividades › Plantillas de criterios'
                         : 'Mis actividades'
                   : view === 'settings'
-                    ? 'Planificación por período · Configurar períodos (P1–P4)'
+                    ? 'Planificación por período › Configurar períodos (P1–P4)'
                     : viewLabel[view]}
               </strong>
             </div>
@@ -987,7 +987,7 @@ export default function RegistroApp({
                     ) : (
                       <strong>{data.plan.period}</strong>
                     )}
-                    <span className="muted">· desde {formatDate(data.plan.startDate)}</span>
+                    <span className="muted">desde {formatDate(data.plan.startDate)}</span>
                   </label>
                 )}
                 {periodError && (
@@ -1334,14 +1334,14 @@ export default function RegistroApp({
                   },
                   {
                     id: 'activities:all',
-                    group: 'Planificación · Actividades',
+                    group: 'Planificación › Actividades',
                     label: 'Mis actividades',
                     hint: 'Crear actividad o examen',
                     run: () => openActivitySection('all'),
                   },
                   {
                     id: 'activities:criteria',
-                    group: 'Planificación · Actividades',
+                    group: 'Planificación › Actividades',
                     label: 'Plantillas de criterios',
                     hint: 'Criterios reutilizables para rúbricas',
                     run: () => openActivitySection('criteria'),
@@ -1367,39 +1367,39 @@ export default function RegistroApp({
                   },
                   {
                     id: 'attendance',
-                    group: 'Registro · Asistencia',
-                    label: 'Asistencia · Registro diario',
+                    group: 'Registro › Asistencia',
+                    label: 'Asistencia › Registro diario',
                     run: () => go('attendance'),
                   },
                   {
                     id: 'attendance-summary',
-                    group: 'Registro · Asistencia',
-                    label: 'Asistencia · Registro oficial mensual',
+                    group: 'Registro › Asistencia',
+                    label: 'Asistencia › Registro oficial mensual',
                     run: () => go('attendance-summary'),
                   },
                   {
                     id: 'attendance-weekly',
-                    group: 'Registro · Asistencia',
-                    label: 'Asistencia · Resumen semanal',
+                    group: 'Registro › Asistencia',
+                    label: 'Asistencia › Resumen semanal',
                     run: () => go('attendance-weekly'),
                   },
                   {
                     id: 'grades',
-                    group: 'Registro · Calificaciones',
+                    group: 'Registro › Calificaciones',
                     label: 'Calificar',
                     hint: 'Captura rápida de notas',
                     run: () => go('grades'),
                   },
                   {
                     id: 'general',
-                    group: 'Registro · Calificaciones',
+                    group: 'Registro › Calificaciones',
                     label: 'Libro de calificaciones',
                     hint: 'Consolidado y exportar Excel (CSV)',
                     run: () => go('general'),
                   },
                   {
                     id: 'recovery',
-                    group: 'Registro · Calificaciones',
+                    group: 'Registro › Calificaciones',
                     label: 'Recuperación y cierre anual',
                     hint: 'RP1–RP4, CF, Completivo y Extraordinario',
                     run: () => go('recovery'),
@@ -1419,7 +1419,7 @@ export default function RegistroApp({
                   {
                     id: 'students-general',
                     group: 'Cursos y Estudiantes',
-                    label: 'Estudiantes · Lista general',
+                    label: 'Estudiantes › Lista general',
                     run: () => go('students-general'),
                   },
                   {
@@ -1455,7 +1455,7 @@ export default function RegistroApp({
                   ...(data?.courses ?? []).map((item) => ({
                     id: `course:${item.id}`,
                     group: 'Cambiar a curso',
-                    label: `${item.code} · ${item.name}`,
+                    label: `${item.code}, ${item.name}`,
                     hint: `${item.students.length} estudiantes`,
                     run: () => {
                       setCourseId(item.id);
@@ -1636,9 +1636,9 @@ function Home({
           <h1>{heroHeading}</h1>
           {scheduleConfigured && featuredSlot ? (
             <p>
-              Bloque {featuredSlot.entry.block} · {featuredSlot.entry.startTime}–
+              Bloque {featuredSlot.entry.block}, {featuredSlot.entry.startTime}–
               {featuredSlot.entry.endTime}
-              {featuredCourse.subject ? ` · ${featuredCourse.subject}` : ''}
+              {featuredCourse.subject ? `, ${featuredCourse.subject}` : ''}
             </p>
           ) : (
             <p>
@@ -1661,7 +1661,7 @@ function Home({
                 {plannedClass?.assessmentPeriod && (
                   <small>
                     {plannedClass.assessmentPeriod}
-                    {plannedClass.evaluationTitle ? ` · ${plannedClass.evaluationTitle}` : ''}
+                    {plannedClass.evaluationTitle ? `, ${plannedClass.evaluationTitle}` : ''}
                   </small>
                 )}
               </div>
@@ -1671,7 +1671,7 @@ function Home({
                   {overview.loading
                     ? 'Consultando historial…'
                     : courseOverview?.lastClass
-                      ? `${lessonTypeLabel[courseOverview.lastClass.lessonType] ?? 'Clase'} · ${formatDate(courseOverview.lastClass.date)}`
+                      ? `${lessonTypeLabel[courseOverview.lastClass.lessonType] ?? 'Clase'}, ${formatDate(courseOverview.lastClass.date)}`
                       : 'Aún no hay clases registradas'}
                 </strong>
                 {courseOverview?.lastClass?.topic && (
@@ -1938,7 +1938,7 @@ function OverdueActivitiesPanel({
             <span className="home-overdue-dot" aria-hidden="true" />
             <Clock3 size={13} />
             <span>
-              <strong>{info.code}</strong> ·{' '}
+              <strong>{info.code}</strong>,{' '}
               {info.count === 1
                 ? info.firstTitle.length > 26
                   ? `${info.firstTitle.slice(0, 26)}…`
@@ -2134,7 +2134,7 @@ function OverdueActivitiesPanel({
                           <li key={idx}>
                             <strong>{formatDate(entry.recordedAt)}:</strong>{' '}
                             {entry.kind === 'created'
-                              ? `Actividad creada · propuesta para el ${formatDate(entry.toDate)}.`
+                              ? `Actividad creada, propuesta para el ${formatDate(entry.toDate)}.`
                               : `Postergada del ${entry.fromDate ? formatDate(entry.fromDate) : '—'} al ${formatDate(entry.toDate)} — ${entry.reason}`}
                           </li>
                         ))}
@@ -2231,7 +2231,7 @@ function SchoolClockPill({
     }
     const moment = new Date();
     const shortTime = formatSchoolTimeShort(moment, DEFAULT_SCHOOL_TIMEZONE);
-    const blockTag = active ? ` · Bloque ${active.block}` : '';
+    const blockTag = active ? `. Bloque ${active.block}` : '';
     const stampedTitle = `[${shortTime}${blockTag}] ${cleanTitle}`.slice(0, 200);
     const stampLine = `Hora exacta registrada: ${formatReportTimestamp(moment, DEFAULT_SCHOOL_TIMEZONE)}${
       active ? ` (Bloque ${active.block}: ${active.startTime}–${active.endTime})` : ''
@@ -2270,8 +2270,8 @@ function SchoolClockPill({
         className={'school-clock-pill' + (active?.courseCode ? ' in-class' : '')}
         title={
           active
-            ? `Hora escolar (${DEFAULT_SCHOOL_TIMEZONE}) · Bloque ${active.block} (${active.startTime}–${active.endTime}) · Clic para registrar incidencia con hora exacta`
-            : `Reloj escolar (${DEFAULT_SCHOOL_TIMEZONE}) · ${dateText}. Clic para abrir reloj e incidencias.`
+            ? `Hora escolar (${DEFAULT_SCHOOL_TIMEZONE}). Bloque ${active.block} (${active.startTime}–${active.endTime}). Clic para registrar incidencia con hora exacta`
+            : `Reloj escolar (${DEFAULT_SCHOOL_TIMEZONE}), ${dateText}. Clic para abrir reloj e incidencias.`
         }
         onClick={openClockModal}
       >
@@ -2280,7 +2280,7 @@ function SchoolClockPill({
         <span className="school-clock-tz">RD</span>
         {active?.courseCode ? (
           <span className="school-clock-block">
-            B{active.block} · {active.courseCode} ({active.minutesLeft}m)
+            B{active.block}, {active.courseCode} ({active.minutesLeft}m)
           </span>
         ) : null}
       </button>
@@ -2303,7 +2303,7 @@ function SchoolClockPill({
               <div>
                 <p className="eyebrow">Reloj escolar ({DEFAULT_SCHOOL_TIMEZONE})</p>
                 <h2 id="school-clock-modal-title">
-                  {timeText} · {dateText}
+                  {timeText}, {dateText}
                 </h2>
                 <p className="muted">
                   {active
@@ -2356,7 +2356,7 @@ function SchoolClockPill({
                     >
                       {courses.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.code} · {c.name}
+                          {c.code}, {c.name}
                         </option>
                       ))}
                     </select>
@@ -2370,7 +2370,7 @@ function SchoolClockPill({
                       {activeStudents.length ? (
                         activeStudents.map((s) => (
                           <option key={s.id} value={s.id}>
-                            #{s.number} · {s.name}
+                            #{s.number}, {s.name}
                           </option>
                         ))
                       ) : (
@@ -2530,11 +2530,11 @@ function OnboardingChecklist({
       <div className="home-onboarding-head">
         <div>
           <strong>
-            Primeros pasos ({doneCount}/{steps.length})
+            Primeros pasos ({doneCount}/{steps.length}):
           </strong>
           <span className="muted">
             {' '}
-            · Completa tu configuración inicial para aprovechar el horario y las normas MINERD.
+            Completa tu configuración inicial para aprovechar el horario y las normas MINERD.
           </span>
         </div>
         <button
@@ -2699,7 +2699,7 @@ function StudentDirectory({
               >
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.code} · {c.name}
+                    {c.code}, {c.name}
                   </option>
                 ))}
               </select>
@@ -3014,8 +3014,8 @@ function PlanPanel({
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">PERÍODOS ESCOLARES · P1–P4</p>
-          <h1>Configurar períodos · {draft.period}</h1>
+          <p className="eyebrow">PERÍODOS ESCOLARES, P1–P4</p>
+          <h1>Configurar períodos, {draft.period}</h1>
           <p className="muted">
             Cambia de período en 1 clic o ajusta sus fechas y reglas de cálculo.
           </p>

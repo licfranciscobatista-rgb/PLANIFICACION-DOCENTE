@@ -154,8 +154,8 @@ export function RosterWorkbookImportPanel({
             <FileSpreadsheet size={18} /> Importar o actualizar listas
           </h2>
           <p>
-            {courses.length} cursos · {studentCount} estudiantes cargados
-            {incompleteCount ? ` · ${incompleteCount} listas pendientes` : ''}
+            {courses.length} cursos, {studentCount} estudiantes cargados
+            {incompleteCount ? `, ${incompleteCount} listas pendientes` : ''}
           </p>
         </div>
         <span className="button secondary">{importOpen ? 'Cerrar' : 'Importar listas'}</span>
@@ -214,7 +214,7 @@ export function RosterWorkbookImportPanel({
               <div>
                 <h3>Revisión antes de guardar</h3>
                 <p className="muted">
-                  {preview.fileName} ·{' '}
+                  {preview.fileName},{' '}
                   {preview.parsed.courses.reduce((sum, course) => sum + course.rows.length, 0)}{' '}
                   estudiantes detectados
                 </p>
@@ -253,7 +253,7 @@ export function RosterWorkbookImportPanel({
                       <span>{item.rows.length} estudiantes</span>
                       <small>
                         {stats
-                          ? `${stats.added} nuevas · ${stats.updated} actualizaciones · ${stats.retained} anteriores conservados`
+                          ? `${stats.added} nuevas, ${stats.updated} actualizaciones, ${stats.retained} anteriores conservados`
                           : 'Curso no encontrado'}
                       </small>
                     </summary>
@@ -600,7 +600,7 @@ export default function StudentPanel({
                   <span>
                     <span className="sr-only">N.º {student.number}: </span>
                     {student.name}
-                    {!student.active && <small> · Inactivo</small>}
+                    {!student.active && <small> (inactivo)</small>}
                   </span>
                 </button>
               </li>

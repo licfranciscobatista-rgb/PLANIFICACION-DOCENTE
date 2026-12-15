@@ -162,12 +162,12 @@ export default function RecoveryPanel({
             Recuperación pedagógica y cierre anual de {course.code}
             {levelSpec ? `, ${levelSpec.shortLabel}` : ''}
           </p>
-          <h1 id="recovery-panel-title">Recuperación y sábana anual (P1–P4 · CF)</h1>
+          <h1 id="recovery-panel-title">Recuperación y sábana anual (P1–P4, CF)</h1>
           <p className="muted">
             {liveSummary?.hasCompletivoExtraordinario
               ? 'Registra RP1–RP4 (0–100), Completivo (50% CF + 50% examen) y Extraordinario (30% CF + 70% examen). Como en el Excel, la RP se aplica a cada competencia bajo 70: nota + RP × (100 − nota) / 100; la CF promedia las competencias.'
               : liveSummary?.qualitativeOnly
-                ? 'Seguimiento cualitativo por período (L · P · I) y recuperación pedagógica sin nota numérica.'
+                ? 'Seguimiento cualitativo por período (L, P, I) y recuperación pedagógica sin nota numérica.'
                 : 'Registra la Recuperación Pedagógica (RP1–RP4, 0–100). Como en el Excel, se aplica a cada competencia bajo el mínimo: nota + RP × (100 − nota) / 100; la CF promedia las competencias.'}
           </p>
         </div>
@@ -298,7 +298,7 @@ export default function RecoveryPanel({
                     <th>Estudiante</th>
                     {RECOVERY_PERIODS.map((p) => (
                       <th key={p} colSpan={2}>
-                        {p} · R{p}
+                        {p}, R{p}
                       </th>
                     ))}
                     <th>CF</th>
@@ -351,7 +351,7 @@ export default function RecoveryPanel({
                                   {cell.original === null
                                     ? '—'
                                     : cell.inProgress
-                                      ? `${fmt.format(cell.original)} · en curso`
+                                      ? `${fmt.format(cell.original)}, en curso`
                                       : liveSummary.qualitativeOnly
                                         ? (lpiCodeFromScore(cell.original, 100) ?? '—')
                                         : fmt.format(cell.original)}
@@ -422,7 +422,7 @@ export default function RecoveryPanel({
                                       (item) =>
                                         `${item.label} ${item.score === null ? '—' : fmt.format(item.score)}`,
                                     )
-                                    .join(' · ')}
+                                    .join(', ')}
                                 </small>
                               )}
                             </div>

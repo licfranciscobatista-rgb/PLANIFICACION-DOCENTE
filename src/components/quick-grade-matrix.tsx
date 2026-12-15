@@ -383,7 +383,7 @@ export function QuickGradeMatrix({
         revision: batch.revision,
       });
       setMessage(
-        `Las partes ${result.linked.join(' y ')} de ${course.code} · ${period} ya aparecen en el libro oficial. Cada nota vacía permanece pendiente.`,
+        `Las partes ${result.linked.join(' y ')} de ${course.code}, ${period} ya aparecen en el libro oficial. Cada nota vacía permanece pendiente.`,
       );
       remote.reload();
     } catch (cause) {
@@ -477,7 +477,7 @@ export function QuickGradeMatrix({
             >
               {['P1', 'P2', 'P3', 'P4'].map((key) => (
                 <option key={key} value={key}>
-                  {key} · {periodNames[key]}
+                  {key}, {periodNames[key]}
                 </option>
               ))}
             </select>
@@ -596,7 +596,7 @@ export function QuickGradeMatrix({
                   Nombre de esta parte / captura
                   <input
                     maxLength={160}
-                    placeholder={`${period} · Parte ${capturePart}`}
+                    placeholder={`${period}. Parte ${capturePart}`}
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
                   />
@@ -1003,7 +1003,7 @@ export function QuickGradeMatrix({
                                   </label>
                                   {column.activityId ? (
                                     <small className="quick-column-assigned">
-                                      <Check size={13} /> {column.title || 'Integrada'} ·{' '}
+                                      <Check size={13} /> {column.title || 'Integrada'},{' '}
                                       {categoryNames[column.category ?? ''] ?? column.category}
                                     </small>
                                   ) : column.category ? (
@@ -1088,7 +1088,7 @@ export function QuickGradeMatrix({
                                     <input
                                       className="score-input"
                                       type="number"
-                                      aria-label={`${student.name} · ${column.label}`}
+                                      aria-label={`${student.name}, ${column.label}`}
                                       min="0"
                                       max={headerDraft[column.id]?.maxPoints ?? column.maxPoints}
                                       step="0.01"
@@ -1111,11 +1111,11 @@ export function QuickGradeMatrix({
                                   <strong className={part.complete ? '' : 'pending-label'}>
                                     {part.complete
                                       ? `${fmt(part.points)} / 25`
-                                      : `Pendiente · ${fmt(part.points)} / 25`}
+                                      : `Pendiente, ${fmt(part.points)} / 25`}
                                   </strong>
                                   <small>
                                     {part.entered}/{part.columns.length} renglones
-                                    {part.raw > 25 ? ' · máximo oficial aplicado' : ''}
+                                    {part.raw > 25 ? ', máximo oficial aplicado' : ''}
                                   </small>
                                 </td>
                               ))}
@@ -1194,7 +1194,7 @@ export function QuickGradeMatrix({
                           <option value="">Selecciona la actividad</option>
                           {remote.data.activities.map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.title} · {categoryNames[item.category] ?? item.category} · máx.{' '}
+                              {item.title}, {categoryNames[item.category] ?? item.category}, máx.{' '}
                               {fmt(item.maxPoints)}
                             </option>
                           ))}
