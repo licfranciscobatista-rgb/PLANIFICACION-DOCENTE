@@ -59,6 +59,7 @@ const PANTALLAS: Pantalla[] = [
   { archivo: 'calificaciones-libro', grupo: 'Calificaciones', boton: 'Libro de calificaciones' },
   { archivo: 'informe-estudiante', boton: 'Informe por estudiante' },
   { archivo: 'historial-respaldo', boton: 'Historial y respaldo' },
+  { archivo: 'configuracion', boton: 'Configuración' },
   {
     archivo: 'plan-evaluacion',
     grupo: 'Planificación por período',

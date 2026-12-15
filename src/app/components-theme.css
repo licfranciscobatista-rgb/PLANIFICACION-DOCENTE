@@ -195,3 +195,416 @@ html[data-theme] :is(input, select, textarea):focus-visible {
     transition: none;
   }
 }
+
+/*
+ * Color de la app (Configuración › Apariencia). Esmeralda es el valor de :root y del modo
+ * oscuro; índigo y salvia cambian solo los tonos de acento, el menú y los botones. Los colores
+ * de estado (presente, ausente, completado) no cambian para que no pierdan su significado.
+ */
+html[data-theme='light'][data-accent='indigo'] {
+  --teal: #31446b;
+  --teal-dark: #263557;
+  --teal-pale: #e8edf6;
+  --emerald: #4f6c9f;
+  --mint: #8a9dbe;
+  --sidebar: #2c3d62;
+  --sidebar-ink: #dfe6f3;
+  --sidebar-muted: #b9c6de;
+  --sidebar-line: #44587f;
+  --sidebar-hover: #3a4d75;
+  --sidebar-active: #4a5f8c;
+  --action-primary: #31446b;
+  --action-primary-hover: #3d5383;
+  --action-primary-active: #263557;
+  --action-glow: #8a9dbe40;
+  --action-secondary-bg-hover: #f1f4fa;
+  --action-secondary-border: #ccd5e5;
+  --action-secondary-text: #31446b;
+  --action-icon-hover: #edf1f8;
+  --focus-ring: #4f6c9f;
+  --focus-ring-soft: #d5deef;
+  --accent-control: #4f6c9f;
+}
+html[data-theme='dark'][data-accent='indigo'] {
+  --teal: #9db4ec;
+  --teal-dark: #7f98d6;
+  --teal-pale: #1e2a44;
+  --emerald: #4f6c9f;
+  --mint: #9db4ec;
+  --sidebar: #121a26;
+  --sidebar-muted: #8f9fbd;
+  --sidebar-line: #26324a;
+  --sidebar-hover: #1b2536;
+  --sidebar-active: #26324a;
+  --action-primary: #9db4ec;
+  --action-primary-hover: #b8caf3;
+  --action-primary-active: #7f98d6;
+  --action-on-primary: #0d1526;
+  --action-glow: #9db4ec33;
+  --focus-ring: #9db4ec;
+  --focus-ring-soft: #27345a;
+  --accent-control: #9db4ec;
+}
+html[data-theme='light'][data-accent='sage'] {
+  --teal: #4d6a53;
+  --teal-dark: #3c5442;
+  --teal-pale: #eaf1ea;
+  --emerald: #70967a;
+  --mint: #9cbf9f;
+  --sidebar: #3f5a45;
+  --sidebar-ink: #e1ece2;
+  --sidebar-muted: #c2d6c4;
+  --sidebar-line: #557259;
+  --sidebar-hover: #4a6650;
+  --sidebar-active: #5a7a60;
+  --action-primary: #4d6a53;
+  --action-primary-hover: #5a7a60;
+  --action-primary-active: #3c5442;
+  --action-glow: #9cbf9f40;
+  --action-secondary-bg-hover: #f2f6f2;
+  --action-secondary-border: #cbd9cc;
+  --action-secondary-text: #4d6a53;
+  --action-icon-hover: #edf3ed;
+  --focus-ring: #5a7a60;
+  --focus-ring-soft: #d4e3d5;
+  --accent-control: #5a7a60;
+}
+html[data-theme='dark'][data-accent='sage'] {
+  --teal: #a8cfa9;
+  --teal-dark: #8bb58c;
+  --teal-pale: #1f3324;
+  --emerald: #70967a;
+  --mint: #a8cfa9;
+  --sidebar: #141f17;
+  --sidebar-muted: #93a896;
+  --sidebar-line: #2a3d2e;
+  --sidebar-hover: #1c2a1f;
+  --sidebar-active: #2a3d2e;
+  --action-primary: #a8cfa9;
+  --action-primary-hover: #c0dec1;
+  --action-primary-active: #8bb58c;
+  --action-on-primary: #0f1d12;
+  --action-glow: #a8cfa933;
+  --focus-ring: #a8cfa9;
+  --focus-ring-soft: #2a4530;
+  --accent-control: #a8cfa9;
+}
+
+/*
+ * Piezas de Inicio y de las tablas que tienen el verde escrito directamente. Solo se cambian
+ * cuando se elige otro color; con Esmeralda siguen exactamente como están.
+ */
+html[data-theme='light'][data-accent='indigo'] {
+  --hero-from: #263557;
+  --hero-mid: #31446b;
+  --hero-to: #445d8c;
+  --hero-border: #3d5383;
+  --hero-shadow: #1a233a29;
+  --hero-ink: #f5f8fd;
+  --hero-glass: #0d15264d;
+  --hero-glass-soft: #0d15262e;
+  --hero-soft-ink: #e3eaf7;
+  --hero-date-ink: #d5e0f5;
+  --hero-hover-bg: #eef2fa;
+  --hero-hover-ink: #1c2741;
+  --table-head-bg: #26365a;
+  --table-head-border: #3a4c74;
+  --table-head-muted: #c9d4ea;
+  --disabled-primary-bg: #d5deef;
+  --disabled-primary-ink: #6b7a96;
+}
+html[data-theme='dark'][data-accent='indigo'] {
+  --hero-from: #18223a;
+  --hero-mid: #1f2c4a;
+  --hero-to: #283a60;
+  --hero-border: #34476f;
+  --hero-shadow: #0000002e;
+  --hero-ink: #f1f5fc;
+  --hero-glass: #0a101e61;
+  --hero-glass-soft: #0a101e4d;
+  --hero-soft-ink: #c9d6f0;
+  --hero-date-ink: #c4d4f5;
+  --hero-hover-bg: #e6ecf8;
+  --hero-hover-ink: #0d1526;
+  --table-head-bg: #1a2540;
+  --table-head-border: #2f3f62;
+  --table-head-muted: #b5c3df;
+  --disabled-primary-bg: #1e2a44;
+  --disabled-primary-ink: #7584a3;
+}
+html[data-theme='light'][data-accent='sage'] {
+  --hero-from: #34493a;
+  --hero-mid: #46604c;
+  --hero-to: #577a5e;
+  --hero-border: #5a7a60;
+  --hero-shadow: #1f2e2229;
+  --hero-ink: #f6faf6;
+  --hero-glass: #16231947;
+  --hero-glass-soft: #1623192e;
+  --hero-soft-ink: #e6f1e7;
+  --hero-date-ink: #dcebdd;
+  --hero-hover-bg: #eef5ee;
+  --hero-hover-ink: #223326;
+  --table-head-bg: #33473a;
+  --table-head-border: #4a6450;
+  --table-head-muted: #cfe0d1;
+  --disabled-primary-bg: #d4e3d5;
+  --disabled-primary-ink: #6b806e;
+}
+html[data-theme='dark'][data-accent='sage'] {
+  --hero-from: #18241b;
+  --hero-mid: #1f3023;
+  --hero-to: #283e2d;
+  --hero-border: #355a3d;
+  --hero-shadow: #0000002e;
+  --hero-ink: #f2f8f2;
+  --hero-glass: #0b140d61;
+  --hero-glass-soft: #0b140d4d;
+  --hero-soft-ink: #cfe3d0;
+  --hero-date-ink: #c8e6c9;
+  --hero-hover-bg: #e8f2e8;
+  --hero-hover-ink: #0f1d12;
+  --table-head-bg: #1c2b20;
+  --table-head-border: #2e4433;
+  --table-head-muted: #bcd0be;
+  --disabled-primary-bg: #1f3324;
+  --disabled-primary-ink: #7a917c;
+}
+html[data-accent] .home-hero {
+  border-color: var(--hero-border);
+  background: linear-gradient(
+    112deg,
+    var(--hero-from) 0%,
+    var(--hero-mid) 58%,
+    var(--hero-to) 100%
+  );
+  box-shadow: 0 14px 34px var(--hero-shadow);
+}
+html[data-accent] .home-hero .eyebrow,
+html[data-accent] .home-hero h1,
+html[data-accent] .home-hero p:not(.eyebrow),
+html[data-accent] .home-hero .home-hero-context span,
+html[data-accent] .home-hero .home-hero-context strong,
+html[data-accent] .home-hero .home-hero-context small,
+html[data-accent] .home-hero .home-hero-error,
+html[data-accent] .home-hero .hero-secondary {
+  color: var(--hero-ink);
+}
+html[data-accent] .home-hero-context > div {
+  background: var(--hero-glass);
+}
+html[data-accent] .home-hero .hero-secondary {
+  background: var(--hero-glass-soft);
+}
+html[data-accent] .home-hero .hero-secondary:hover,
+html[data-accent] .home-hero .hero-secondary:focus-visible {
+  color: var(--hero-hover-ink);
+  background: var(--hero-hover-bg);
+}
+html[data-accent] .home-hero .hero-date {
+  background: var(--hero-glass);
+  color: var(--hero-soft-ink);
+}
+html[data-accent] .home-hero .hero-date strong {
+  color: var(--hero-date-ink);
+}
+html[data-accent] .attendance-table thead th,
+html[data-accent] .quick-matrix-table thead th,
+html[data-accent] .quick-matrix-table thead th:nth-child(2) {
+  background: var(--table-head-bg);
+  border-color: var(--table-head-border);
+}
+html[data-accent] .quick-matrix-table thead th small,
+html[data-accent] .quick-matrix-table thead th .quick-matrix-column-head label {
+  color: var(--table-head-muted);
+}
+html[data-accent] .ledger-table thead tr:first-child th {
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+}
+html[data-theme='dark'][data-accent] .ledger-table thead tr:first-child th {
+  color: var(--teal);
+}
+
+/* Configuración */
+.preferences-page {
+  display: grid;
+  gap: 18px;
+  max-width: 980px;
+}
+.preferences-section {
+  display: grid;
+  gap: 16px;
+  padding: 22px 24px;
+}
+.preferences-section h2 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--ink);
+}
+.preferences-section > p {
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.preferences-group {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.preferences-group legend {
+  margin-bottom: 10px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+.preferences-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.preferences-option {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+.preferences-option:hover {
+  border-color: var(--teal);
+}
+.preferences-option:has(input:checked) {
+  border-color: var(--teal);
+  background: var(--teal-pale);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+.preferences-option:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.preferences-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.preferences-option-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.preferences-option small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.preferences-swatches {
+  display: flex;
+  gap: 6px;
+}
+.preferences-swatches span {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.preferences-swatch-emerald-1 {
+  background: #0f6253;
+}
+.preferences-swatch-emerald-2 {
+  background: #148a72;
+}
+.preferences-swatch-emerald-3 {
+  background: #26c29e;
+}
+.preferences-swatch-indigo-1 {
+  background: #31446b;
+}
+.preferences-swatch-indigo-2 {
+  background: #4f6c9f;
+}
+.preferences-swatch-indigo-3 {
+  background: #8a9dbe;
+}
+.preferences-swatch-sage-1 {
+  background: #4d6a53;
+}
+.preferences-swatch-sage-2 {
+  background: #70967a;
+}
+.preferences-swatch-sage-3 {
+  background: #9cbf9f;
+}
+.preferences-export-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.preferences-export-filters label {
+  display: grid;
+  gap: 6px;
+  min-width: 200px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+}
+.preferences-export-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.preferences-export-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.preferences-export-item strong {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+}
+.preferences-export-item p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.preferences-export-format {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.preferences-export-error {
+  margin: 0;
+  color: var(--status-danger-text);
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .preferences-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .preferences-export-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .preferences-option {
+    transition: none;
+  }
+}

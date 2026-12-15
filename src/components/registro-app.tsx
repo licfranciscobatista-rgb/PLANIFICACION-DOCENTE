@@ -20,6 +20,7 @@ import {
   LoaderCircle,
   LogOut,
   Search,
+  Settings,
   Settings2,
   ShieldCheck,
   Table2,
@@ -65,6 +66,7 @@ import CourseConfigurationPanel from './course-configuration';
 import TeacherTimetablePanel from './teacher-timetable';
 import TeacherProfilePanel from './teacher-profile';
 import AccountSettings from './account-settings';
+import PreferencesPanel from './preferences';
 import StudentProfilePanel from './student-profile';
 import RecoveryPanel from './recovery-panel';
 import { isGeneratedStudentId } from '@/lib/student-profile';
@@ -107,7 +109,8 @@ type View =
   | 'executive-report'
   | 'history'
   | 'settings'
-  | 'account';
+  | 'account'
+  | 'preferences';
 const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'home', label: 'Inicio', icon: House },
   { id: 'general', label: 'Libro de calificaciones', icon: Table2 },
@@ -121,6 +124,7 @@ const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'students-general', label: 'Lista general', icon: UsersRound },
   { id: 'reports', label: 'Informe por estudiante', icon: ChartNoAxesCombined },
   { id: 'history', label: 'Historial y respaldo', icon: History },
+  { id: 'preferences', label: 'Configuración', icon: Settings },
   { id: 'settings', label: 'Plan de evaluación', icon: Settings2 },
 ];
 export default function RegistroApp({
@@ -235,9 +239,16 @@ export default function RegistroApp({
     history: 'Historial y respaldo',
     settings: 'Plan de evaluación',
     account: 'Cuenta',
+    preferences: 'Configuración',
   };
   useEffect(() => {
-    if (data && data.courses.length === 0 && view !== 'account' && view !== 'teacher-profile') {
+    if (
+      data &&
+      data.courses.length === 0 &&
+      view !== 'account' &&
+      view !== 'teacher-profile' &&
+      view !== 'preferences'
+    ) {
       if (view !== 'courses') setView('courses');
       setCoursesOpen(!window.matchMedia('(max-width: 800px)').matches);
       setTeacherOpen(false);
@@ -815,7 +826,7 @@ export default function RegistroApp({
             </button>
             <div className="nav-divider-label">Herramientas</div>
             {nav
-              .filter((item) => item.id === 'history')
+              .filter((item) => item.id === 'history' || item.id === 'preferences')
               .map((item) => (
                 <button
                   key={item.id}
@@ -1249,6 +1260,9 @@ export default function RegistroApp({
                   />
                 )}
                 {view === 'history' && <HistoryPanel />}
+                {view === 'preferences' && (
+                  <PreferencesPanel courses={data.courses} activePeriod={data.plan.period} />
+                )}
                 {view === 'settings' && (
                   <EvaluationProfilePanel
                     key={data.evaluationProfile.version}
@@ -1450,6 +1464,12 @@ export default function RegistroApp({
                     group: 'Herramientas',
                     label: 'Historial y respaldo',
                     run: () => go('history'),
+                  },
+                  {
+                    id: 'preferences',
+                    group: 'Herramientas',
+                    label: 'Configuración',
+                    run: () => go('preferences'),
                   },
                   ...(data?.courses ?? []).map((item) => ({
                     id: `course:${item.id}`,
