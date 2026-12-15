@@ -248,6 +248,11 @@ test('la bitácora permite guardar y resolver un seguimiento docente', async ({ 
   await page.getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page.getByRole('button', { name: `Reabrir: ${title}` })).toBeVisible();
   await expect(page.getByText('Seguimiento cerrado con resultado.')).toBeVisible();
+  await page.getByRole('button', { name: 'Volver a la lista' }).click();
+  await expect
+    .poll(() => page.evaluate(() => new URL(location.href).searchParams.get('view')))
+    .toBe('home');
+  await expect(page.getByRole('heading', { name: 'Seguimiento pedagógico' })).toBeVisible();
   expect(errores, 'errores en la consola').toEqual([]);
 });
 

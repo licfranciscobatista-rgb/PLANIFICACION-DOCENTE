@@ -458,8 +458,12 @@ export default function RegistroApp({
     );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  function openStudentProfile(targetCourseId: string, studentId: string) {
-    setProfileReturnView(view === 'students' ? 'students' : 'students-general');
+  function openStudentProfile(
+    targetCourseId: string,
+    studentId: string,
+    returnView: View = view === 'students' ? 'students' : 'students-general',
+  ) {
+    setProfileReturnView(returnView);
     go('student-profile', targetCourseId, { studentId });
   }
   function toggleNavGroup(
@@ -1251,7 +1255,9 @@ export default function RegistroApp({
                     data={data}
                     course={course}
                     go={go}
-                    onOpenStudentProfile={openStudentProfile}
+                    onOpenStudentProfile={(courseId, studentId) =>
+                      openStudentProfile(courseId, studentId, 'home')
+                    }
                     onGradeActivity={openActivityGrades}
                     onReload={boot.reload}
                   />
