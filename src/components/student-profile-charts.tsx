@@ -115,7 +115,9 @@ export default function StudentProfileCharts({
 
   return (
     <div className="student-charts-stack">
-      <div className="student-charts-grid student-profile-overview-grid">
+      <div
+        className={`student-charts-grid student-profile-overview-grid${availablePeriods.length > 1 ? '' : ' student-profile-overview-single'}`}
+      >
         <section
           className="panel student-chart-card student-domain-card"
           aria-labelledby="profile-bars-title"

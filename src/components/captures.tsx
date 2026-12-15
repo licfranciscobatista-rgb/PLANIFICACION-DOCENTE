@@ -1002,36 +1002,42 @@ function AttendanceCapture({
   const shortDate = initial.session.date.split('-').reverse().join('/');
   return (
     <>
-      <div className="metrics compact">
-        <div className="metric">
-          <span>En lista</span>
-          <strong>{attendanceDraft.value.rows.length}</strong>
-        </div>
-        {marks.map(([m, label]) => (
-          <div className="metric" key={m}>
-            <span>{label}</span>
-            <strong className={'mark-color-' + m}>{counts[m!]}</strong>
+      <section className="attendance-summary-strip" aria-label="Resumen de la sesión">
+        <div className="attendance-metrics-primary">
+          <div className="attendance-count-card">
+            <span>En lista</span>
+            <strong>{attendanceDraft.value.rows.length}</strong>
           </div>
-        ))}
-        <div className="metric">
-          <span>Estado de sesión</span>
-          <strong className="small-value">
-            {attendanceDraft.dirty ? 'borrador pendiente' : status.replace('_', ' ')}
-          </strong>
+          {marks.slice(0, 3).map(([mark, label]) => (
+            <div className="attendance-count-card" key={mark}>
+              <span>{label}</span>
+              <strong className={'mark-color-' + mark}>{counts[mark!]}</strong>
+            </div>
+          ))}
         </div>
-        <div className="metric">
-          <span>Comportamiento registrado</span>
-          <strong>
-            {behaviorRecordedCount} / {assessableCount}
-          </strong>
+        <div className="attendance-metrics-secondary" aria-label="Otros estados y valoraciones">
+          {marks.slice(3).map(([mark, label]) => (
+            <span className="attendance-summary-chip" key={mark}>
+              {label}: <strong className={'mark-color-' + mark}>{counts[mark!]}</strong>
+            </span>
+          ))}
+          <span className="attendance-summary-chip">
+            Sesión: <strong>{attendanceDraft.dirty ? 'Borrador' : status.replace('_', ' ')}</strong>
+          </span>
+          <span className="attendance-summary-chip">
+            Comportamiento:{' '}
+            <strong>
+              {behaviorRecordedCount}/{assessableCount}
+            </strong>
+          </span>
+          <span className="attendance-summary-chip">
+            Valoraciones completas:{' '}
+            <strong>
+              {completedAssessmentCount}/{assessableCount}
+            </strong>
+          </span>
         </div>
-        <div className="metric">
-          <span>Valoraciones completas</span>
-          <strong>
-            {completedAssessmentCount} / {assessableCount}
-          </strong>
-        </div>
-      </div>
+      </section>
       {future && (
         <div className="notice">
           {initial.session.scheduled

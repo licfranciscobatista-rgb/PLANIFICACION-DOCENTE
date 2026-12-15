@@ -1740,6 +1740,75 @@ function Home({
           </span>
         </div>
       </section>
+      {scheduleConfigured && todaySchedule.length > 0 && (
+        <section className="home-dayboard panel" aria-labelledby="home-dayboard-title">
+          <div className="home-dayboard-heading">
+            <div>
+              <p className="eyebrow">HORARIO DOCENTE · {weekdayLabel}</p>
+              <h2 id="home-dayboard-title">Tus clases de hoy</h2>
+            </div>
+            <span className="home-dayboard-count">
+              {todaySchedule.length} {todaySchedule.length === 1 ? 'bloque' : 'bloques'}
+            </span>
+          </div>
+          <div className="home-dayboard-list">
+            {todaySchedule.map(({ entry, status }) => {
+              const scheduledCourse = data.courses.find((item) => item.id === entry.courseId);
+              if (!scheduledCourse) return null;
+              const scheduledOverview = overview.data?.courses.find(
+                (item) => item.courseId === scheduledCourse.id,
+              );
+              const scheduledPlan = scheduledOverview?.plannedClasses[0];
+              const lastLesson = scheduledOverview?.lastClass;
+              const statusLabel =
+                status === 'current'
+                  ? 'En curso'
+                  : status === 'next'
+                    ? 'Siguiente'
+                    : status === 'past'
+                      ? 'Bloque pasado'
+                      : 'Más tarde';
+              return (
+                <article
+                  className={`home-dayboard-item home-dayboard-${status}`}
+                  key={entry.id}
+                >
+                  <div className="home-dayboard-time">
+                    <strong>{entry.startTime}</strong>
+                    <span>{entry.endTime}</span>
+                  </div>
+                  <div className="home-dayboard-course">
+                    <div className="home-dayboard-course-heading">
+                      <strong>{scheduledCourse.code}</strong>
+                      <span>{statusLabel}</span>
+                    </div>
+                    <p>{scheduledCourse.subject || scheduledCourse.name}</p>
+                    <small>
+                      {scheduledPlan?.title
+                        ? `Preparada: ${scheduledPlan.title}`
+                        : 'Sin clase preparada para hoy'}
+                    </small>
+                    <small>
+                      {lastLesson
+                        ? `Última: ${lessonTypeLabel[lastLesson.lessonType] ?? 'Clase'} · ${formatDate(lastLesson.date)}`
+                        : 'Aún sin clase registrada'}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button home-dayboard-action"
+                    aria-label={`Abrir asistencia de ${scheduledCourse.code}`}
+                    title={`Registrar ${scheduledCourse.code}`}
+                    onClick={() => go('attendance', scheduledCourse.id)}
+                  >
+                    <CalendarCheck2 size={17} />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
       <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
       <OnboardingChecklist data={data} go={go} scheduleConfigured={scheduleConfigured} />
       <div className="metrics home-metrics">
