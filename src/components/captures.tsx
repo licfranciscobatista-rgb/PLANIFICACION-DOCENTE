@@ -40,6 +40,32 @@ const marks: [AttendanceMark, string][] = [
   ['E', 'Excusa'],
   ['R', 'Retiro voluntario'],
 ];
+const QUALITATIVE_DAILY_LEVELS = [
+  { key: 'destacado', short: 'D', label: 'Destacado', ratio: 1 },
+  { key: 'adecuado', short: 'A', label: 'Adecuado', ratio: 0.8 },
+  { key: 'proceso', short: 'P', label: 'En proceso', ratio: 0.6 },
+  { key: 'apoyo', short: 'R', label: 'Requiere apoyo', ratio: 0.3 },
+] as const;
+
+function qualitativeLevelForScore(
+  value: number | null | undefined,
+  max: number,
+): (typeof QUALITATIVE_DAILY_LEVELS)[number] | null {
+  if (value === null || value === undefined || max <= 0) return null;
+  const ratio = value / max;
+  if (ratio >= 0.9) return QUALITATIVE_DAILY_LEVELS[0];
+  if (ratio >= 0.7) return QUALITATIVE_DAILY_LEVELS[1];
+  if (ratio >= 0.45) return QUALITATIVE_DAILY_LEVELS[2];
+  return QUALITATIVE_DAILY_LEVELS[3];
+}
+
+function scoreForQualitativeLevel(
+  level: (typeof QUALITATIVE_DAILY_LEVELS)[number],
+  max: number,
+): number {
+  return Math.round(max * level.ratio * 10) / 10;
+}
+
 const quickObservationOptions = [
   'Participación destacada',
   'Requiere apoyo académico',
@@ -1298,11 +1324,12 @@ function AttendanceCapture({
           <div className="panel">
             <div className="table-toolbar">
               <div>
-                <strong>Valoración del bloque</strong>
+                <strong>Valoración cualitativa del bloque</strong>
                 <p className="muted">
-                  Marca a los estudiantes por partes. Los cambios se guardan automáticamente en la
-                  cuenta y quedan ligados a {courseCode} · {shortDate} · bloque{' '}
-                  {initial.session.block}.
+                  Evalúa participación, comportamiento y disciplina de forma cualitativa (sin
+                  puntaje numérico): <strong>D</strong> Destacado · <strong>A</strong> Adecuado ·{' '}
+                  <strong>P</strong> En proceso · <strong>R</strong> Requiere apoyo. Los cambios se
+                  guardan automáticamente.
                 </p>
                 <p className="muted" role="status">
                   {assessmentAutoSave === 'pending'
@@ -1314,14 +1341,53 @@ function AttendanceCapture({
                         : 'Los espacios sin marcar siguen pendientes.'}
                 </p>
               </div>
-              <div className="search-field">
-                <Search size={17} />
-                <input
-                  aria-label="Buscar estudiante"
-                  placeholder="Buscar estudiante…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+              <div className="toolbar">
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={
+                    saving ||
+                    !behaviorReady ||
+                    future ||
+                    attendanceDraft.dirty ||
+                    assessmentDraft.stale
+                  }
+                  onClick={() => {
+                    const eligibleIds = new Set(
+                      attendanceDraft.value.rows
+                        .filter((item) => item.status === 'P' || item.status === 'T')
+                        .map((item) => item.studentId),
+                    );
+                    assessmentDraft.set({
+                      ...assessmentDraft.value,
+                      rows: assessmentDraft.value.rows.map((item) => {
+                        if (!eligibleIds.has(item.studentId)) return item;
+                        const max = item.participationMax ?? 10;
+                        const adecuado = scoreForQualitativeLevel(
+                          QUALITATIVE_DAILY_LEVELS[1],
+                          max,
+                        );
+                        return {
+                          ...item,
+                          participation: item.participation ?? adecuado,
+                          behavior: item.behavior ?? adecuado,
+                          discipline: item.discipline ?? adecuado,
+                        };
+                      }),
+                    });
+                  }}
+                >
+                  <Check size={15} /> Pendientes como Adecuado
+                </button>
+                <div className="search-field">
+                  <Search size={17} />
+                  <input
+                    aria-label="Buscar estudiante"
+                    placeholder="Buscar estudiante…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
             <fieldset
@@ -1336,22 +1402,10 @@ function AttendanceCapture({
                     <tr>
                       <th>N.º</th>
                       <th>Estudiante</th>
-                      <th>Asistencia confirmada</th>
-                      <th>
-                        Participación /{' '}
-                        {initial.rows.find((r) => r.participationMax !== null)?.participationMax ??
-                          10}
-                      </th>
-                      <th>
-                        Comportamiento /{' '}
-                        {initial.rows.find((r) => r.participationMax !== null)?.participationMax ??
-                          10}
-                      </th>
-                      <th>
-                        Disciplina /{' '}
-                        {initial.rows.find((r) => r.participationMax !== null)?.participationMax ??
-                          10}
-                      </th>
+                      <th>Asistencia</th>
+                      <th>Participación</th>
+                      <th>Comportamiento</th>
+                      <th>Disciplina</th>
                       <th>Observación</th>
                     </tr>
                   </thead>
@@ -1360,10 +1414,53 @@ function AttendanceCapture({
                       const rating = ratingById.get(r.studentId);
                       const eligible = r.status === 'P' || r.status === 'T';
                       const max = rating?.participationMax ?? r.participationMax ?? 10;
-                      const percent = (value: number | null | undefined) =>
-                        value === null || value === undefined
-                          ? 'Pendiente'
-                          : (value / max) * 100 + '%';
+                      const renderQualitativeCell = (
+                        field: 'participation' | 'behavior' | 'discipline',
+                        fieldLabel: string,
+                        value: number | null | undefined,
+                        ineligibleNote: string,
+                      ) => {
+                        const currentLevel = qualitativeLevelForScore(value, max);
+                        return (
+                          <div className="qualitative-cell">
+                            <div
+                              className="qualitative-pill-row"
+                              role="group"
+                              aria-label={`${fieldLabel} ${r.name}`}
+                            >
+                              {QUALITATIVE_DAILY_LEVELS.map((level) => {
+                                const selected = currentLevel?.key === level.key;
+                                return (
+                                  <button
+                                    key={level.key}
+                                    type="button"
+                                    disabled={!eligible}
+                                    aria-pressed={selected}
+                                    title={`${fieldLabel}: ${level.label}`}
+                                    className={
+                                      `qual-pill qual-${level.key}` + (selected ? ' selected' : '')
+                                    }
+                                    onClick={() =>
+                                      assessmentRow(r.studentId, {
+                                        [field]: selected
+                                          ? null
+                                          : scoreForQualitativeLevel(level, max),
+                                      })
+                                    }
+                                  >
+                                    {level.short}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <span className="percent-note">
+                              {!eligible
+                                ? ineligibleNote
+                                : (currentLevel?.label ?? 'Pendiente')}
+                            </span>
+                          </div>
+                        );
+                      };
                       return (
                         <tr key={r.studentId}>
                           <td className="row-number">{String(r.number).padStart(2, '0')}</td>
@@ -1374,67 +1471,28 @@ function AttendanceCapture({
                             </span>
                           </td>
                           <td>
-                            <input
-                              className="score-input"
-                              aria-label={'Participación ' + r.name}
-                              type="number"
-                              min={0}
-                              max={max}
-                              step={0.5}
-                              value={rating?.participation ?? ''}
-                              disabled={!eligible}
-                              onChange={(e) =>
-                                assessmentRow(r.studentId, {
-                                  participation:
-                                    e.target.value === '' ? null : Number(e.target.value),
-                                })
-                              }
-                            />
-                            <span className="percent-note">
-                              {!eligible
-                                ? 'Sin asistencia · participación = 0'
-                                : percent(rating?.participation)}
-                            </span>
+                            {renderQualitativeCell(
+                              'participation',
+                              'Participación',
+                              rating?.participation,
+                              'Sin asistencia',
+                            )}
                           </td>
                           <td>
-                            <input
-                              className="score-input"
-                              aria-label={'Comportamiento ' + r.name}
-                              type="number"
-                              min={0}
-                              max={max}
-                              step={0.5}
-                              value={rating?.behavior ?? ''}
-                              disabled={!eligible}
-                              onChange={(e) =>
-                                assessmentRow(r.studentId, {
-                                  behavior: e.target.value === '' ? null : Number(e.target.value),
-                                })
-                              }
-                            />
-                            <span className="percent-note">
-                              {!eligible ? 'No evaluado' : percent(rating?.behavior)}
-                            </span>
+                            {renderQualitativeCell(
+                              'behavior',
+                              'Comportamiento',
+                              rating?.behavior,
+                              'No evaluado',
+                            )}
                           </td>
                           <td>
-                            <input
-                              className="score-input"
-                              aria-label={'Disciplina ' + r.name}
-                              type="number"
-                              min={0}
-                              max={max}
-                              step={0.5}
-                              value={rating?.discipline ?? ''}
-                              disabled={!eligible}
-                              onChange={(e) =>
-                                assessmentRow(r.studentId, {
-                                  discipline: e.target.value === '' ? null : Number(e.target.value),
-                                })
-                              }
-                            />
-                            <span className="percent-note">
-                              {!eligible ? 'No evaluada' : percent(rating?.discipline)}
-                            </span>
+                            {renderQualitativeCell(
+                              'discipline',
+                              'Disciplina',
+                              rating?.discipline,
+                              'No evaluada',
+                            )}
                           </td>
                           <td>
                             <div className="attendance-observation-cell">

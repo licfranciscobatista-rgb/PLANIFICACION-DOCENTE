@@ -13959,7 +13959,6 @@ a.button {
     display: none;
   }
 }
-
 /* Foco visible con teclado en todos los controles, también donde el campo quita su contorno */
 html
   :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])):focus-visible {
@@ -13976,4 +13975,118 @@ h2 {
 .data-table td,
 .score-input {
   font-variant-numeric: tabular-nums;
+}
+/* Padding correcto en el formulario rápido de estudiantes */
+.quick-student-panel {
+  padding: 16px 18px;
+}
+/* Valoración cualitativa diaria (Participación, Comportamiento y Disciplina sin puntaje numérico) */
+.qualitative-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qualitative-pill-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.qual-pill {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.qual-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.qual-pill.qual-destacado.selected {
+  background: #1f7a5c;
+  border-color: #1f7a5c;
+  color: #fff;
+}
+.qual-pill.qual-adecuado.selected {
+  background: #2b6cb0;
+  border-color: #2b6cb0;
+  color: #fff;
+}
+.qual-pill.qual-proceso.selected {
+  background: #b7791f;
+  border-color: #b7791f;
+  color: #fff;
+}
+.qual-pill.qual-apoyo.selected {
+  background: #c53030;
+  border-color: #c53030;
+  color: #fff;
+}
+/* Correcciones móviles (390px): cero desbordamiento lateral, topbar limpia y modal táctil */
+@media (max-width: 800px) {
+  .app-main,
+  .workspace {
+    overflow-x: clip;
+    min-width: 0;
+  }
+  .sidebar {
+    overflow-x: hidden;
+  }
+  .sidebar .brand > span:not(.brand-icon),
+  .sidebar .teacher-account-text,
+  .sidebar .sidebar-bottom > div:not(.subject-icon),
+  .sidebar .sidebar-section-label,
+  .sidebar .nav-divider-label {
+    display: none !important;
+  }
+  .topbar {
+    padding-right: 54px;
+    gap: 8px;
+  }
+  .topbar .breadcrumb {
+    min-width: 0;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar-right {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .quick-student-panel {
+    padding: 14px;
+  }
+}
+@media (max-width: 640px) {
+  .home-overdue-modal {
+    width: calc(100vw - 20px);
+    max-height: calc(100vh - 28px);
+    padding: 14px 16px;
+    gap: 10px;
+  }
+  .home-overdue-modal .icon-button {
+    width: 38px;
+    height: 38px;
+  }
+  .home-overdue-modal .rubric-pill-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .home-overdue-modal .rubric-pill-group .rubric-level-pill {
+    flex: none;
+    min-height: 36px;
+    white-space: nowrap;
+  }
 }
