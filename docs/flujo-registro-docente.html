@@ -39,144 +39,39 @@ ol{margin:10px 0 0;padding-left:22px;max-width:75ch}
 ol li{margin-bottom:10px}
 ol b{font-weight:800}
 .note{font-size:14px;color:var(--mut);margin-top:18px}
-</style>
+details{border-bottom:1px solid var(--rule);padding:16px 0}summary{cursor:pointer;font-weight:600}summary:hover{text-decoration:underline}details p{margin:12px 0 0;color:var(--mut)}.route{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:22px 0}.route b{padding:9px 14px;background:color-mix(in srgb,var(--accent) 12%,var(--bg));border-radius:8px}section{border-color:var(--accent)}@media print{details>*{display:block}section{break-inside:avoid}}</style>
 </head>
 <body>
 <header class="band"><div class="wrap">
 <h1>Flujo del registro docente</h1>
-<p class="lead">Tres líneas que se cruzan en dos estaciones: el curso preparado alimenta el trabajo diario y las calificaciones, y todo desemboca en el libro del período.</p>
-<nav aria-label="Secciones">
-<a href="#preparacion"><i style="background:var(--blue)"></i>Preparación</a>
-<a href="#diario"><i style="background:var(--amber)"></i>Trabajo diario</a>
-<a href="#calificaciones"><i style="background:var(--green)"></i>Calificaciones</a>
-<a href="#reglas"><i style="background:var(--ink)"></i>Reglas que bloquean</a>
-</nav>
-</div></header>
-
-<section class="band" id="preparacion"><div class="wrap">
-<h2>Preparación: el curso por un lado, la planificación por otro</h2>
-<p class="sub">Las dos ramas son independientes: la secuencia no necesita la nómina, y la nómina no necesita la secuencia.</p>
-<figure style="margin:0">
-<div class="map">
-<svg viewBox="0 0 1200 300" role="img" aria-label="Desde el inicio de sesión salen dos líneas: la del curso (crear curso, lista, horario, plan de evaluación) y la de planificación (secuencia, revisar, distribuir P1 a P4, activar por curso y elegir puntos directos, rúbrica, lista de cotejo o escala de valoración); ambas llegan a Listo para trabajar.">
-<path d="M150 150 L220 80 L940 80 L1010 150" fill="none" stroke="var(--blue)" stroke-width="10" stroke-linejoin="round"/>
-<path d="M150 150 L220 220 L940 220 L1010 150" fill="none" stroke="var(--red)" stroke-width="10" stroke-linejoin="round"/>
-<g stroke="var(--blue)">
-<circle class="st" cx="300" cy="80" r="10"/><circle class="st" cx="490" cy="80" r="10"/><circle class="st" cx="680" cy="80" r="10"/><circle class="st" cx="870" cy="80" r="10"/>
-</g>
-<g stroke="var(--red)">
-<circle class="st" cx="280" cy="220" r="10"/><circle class="st" cx="440" cy="220" r="10"/><circle class="st" cx="600" cy="220" r="10"/><circle class="st" cx="760" cy="220" r="10"/><circle class="st" cx="910" cy="220" r="10"/>
-</g>
-<circle class="ix" cx="150" cy="150" r="16"/><circle class="ix" cx="1010" cy="150" r="16"/>
-<g text-anchor="middle">
-<text x="300" y="38" class="n">Crear curso</text><text x="300" y="56" class="d">código, días y bloques</text>
-<text x="490" y="38" class="n">Lista del curso</text><text x="490" y="56" class="d">o importar nómina de Excel</text>
-<text x="680" y="38" class="n">Horario docente</text><text x="680" y="56" class="d">franjas de cada curso</text>
-<text x="870" y="38" class="n">Plan de evaluación</text><text x="870" y="56" class="d">pesos por período</text>
-<text x="280" y="256" class="n">Secuencia</text><text x="280" y="274" class="d">subida o manual</text>
-<text x="440" y="256" class="n">Revisar</text><text x="440" y="274" class="d">actividades e indicadores</text>
-<text x="600" y="256" class="n">Distribuir</text><text x="600" y="274" class="d">entre P1–P4</text>
-<text x="760" y="256" class="n">Activar</text><text x="760" y="274" class="d">por curso y período</text>
-<text x="910" y="256" class="n">Calificación</text><text x="910" y="274" class="d">puntos, rúbrica, cotejo o escala</text>
-</g>
-<text x="126" y="146" text-anchor="end" class="n">Inicio</text><text x="126" y="164" text-anchor="end" class="d">de sesión</text>
-<text x="1036" y="146" class="n">Listo para</text><text x="1036" y="164" class="d">trabajar</text>
-</svg>
-</div>
-<figcaption>El plan de evaluación (pesos por categoría, provisional o confirmado) es lo que después da el total del libro de calificaciones.</figcaption>
-</figure>
-</div></section>
-
-<section class="band" id="diario"><div class="wrap">
-<h2>Trabajo diario: el horario abre la sesión correcta</h2>
-<p class="sub">La asistencia valida contra la misma nómina que usan las calificaciones.</p>
-<figure style="margin:0">
-<div class="map">
-<svg viewBox="0 0 1200 310" role="img" aria-label="Línea del trabajo diario: el horario detecta el bloque de hoy, se comprueba si la sesión es futura, se registra asistencia, luego participación y conducta, resumen semanal y registro mensual en PDF; la asistencia importada de Excel se une al registro mensual.">
-<path d="M80 110 L1080 110" fill="none" stroke="var(--amber)" stroke-width="10"/>
-<path d="M330 110 L400 180 L470 180" fill="none" stroke="var(--mut)" stroke-width="5" stroke-dasharray="10 8"/>
-<path d="M850 250 L980 250 L1050 180 L1050 110" fill="none" stroke="var(--amber)" stroke-width="6" stroke-linejoin="round"/>
-<g stroke="var(--amber)">
-<circle class="st" cx="150" cy="110" r="10"/><circle class="st" cx="520" cy="110" r="10"/><circle class="st" cx="700" cy="110" r="10"/><circle class="st" cx="870" cy="110" r="10"/>
-<circle class="st" cx="850" cy="250" r="9"/>
-</g>
-<rect x="316" y="96" width="28" height="28" transform="rotate(45 330 110)" fill="var(--bg)" stroke="var(--ink)" stroke-width="4"/>
-<circle cx="470" cy="180" r="8" fill="var(--bg)" stroke="var(--mut)" stroke-width="4"/>
-<circle class="ix" cx="1050" cy="110" r="16"/>
-<g text-anchor="middle">
-<text x="150" y="68" class="n">Horario</text><text x="150" y="86" class="d">detecta el bloque de hoy</text>
-<text x="330" y="68" class="n">¿Sesión futura?</text><text x="330" y="86" class="d">se comprueba la fecha</text>
-<text x="520" y="68" class="n">Asistencia</text><text x="520" y="86" class="d">P · A · T · E · R</text>
-<text x="700" y="68" class="n">Valoración diaria</text><text x="700" y="86" class="d">participación y conducta</text>
-<text x="870" y="68" class="n">Resumen semanal</text><text x="870" y="86" class="d">por curso</text>
-<text x="1050" y="68" class="n">Registro mensual</text><text x="1050" y="86" class="d">descargable en PDF</text>
-<text x="850" y="284" class="n">Importar asistencia</text><text x="850" y="302" class="d">desde libros de Excel</text>
-</g>
-<text x="420" y="132" class="d" text-anchor="middle">no</text>
-<text x="488" y="176" class="n">Sí: queda programada</text><text x="488" y="194" class="d">no admite asistencia todavía</text>
-</svg>
-</div>
-<figcaption>Solo las sesiones realmente impartidas cuentan para el registro mensual; las futuras se quedan en el calendario sin marcas.</figcaption>
-</figure>
-</div></section>
-
-<section class="band" id="calificaciones"><div class="wrap">
-<h2>Calificaciones: dos vías, un solo libro</h2>
-<p class="sub">La actividad preparada viene de la planificación; la matriz directa permite anotar primero y clasificar después.</p>
-<figure style="margin:0">
-<div class="map">
-<svg viewBox="0 0 1200 360" role="img" aria-label="Desde la decisión de cómo capturar salen dos líneas: actividad preparada (comprobar que esté activa y configurada, calificar la lista completa, guardar notas) y matriz directa (crear renglones con parte, anotar notas, clasificar, vincular partes); ambas llegan al libro de calificaciones, que alimenta el informe por estudiante, el historial y respaldo y la supervisión.">
-<path d="M150 180 L250 80 L760 80 L860 180" fill="none" stroke="var(--green)" stroke-width="10" stroke-linejoin="round"/>
-<path d="M150 180 L250 280 L760 280 L860 180" fill="none" stroke="var(--blue)" stroke-width="10" stroke-linejoin="round"/>
-<path d="M860 180 L940 100 L1000 100 M860 180 L1000 180 M860 180 L940 260 L1000 260" fill="none" stroke="var(--ink)" stroke-width="8" stroke-linejoin="round"/>
-<g stroke="var(--green)"><circle class="st" cx="290" cy="80" r="10"/><circle class="st" cx="615" cy="80" r="10"/><circle class="st" cx="730" cy="80" r="10"/></g>
-<rect x="446" y="66" width="28" height="28" transform="rotate(45 460 80)" fill="var(--bg)" stroke="var(--ink)" stroke-width="4"/>
-<g stroke="var(--blue)"><circle class="st" cx="300" cy="280" r="10"/><circle class="st" cx="440" cy="280" r="10"/><circle class="st" cx="580" cy="280" r="10"/><circle class="st" cx="720" cy="280" r="10"/></g>
-<g stroke="var(--ink)"><circle class="st" cx="1000" cy="100" r="10"/><circle class="st" cx="1000" cy="180" r="10"/><circle class="st" cx="1000" cy="260" r="10"/></g>
-<circle class="ix" cx="150" cy="180" r="16"/><circle class="ix" cx="860" cy="180" r="18"/>
-<g text-anchor="middle">
-<text x="290" y="38" class="n">Actividad preparada</text><text x="290" y="56" class="d">desde la planificación</text>
-<text x="460" y="38" class="n">¿Activa y configurada?</text><text x="460" y="56" class="d">si no, a Configurar cursos</text>
-<text x="615" y="38" class="n">Calificar</text><text x="615" y="56" class="d">lista completa</text>
-<text x="730" y="38" class="n">Guardar notas</text><text x="730" y="56" class="d">instrumento elegido por actividad</text>
-<text x="300" y="316" class="n">Crear renglones</text><text x="300" y="334" class="d">cada uno con su parte</text>
-<text x="440" y="316" class="n">Anotar notas</text><text x="440" y="334" class="d">ahora, sin clasificar</text>
-<text x="580" y="316" class="n">Clasificar</text><text x="580" y="334" class="d">actividad o nota directa</text>
-<text x="720" y="316" class="n">Vincular partes</text><text x="720" y="334" class="d">al libro oficial</text>
-</g>
-<text x="126" y="176" text-anchor="end" class="n">¿Cómo se</text><text x="126" y="194" text-anchor="end" class="n">captura?</text>
-<text x="834" y="176" text-anchor="end" class="n">Libro de calificaciones</text><text x="834" y="194" text-anchor="end" class="d">provisional o completo</text>
-<text x="1020" y="96" class="n">Informe</text><text x="1020" y="114" class="d">por estudiante</text>
-<text x="1020" y="176" class="n">Historial</text><text x="1020" y="194" class="d">y respaldo</text>
-<text x="1020" y="256" class="n">Supervisión</text><text x="1020" y="274" class="d">solo lectura, revocable</text>
-</svg>
-</div>
-<figcaption>Verde: la actividad preparada. Azul: la matriz de captura directa. El libro suma las dos según el plan de evaluación del período.</figcaption>
-</figure>
-</div></section>
-
-<section class="band" id="reglas"><div class="wrap">
-<h2>Reglas que bloquean un paso</h2>
-<p class="sub">Son los puntos donde un docente se queda parado; la app explica el motivo en cada caso.</p>
-<div class="rules">
-<div><b>Sesión futura</b><span>Queda programada y no acepta asistencia ni valoraciones hasta su fecha.</span></div>
-<div><b>Actividad no activa</b><span>No recibe notas hasta activarla en Configurar cursos.</span></div>
-<div><b>Rúbrica sin criterios</b><span>Hay que definir sus criterios antes de capturar.</span></div>
-<div><b>Instrumento bloqueado</b><span>Al guardar la primera nota o selección, el método y sus criterios ya no se pueden cambiar.</span></div>
-<div><b>Sin distribución por indicador</b><span>Con secuencia revisada, la rúbrica debe repartir puntos entre indicadores.</span></div>
-<div><b>Diagnóstica sin puntos</b><span>Se queda en la secuencia; no se convierte en nota.</span></div>
-<div><b>Cambio desde otra pestaña</b><span>Si la sesión o las notas cambiaron, pide recargar conservando el borrador.</span></div>
-</div>
-
-<h2 style="margin-top:40px">Qué cambió frente al diagrama anterior</h2>
-<ol>
-<li><b>La planificación ya no depende de la nómina.</b> Sale directamente del inicio de sesión.</li>
-<li><b>Se añadió el plan de evaluación por período</b>, que es lo que da el total del libro.</li>
-<li><b>“Configurar cursos” pasa a ser “Activar por curso y período”</b>; los días y bloques se definen al crear el curso.</li>
-<li><b>La matriz directa vincula sus partes al libro oficial</b> antes de llegar al total.</li>
-<li><b>Se añadieron</b> las importaciones de Excel, el registro mensual en PDF y la supervisión de solo lectura.</li>
-</ol>
-<p class="note">Basado en el código publicado del registro docente (rama main, diciembre de 2026).</p>
-</div></section>
-</body>
-</html>
+<p class="lead">Elige una etapa y despliega cada decisión. La preparación del curso y la planificación pueden avanzar por separado.</p><nav><a href="#fase0">1 · Preparación</a><a href="#fase1">2 · Planificación por período</a><a href="#fase2">3 · Actividades</a><a href="#fase3">4 · Trabajo diario</a><a href="#fase4">5 · Calificaciones</a><a href="#fase5">6 · Seguimiento y cierre</a></nav></div></header>
+<section class="band" id="fase0" style="--accent:var(--blue)"><div class="wrap"><h2>1 · Preparación</h2><div class="route"><b>Curso</b> → <b>Ficha escolar</b> → <b>Lista de estudiantes</b></div>
+<details><summary>Docente → Perfil docente y Mi jornada</summary><p>Define tus datos, horas, pausas y bloques. Asigna las franjas a cursos existentes. El horario ayuda a elegir la clase del día.</p></details>
+<details><summary>Cursos → Administrar → Configurar</summary><p>Crea el grupo y completa nivel, grado, sección, asignatura y tanda. La valoración se prepara en Actividades.</p></details>
+<details><summary>Estudiantes → Lista general → Curso</summary><p>Añade estudiantes o revisa la importación de Excel antes de confirmar. Asistencia y Calificar comparten la misma lista.</p></details></div></section>
+<section class="band" id="fase1" style="--accent:var(--green)"><div class="wrap"><h2>2 · Planificación por período</h2><div class="route"><b>Plan de evaluación</b> → <b>Método y distribución</b> → <b>Libro del período</b></div>
+<details><summary>Perfil de evaluación → Plan P1–P4</summary><p>El perfil determina los instrumentos disponibles. Revisa el período activo, sus categorías y máximos antes de interpretar el total.</p></details>
+<details><summary>Con secuencia → Importar o escribir → Revisar → Distribuir</summary><p>Revisa contenido e indicadores. En Mis actividades distribuye el contenido por período. Asignar contenido no confirma que se impartió la clase.</p></details>
+<details><summary>Sin secuencia → Mis actividades → Crear actividad</summary><p>Puedes empezar manualmente. Las plantillas de criterios son opcionales. También puedes ir a Captura directa si solo necesitas registrar puntos.</p></details></div></section>
+<section class="band" id="fase2" style="--accent:var(--blue)"><div class="wrap"><h2>3 · Actividades</h2><div class="route"><b>Mis actividades</b> → <b>Período</b> → <b>Crear</b> → <b>Cursos destino</b> → <b>Calificar lista</b></div>
+<details><summary>Una actividad para uno o varios cursos</summary><p>Comprueba los códigos en el encabezado. Marca otros cursos solo si comparten la actividad. Para un examen en 5A y 5C y una exposición en 5B, prepara dos actividades con destinos distintos.</p></details>
+<details><summary>Examen → Puntos directos</summary><p>Indica el máximo y la competencia que recibe el resultado. En otras actividades el perfil puede ofrecer rúbrica, cotejo o escala.</p></details>
+<details><summary>Rúbrica → Indicadores y criterios → Niveles y puntos</summary><p>Selecciona lo que observarás y revisa la distribución. Una rúbrica pendiente requiere completar su valoración antes de calificar.</p></details>
+<details><summary>Clase de P1 evaluada en P2</summary><p>Conserva P1 como origen del contenido y elige P2 para registrar la nota. Comprueba el resultado en el libro de P2 del curso correspondiente.</p></details>
+<details><summary>Uso por curso → Incluir ahora o después</summary><p>Una actividad preparada puede quedar fuera del libro. Para incluirla revisa su curso en Mis actividades. Tras la primera nota se bloquea el instrumento.</p></details>
+<details><summary>Fecha vencida → Calificar o postergar</summary><p>Desde Inicio puedes cambiar la fecha propuesta y registrar el motivo. La bitácora conserva los cambios.</p></details></div></section>
+<section class="band" id="fase3" style="--accent:var(--amber)"><div class="wrap"><h2>4 · Trabajo diario</h2><div class="route"><b>Inicio</b> → <b>Curso y bloque</b> → <b>Asistencia</b> → <b>Valoración diaria</b> → <b>Resúmenes</b></div>
+<details><summary>Registro diario → Fecha y bloque</summary><p>Comprueba la propuesta del horario y ajusta las excepciones. Una sesión futura queda programada sin marcas. Revisa si la clase se impartió antes de confirmar.</p></details>
+<details><summary>Confirmar lista → Participación, comportamiento y disciplina</summary><p>Valora el bloque con la misma nómina. Una ausencia no equivale a mala conducta. Revisa los borradores pendientes antes de cerrar el día.</p></details>
+<details><summary>Desde Excel → Vista previa → Conflictos → Confirmación</summary><p>Revisa identidades, fechas y bloques. Conserva las marcas anteriores salvo que decidas reemplazarlas. El deshacer puede bloquearse si hubo cambios posteriores.</p></details>
+<details><summary>Resumen semanal y registro mensual → PDF</summary><p>Distingue sesiones de días. Si hay dos bloques en la misma fecha, comprueba la consolidación diaria antes de entregar el registro.</p></details></div></section>
+<section class="band" id="fase4" style="--accent:var(--green)"><div class="wrap"><h2>5 · Calificaciones</h2><div class="route"><b>Curso</b> → <b>Calificar</b> → <b>Actividad preparada o captura directa</b> → <b>Libro</b></div>
+<details><summary>Actividad preparada → Lista completa → Guardar</summary><p>Revisa el instrumento y el máximo. Escribe puntos o marca niveles según corresponda. Cero es una nota. Una celda vacía queda pendiente.</p></details>
+<details><summary>Captura directa → Parte → Renglones → Notas</summary><p>Prepara cada matriz por curso y período. Define los conceptos antes de escribir. Cada parte aporta hasta 25 puntos en el libro de cuatro partes.</p></details>
+<details><summary>Guardar → Clasificar o vincular → Verificar subtotal</summary><p>Puedes identificar la actividad después. Comprueba que la nota vinculada se cuente una sola vez. Dos partes completas suman hasta 50 y las restantes pueden seguir pendientes.</p></details>
+<details><summary>Corrección → Guardar → Verificar o deshacer</summary><p>Revisa el estudiante y la parte. Ante un aviso de cambios simultáneos, recarga y compara con el borrador antes de volver a guardar.</p></details></div></section>
+<section class="band" id="fase5" style="--accent:var(--ink)"><div class="wrap"><h2>6 · Seguimiento y cierre</h2><div class="route"><b>Libro</b> → <b>Revisión de resultados</b> → <b>Informes y recuperación</b></div>
+<details><summary>Informe por estudiante → Períodos → Competencias</summary><p>Consulta los resultados individuales y la bitácora. Compara la evolución cuando selecciones varios períodos.</p></details>
+<details><summary>Reporte a Dirección → Curso → Período o anual</summary><p>Revisa los acumulados y pendientes antes de interpretar el promedio o las alertas. Un resultado parcial puede cambiar.</p></details>
+<details><summary>Calificaciones → Recuperación y cierre anual</summary><p>Revisa las notas por período y las recuperaciones antes de verificar el resultado anual.</p></details>
+<details><summary>Historial y respaldo · Supervisión</summary><p>Consulta los movimientos y exporta el respaldo. La supervisión permite consulta de solo lectura. Son accesos independientes del cierre.</p></details></div></section></body></html>

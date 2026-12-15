@@ -83,10 +83,17 @@ export interface PeriodGradeSummary {
 
 /**
  * Resume la nota del período con la misma regla que muestra el informe por estudiante:
- * perfil de evaluación (si cambia la nota), libro oficial en cuatro partes, captura
+ * libro oficial en cuatro partes, perfil de evaluación (si cambia la nota), captura
  * directa exclusiva o, por defecto, el acumulado del plan con puntos extra.
  */
 export function periodGrade(report: StudentReport, useProfileGrade: boolean): PeriodGradeSummary {
+  if (report.parts?.length) {
+    return accumulated(
+      report.provisionalTotal,
+      report.total === null,
+      'Libro oficial en cuatro partes',
+    );
+  }
   const profile = report.profileGrade;
   if (useProfileGrade && profile) {
     if (profile.score === null)
@@ -101,13 +108,6 @@ export function periodGrade(report: StudentReport, useProfileGrade: boolean): Pe
       inProgress: profile.provisional,
     };
   }
-  if (report.parts?.length) {
-    return accumulated(
-      report.provisionalTotal,
-      report.total === null,
-      'Libro oficial en cuatro partes',
-    );
-  }
   if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
     return accumulated(
       report.directEvaluation.accumulated,
@@ -120,12 +120,21 @@ export function periodGrade(report: StudentReport, useProfileGrade: boolean): Pe
 
 /** Devuelve el valor numérico 0–100 coherente con `periodGrade`, o null si está pendiente. */
 export function numericPeriodScore(report: StudentReport, useProfileGrade: boolean): number | null {
-  if (useProfileGrade && report.profileGrade) return report.profileGrade.score;
   if (report.parts?.length) return report.provisionalTotal;
+  if (useProfileGrade && report.profileGrade) return report.profileGrade.score;
   if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
     return report.directEvaluation.accumulated;
   }
   return report.provisionalTotal;
+}
+
+/**
+ * Nota del período solo cuando ya está cerrada. Mientras falten notas, los puntos acumulados
+ * (por ejemplo 25 de 100 a mitad de período) no se pueden comparar con el mínimo aprobatorio.
+ */
+export function closedPeriodScore(report: StudentReport, useProfileGrade: boolean): number | null {
+  if (periodGrade(report, useProfileGrade).inProgress) return null;
+  return numericPeriodScore(report, useProfileGrade);
 }
 
 function accumulated(
@@ -350,7 +359,9 @@ export function studentRiskAssessment(
   },
 ): StudentRiskAssessment {
   const passingScore = options.passingScore ?? 70;
-  const score = numericPeriodScore(report, options.useProfileGrade);
+  // Con el período en curso los puntos acumulados no son la nota: no se comparan con el mínimo.
+  const score = closedPeriodScore(report, options.useProfileGrade);
+  const accumulatedScore = numericPeriodScore(report, options.useProfileGrade);
   const attendance = report.attendance.percent;
   const pending = pendingActivities(report.grades);
   const daily = dailyDimensionPercentages(report);
@@ -381,9 +392,11 @@ export function studentRiskAssessment(
       reasons.push(
         `Rendimiento en zona límite (${formatNumber(score)} / 100, cerca del mínimo ${formatNumber(passingScore)}).`,
       );
-    } else if (score >= 85) {
-      strengths.push(`Desempeño académico sobresaliente (${formatNumber(score)} / 100).`);
     }
+  }
+  // Llegar a 85 puntos ya es sobresaliente aunque el período siga abierto.
+  if (accumulatedScore !== null && accumulatedScore >= 85) {
+    strengths.push(`Desempeño académico sobresaliente (${formatNumber(accumulatedScore)} / 100).`);
   }
 
   if (attendance !== null) {

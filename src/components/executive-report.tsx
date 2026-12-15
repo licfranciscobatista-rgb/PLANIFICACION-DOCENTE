@@ -257,20 +257,20 @@ export function ExecutiveReportView({
           <span>Promedio del curso</span>
           <strong>
             {summary.averageGrade === null
-              ? 'Pendiente'
+              ? 'En curso'
               : `${formatNum(summary.averageGrade)} / 100`}
           </strong>
           <small>
             {summary.passingCount} aprueban, {summary.failingCount} bajo mínimo
-            {summary.pendingCount > 0 ? `, ${summary.pendingCount} pend.` : ''}
+            {summary.pendingCount > 0 ? `, ${summary.pendingCount} con notas pendientes` : ''}
           </small>
         </div>
         <div className="metric">
           <span>Tasa de aprobación</span>
           <strong>
-            {summary.passingRate === null ? 'Pendiente' : `${formatNum(summary.passingRate)} %`}
+            {summary.passingRate === null ? 'En curso' : `${formatNum(summary.passingRate)} %`}
           </strong>
-          <small>Sobre estudiantes evaluados</small>
+          <small>Solo notas de período cerradas</small>
         </div>
         <div className="metric">
           <span>Asistencia promedio</span>
@@ -327,7 +327,8 @@ export function ExecutiveReportView({
             </div>
           ) : (
             <p className="muted student-chart-empty">
-              Todavía no hay estudiantes calificados en {periodTitle.toLowerCase()}.
+              Todavía no hay notas cerradas en {periodTitle.toLowerCase()}. La distribución aparece
+              cuando cada estudiante tenga todas sus notas del período.
             </p>
           )}
         </section>

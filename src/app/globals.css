@@ -15209,3 +15209,13 @@ h2 {
     display: inline;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .icon-button,
+  .text-button {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

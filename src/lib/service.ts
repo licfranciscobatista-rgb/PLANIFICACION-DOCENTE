@@ -96,6 +96,7 @@ import { readCoursePeriodParts } from './course-period-parts';
 import { isActivityEvaluationReady } from './evaluation-readiness';
 import { comparablePeriodScore, profileChangesGrade, profileGrade } from './profile-grade';
 import {
+  closedPeriodScore,
   computeCourseBenchmark,
   numericPeriodScore,
   periodGrade,
@@ -757,6 +758,12 @@ function normalizedPlan(value: EvaluationPlan): EvaluationPlan {
       competency: c.competency ?? defaultForCategory(c.key),
     })),
   };
+}
+/** Suma las partes que ya tienen nota. Si ninguna está calificada, el acumulado queda vacío. */
+function recordedPartsTotal(parts: { points: number | null }[]): number | null {
+  const recorded = parts.filter((part) => part.points !== null);
+  if (!recorded.length) return null;
+  return round(recorded.reduce((sum, part) => sum + part.points!, 0));
 }
 function periodSheetWeights(categories: EvaluationPlan['categories']) {
   const weights: Record<string, number> = {};
@@ -3938,7 +3945,9 @@ export class RegistroService {
         rows: [...week.rows.values()]
           .filter((row) => row.student.active || week.taught > 0)
           .map((row) => {
-            const totalAttendance = row.present + row.late - Math.floor(row.late / 3);
+            // La semana cuenta cada tardanza como asistencia. La equivalencia de tres tardanzas
+            // por una ausencia se aplica en el registro mensual y en el resumen del año.
+            const attended = row.present + row.late;
             const workedDays = week.taught - row.withdrawn;
             return {
               student: row.student,
@@ -3949,12 +3958,10 @@ export class RegistroService {
               excused: row.excused,
               withdrawn: row.withdrawn,
               pending: row.pending,
-              attended: row.present + row.late,
-              totalAttendance,
+              attended,
+              totalAttendance: attended,
               attendancePercent:
-                workedDays && row.pending === 0
-                  ? round((totalAttendance / workedDays) * 100)
-                  : null,
+                workedDays && row.pending === 0 ? round((attended / workedDays) * 100) : null,
             };
           }),
       }));
@@ -5546,7 +5553,7 @@ export class RegistroService {
           bonusPoints: parts ? 0 : report.bonusPoints,
           bonusPossible: parts ? 0 : report.bonusPossible,
           weightedTotal: parts
-            ? round(parts.reduce((sum, part) => sum + (part.points ?? 0), 0))
+            ? recordedPartsTotal(parts)
             : (report.total ?? report.provisionalTotal),
           finalized: parts ? parts.every((part) => part.points !== null) : report.total !== null,
           observations: parts
@@ -7061,7 +7068,7 @@ export class RegistroService {
       bonusPossible: parts || directEvaluationMode === 'exclusive' ? 0 : bonusPossible,
       total: parts
         ? parts.every((part) => part.points !== null)
-          ? round(parts.reduce((sum, part) => sum + (part.points ?? 0), 0))
+          ? recordedPartsTotal(parts)
           : null
         : directEvaluationMode === 'exclusive'
           ? (directEvaluation?.total ?? null)
@@ -7069,7 +7076,7 @@ export class RegistroService {
             ? round(categories.reduce((sum, c) => sum + (c.points ?? 0), 0) + bonusPoints)
             : null,
       provisionalTotal: parts
-        ? round(parts.reduce((sum, part) => sum + (part.points ?? 0), 0))
+        ? recordedPartsTotal(parts)
         : directEvaluationMode === 'exclusive'
           ? (directEvaluation?.accumulated ?? null)
           : known.length
@@ -7346,8 +7353,9 @@ export class RegistroService {
 
     const periodTrends: CourseExecutiveReport['periodTrends'] = plans.map((p) => {
       const list = (reportsByPeriod.get(p.period) ?? []).filter((item) => item.student.active);
+      // Solo notas cerradas: los puntos acumulados de un período abierto no son una nota.
       const scores = list
-        .map((item) => numericPeriodScore(item, useProfileGrade))
+        .map((item) => closedPeriodScore(item, useProfileGrade))
         .filter((value): value is number => value !== null);
       const att = list
         .map((item) => item.attendance.percent)
@@ -7367,6 +7375,7 @@ export class RegistroService {
 
     const studentRows: CourseExecutiveReport['students'] = students.map((student) => {
       const periodGrades: Record<string, number | null> = {};
+      const closedGrades: Record<string, number | null> = {};
       const studentPeriodReports: StudentReport[] = [];
       for (const p of plans) {
         const rep = (reportsByPeriod.get(p.period) ?? []).find(
@@ -7375,11 +7384,13 @@ export class RegistroService {
         if (rep) {
           studentPeriodReports.push(rep);
           periodGrades[p.period] = numericPeriodScore(rep, useProfileGrade);
+          closedGrades[p.period] = closedPeriodScore(rep, useProfileGrade);
         } else {
           periodGrades[p.period] = null;
+          closedGrades[p.period] = null;
         }
       }
-      const scoredValues = Object.values(periodGrades).filter(
+      const scoredValues = Object.values(closedGrades).filter(
         (value): value is number => value !== null,
       );
       const finalAverage = avgNumbers(scoredValues);
@@ -7444,7 +7455,7 @@ export class RegistroService {
       const activeRep = (reportsByPeriod.get(selectedPeriod) ?? []).find(
         (item) => item.student.id === student.id,
       );
-      const prevScore = previousPeriodKey ? (periodGrades[previousPeriodKey] ?? null) : null;
+      const prevScore = previousPeriodKey ? (closedGrades[previousPeriodKey] ?? null) : null;
       const gradeSummary = activeRep ? periodGrade(activeRep, useProfileGrade) : null;
       const risk = activeRep
         ? studentRiskAssessment(activeRep, {
@@ -7456,8 +7467,12 @@ export class RegistroService {
       return {
         student,
         periodGrades,
-        selectedGrade: activeRep ? numericPeriodScore(activeRep, useProfileGrade) : null,
-        selectedGradeLabel: gradeSummary?.value ?? 'Pendiente',
+        selectedGrade: activeRep ? closedPeriodScore(activeRep, useProfileGrade) : null,
+        selectedGradeLabel: !gradeSummary
+          ? 'Pendiente'
+          : gradeSummary.inProgress && gradeSummary.value !== 'Pendiente'
+            ? `${gradeSummary.value} (en curso)`
+            : gradeSummary.value,
         finalAverage,
         attendancePercent: activeRep?.attendance.percent ?? null,
         absences: activeRep?.attendance.absent ?? 0,

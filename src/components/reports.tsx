@@ -422,14 +422,19 @@ function StudentReportPanel({
           {profileChangesGrade(profile) && report.profileGrade && (
             <section className="panel profile-grade-panel">
               <p className="eyebrow">
-                Según tu perfil:{' '}
-                {PERIOD_GRADE_LABELS[report.profileGrade.method].replace(/^./, (c) =>
-                  c.toLowerCase(),
-                )}
+                {partMode
+                  ? 'Lectura del perfil, no sustituye el libro oficial'
+                  : `Según tu perfil: ${PERIOD_GRADE_LABELS[report.profileGrade.method].replace(/^./, (c) => c.toLowerCase())}`}
               </p>
+              {partMode && (
+                <p className="muted">
+                  La nota oficial es la suma de las cuatro partes. Esta lectura solo explica las
+                  evidencias según el perfil y no cambia ese total.
+                </p>
+              )}
               <div className="metrics">
                 <div className="metric">
-                  <span>Nota del período</span>
+                  <span>{partMode ? 'Lectura del perfil' : 'Nota del período'}</span>
                   <strong>
                     {report.profileGrade.score === null ? 'Pendiente' : report.profileGrade.label}
                   </strong>
@@ -520,8 +525,10 @@ function StudentReportPanel({
                   </table>
                   <p className="muted">
                     Cada competencia combina sus evidencias así:{' '}
-                    {EVIDENCE_LABELS[profile.competencyEvidence].toLowerCase()}. La nota del período
-                    es el promedio de las competencias.
+                    {EVIDENCE_LABELS[profile.competencyEvidence].toLowerCase()}.
+                    {partMode
+                      ? ' Ese promedio no reemplaza la suma de las cuatro partes.'
+                      : ' La nota del período es el promedio de las competencias.'}
                   </p>
                 </div>
               )}

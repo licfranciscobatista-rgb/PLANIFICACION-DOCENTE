@@ -894,12 +894,8 @@ test('la hoja ministerial PDF conserva filas numeradas, dos meses por página y 
   const student = weekly.rows.find((row) => row.student.id === course.students[0].id)!;
   assert.deepEqual(student.marks, ['P', 'T', 'T', 'T', 'A']);
   assert.equal(student.attended, 4, 'P y T se cuentan como asistencias semanales');
-  assert.equal(
-    student.totalAttendance,
-    3,
-    'tres tardanzas descuentan una asistencia en el total formal',
-  );
-  assert.equal(student.attendancePercent, 60);
+  assert.equal(student.totalAttendance, 4, 'en la semana cada tardanza cuenta como asistencia');
+  assert.equal(student.attendancePercent, 80);
 
   const october = summary.months.find((month) => month.key === '2026-10')!;
   const octoberStudent = october.rows.find((row) => row.student.id === course.students[0].id)!;

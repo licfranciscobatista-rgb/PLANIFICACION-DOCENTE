@@ -9,6 +9,7 @@ import type { StudentFollowup, StudentReport } from '../src/lib/model';
 import {
   attendanceEvents,
   attendanceHeatmap,
+  closedPeriodScore,
   computeCourseBenchmark,
   filterFollowupsForAudience,
   gradedActivities,
@@ -139,6 +140,20 @@ test('la nota del perfil respeta el perfil de evaluación, el libro en cuatro pa
     total: null,
   });
   assert.match(periodGrade(parts, false).detail, /cuatro partes · en proceso/);
+  const partsAndProfile = baseReport({
+    parts: [{ number: 1, label: 'Parte 1', points: 20 }] as StudentReport['parts'],
+    provisionalTotal: 20,
+    total: null,
+    profileGrade: {
+      method: 'points_sum',
+      score: 91,
+      provisional: false,
+      label: 'A',
+      passing: true,
+    },
+  });
+  assert.equal(periodGrade(partsAndProfile, true).value, '20 / 100');
+  assert.match(periodGrade(partsAndProfile, true).detail, /cuatro partes/);
 
   const direct = baseReport({
     directEvaluationMode: 'exclusive',
@@ -253,6 +268,36 @@ test('el informe del perfil se puede pedir por período sin cambiar el período 
   await assert.rejects(
     service.report(owner, course.id, student!.id, 'P9'),
     (error: Error & { status?: number }) => error.status === 404,
+  );
+});
+
+test('con el período en curso los puntos acumulados no cuentan como nota bajo el mínimo', () => {
+  // 25 puntos acumulados de 100 a mitad de período: faltan notas, no es una reprobación.
+  const inProgress = baseReport({ provisionalTotal: 25, total: null });
+  assert.equal(closedPeriodScore(inProgress, false), null);
+  assert.equal(periodGrade(inProgress, false).inProgress, true);
+  const midPeriod = studentRiskAssessment(inProgress, {
+    passingScore: 70,
+    useProfileGrade: false,
+    previousPeriodScore: 80,
+  });
+  assert.equal(midPeriod.level, 'en_ruta');
+  assert.ok(!midPeriod.reasons.some((r) => r.includes('por debajo del mínimo')));
+  assert.ok(!midPeriod.reasons.some((r) => r.includes('Descenso')));
+
+  // Ya en 88 puntos con el período abierto: es sobresaliente aunque falten notas.
+  const strong = studentRiskAssessment(baseReport({ provisionalTotal: 88, total: null }), {
+    passingScore: 70,
+    useProfileGrade: false,
+  });
+  assert.ok(strong.strengths.some((s) => s.includes('sobresaliente')));
+
+  // Cerrado el período, la misma nota sí se compara con el mínimo.
+  const closed = baseReport({ provisionalTotal: 25, total: 25 });
+  assert.equal(closedPeriodScore(closed, false), 25);
+  assert.equal(
+    studentRiskAssessment(closed, { passingScore: 70, useProfileGrade: false }).level,
+    'apoyo_prioritario',
   );
 });
 
@@ -463,6 +508,16 @@ test('bitácora de seguimiento, benchmark de curso, reporte ejecutivo y PDFs fun
   assert.equal(executive.students.length, 2);
   const anaRow = executive.students.find((row) => row.student.id === s1!.id);
   assert.equal(anaRow?.directionFollowups, 1);
+  // Un período abierto no aprueba ni reprueba: queda pendiente y no entra en la distribución.
+  const { passingCount, failingCount, pendingCount, activeStudents } = executive.summary;
+  assert.equal(passingCount + failingCount + pendingCount, activeStudents);
+  for (const row of executive.students.filter((item) => item.selectedGrade === null)) {
+    assert.ok(!row.riskReasons.some((reason) => reason.includes('por debajo del mínimo')));
+  }
+  assert.equal(
+    executive.gradeDistribution.reduce((sum, bucket) => sum + bucket.count, 0),
+    passingCount + failingCount,
+  );
 
   const executiveAnnual = await service.courseExecutiveReport(owner, course.id, 'ANUAL');
   assert.equal(executiveAnnual.period, 'ANUAL');

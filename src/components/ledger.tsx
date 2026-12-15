@@ -540,7 +540,11 @@ export default function TeacherLedgerPanel({
                                   );
                                 })}
                               <td>
-                                <strong>{fmt.format(row.weightedTotal ?? 0)} / 100</strong>
+                                {row.weightedTotal === null ? (
+                                  <span className="pending-label">Pendiente</span>
+                                ) : (
+                                  <strong>{fmt.format(row.weightedTotal)} / 100</strong>
+                                )}
                               </td>
                               <td>
                                 <span className="pill provisional">
@@ -1201,7 +1205,11 @@ function PartDetailTable({
                   </button>
                 </td>
                 <td>
-                  <strong>{fmt.format(row.weightedTotal ?? 0)} / 100</strong>
+                  {row.weightedTotal === null ? (
+                    <span className="pending-label">Pendiente</span>
+                  ) : (
+                    <strong>{fmt.format(row.weightedTotal)} / 100</strong>
+                  )}
                 </td>
               </tr>
             );
