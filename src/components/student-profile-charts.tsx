@@ -3,25 +3,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
-  BarChart,
   CartesianGrid,
   ComposedChart,
   Legend,
   Line,
   LineChart,
-  PolarAngleAxis,
-  PolarGrid,
-  PolarRadiusAxis,
-  Radar,
-  RadarChart,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import type { CompetencyKey, StudentReport } from '@/lib/model';
-import { studentRadarData } from '@/lib/student-profile';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
 const formatNum = (value: number | null | undefined) =>
@@ -39,7 +31,6 @@ export default function StudentProfileCharts({
   availablePeriods = [],
   periodReports = {},
   onTogglePeriod = () => {},
-  useProfileGrade,
   passingScore,
   mode,
 }: {
@@ -49,19 +40,10 @@ export default function StudentProfileCharts({
   availablePeriods?: string[];
   periodReports?: Record<string, StudentReport>;
   onTogglePeriod?: (period: string) => void;
-  useProfileGrade: boolean;
   passingScore: number;
   mode: 'docente' | 'padres' | 'direccion';
 }) {
   const showBenchmark = mode !== 'padres' && Boolean(report.courseBenchmark);
-  const radarPoints = studentRadarData(
-    report,
-    useProfileGrade,
-    showBenchmark ? report.courseBenchmark : null,
-  );
-  const observedRadarPoints = radarPoints.filter((point) => point.hasStudentData);
-  const canDrawRadar = observedRadarPoints.length >= 3;
-
   const benchCompMap = new Map(
     (report.courseBenchmark?.competencies ?? []).map((item) => [item.key, item.averagePercentage]),
   );
@@ -133,58 +115,82 @@ export default function StudentProfileCharts({
 
   return (
     <div className="student-charts-stack">
-      <div className="student-charts-grid">
-        <section className="panel student-chart-card" aria-labelledby="profile-radar-title">
+      <div className="student-charts-grid student-profile-overview-grid">
+        <section
+          className="panel student-chart-card student-domain-card"
+          aria-labelledby="profile-bars-title"
+        >
           <div className="student-chart-header">
             <div>
-              <h2 id="profile-radar-title">
-                {mode === 'padres' ? 'Perfil integral de progreso' : 'Perfil del estudiante'}
-              </h2>
-              <p className="muted">
-                {showBenchmark
-                  ? 'Escala 0–100 comparada con el promedio anónimo del curso.'
-                  : 'Equilibrio en escala de 0 a 100 durante el período.'}
-              </p>
+              <p className="eyebrow">SEGUIMIENTO · {report.plan.period}</p>
+              <h2 id="profile-bars-title">{barTitle}</h2>
+              <p className="muted">Nivel observado por criterio, en escala de 0 a 100.</p>
             </div>
+            {barData.length > 0 && (
+              <span className="student-domain-count">
+                {barData.length} {competencyBars.length > 0 ? 'competencias' : 'categorías'}
+              </span>
+            )}
           </div>
-          {canDrawRadar ? (
-            <div
-              className="chart-box student-chart-box"
-              role="img"
-              aria-label="Gráfico radar del perfil del estudiante"
-            >
-              <ResponsiveContainer width="100%" height={270}>
-                <RadarChart data={observedRadarPoints} outerRadius="72%">
-                  <PolarGrid stroke="#d5dce5" />
-                  <PolarAngleAxis dataKey="axis" tick={{ fontSize: 11 }} />
-                  <PolarRadiusAxis angle={30} domain={[0, 100]} tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(value) => [`${formatNum(Number(value))} %`]} />
-                  <Legend />
-                  <Radar
-                    name={report.student.name.split(' ')[0] || 'Estudiante'}
-                    dataKey="student"
-                    stroke="#17776d"
-                    fill="#17776d"
-                    fillOpacity={0.28}
-                    strokeWidth={2.5}
-                  />
-                  {showBenchmark && (
-                    <Radar
-                      name="Promedio del curso"
-                      dataKey="course"
-                      stroke="#b57614"
-                      fill="#b57614"
-                      fillOpacity={0.08}
-                      strokeWidth={2}
-                      strokeDasharray="4 4"
-                    />
-                  )}
-                </RadarChart>
-              </ResponsiveContainer>
+          {barData.length > 0 ? (
+            <div className="student-domain-list" aria-label={barTitle}>
+              {barData.map((item) => {
+                const value = Math.max(0, Math.min(100, item.estudiante));
+                const benchmark = item.curso;
+                return (
+                  <div className="student-domain-row" key={item.name}>
+                    <div className="student-domain-row-heading">
+                      <strong>{item.name}</strong>
+                      <span>{formatNum(item.estudiante)}%</span>
+                    </div>
+                    <div
+                      className="student-domain-track"
+                      role="meter"
+                      aria-label={`${item.name}: logro del estudiante`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(value)}
+                      aria-valuetext={`${formatNum(item.estudiante)} por ciento`}
+                    >
+                      <span style={{ width: `${value}%` }} />
+                      <i
+                        className="student-domain-threshold"
+                        style={{ left: `${Math.max(0, Math.min(100, passingScore))}%` }}
+                        aria-hidden="true"
+                      />
+                      {showBenchmark && benchmark !== null && (
+                        <i
+                          className="student-domain-benchmark"
+                          style={{ left: `${Math.max(0, Math.min(100, benchmark))}%` }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    {showBenchmark && benchmark !== null && (
+                      <small>Promedio del curso: {formatNum(benchmark)}%</small>
+                    )}
+                  </div>
+                );
+              })}
+              <div className="student-domain-legend" aria-label="Referencias de las barras">
+                <span>
+                  <i className="student-domain-legend-achieved" /> Logro observado
+                </span>
+                <span>
+                  <i className="student-domain-legend-threshold" /> Corte de aprobación ·{' '}
+                  {passingScore}%
+                </span>
+                {showBenchmark && (
+                  <span>
+                    <i className="student-domain-legend-benchmark" /> Promedio del curso
+                  </span>
+                )}
+              </div>
             </div>
           ) : (
-            <p className="muted student-chart-empty">
-              El perfil visual aparecerá cuando haya datos observados en al menos tres dimensiones.
+            <p className="student-profile-empty-progress">
+              <strong>Aún no hay evidencias en este período.</strong>
+              Las barras aparecerán cuando se registren calificaciones por competencia o categoría.
             </p>
           )}
         </section>
@@ -275,7 +281,7 @@ export default function StudentProfileCharts({
 
         {selectedPeriods.length > 1 && report.competencies.length > 0 && (
           <section
-            className="panel student-chart-card"
+            className="panel student-chart-card student-competency-period-card"
             aria-labelledby="profile-competency-trend-title"
           >
             <div className="student-chart-header">
@@ -340,62 +346,6 @@ export default function StudentProfileCharts({
             )}
           </section>
         )}
-      </div>
-
-      <div className="student-charts-grid">
-        <section className="panel student-chart-card" aria-labelledby="profile-bars-title">
-          <div className="student-chart-header">
-            <div>
-              <h2 id="profile-bars-title">{barTitle}</h2>
-              <p className="muted">
-                Porcentaje alcanzado frente al corte de aprobación ({passingScore} %)
-                {showBenchmark ? ' y la media del curso.' : '.'}
-              </p>
-            </div>
-          </div>
-          {barData.length > 0 ? (
-            <div
-              className="chart-box student-chart-box"
-              role="img"
-              aria-label="Barras de desempeño por competencia o categoría"
-            >
-              <ResponsiveContainer width="100%" height={Math.max(220, barData.length * 42)}>
-                <BarChart
-                  data={barData}
-                  layout="vertical"
-                  margin={{ top: 8, right: 20, left: 6, bottom: 4 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11 }} />
-                  <YAxis type="category" dataKey="name" width={132} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(value) => [`${formatNum(Number(value))} %`]} />
-                  <Legend />
-                  <ReferenceLine x={passingScore} stroke="#c9564b" strokeDasharray="3 3" />
-                  <Bar
-                    dataKey="estudiante"
-                    name="Estudiante (%)"
-                    fill="#17776d"
-                    radius={[0, 5, 5, 0]}
-                    barSize={16}
-                  />
-                  {showBenchmark && (
-                    <Bar
-                      dataKey="curso"
-                      name="Promedio curso (%)"
-                      fill="#cbd5e1"
-                      radius={[0, 5, 5, 0]}
-                      barSize={12}
-                    />
-                  )}
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <p className="muted student-chart-empty">
-              Todavía no hay competencias ni categorías evaluadas en este período.
-            </p>
-          )}
-        </section>
       </div>
     </div>
   );

@@ -535,7 +535,9 @@ small {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  transition: background-color 0.16s ease, color 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 .text-button:hover:not(:disabled) {
   background: var(--action-icon-hover);
@@ -14005,7 +14007,10 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
 }
 .qual-pill:disabled {
   opacity: 0.4;
@@ -14088,5 +14093,182 @@ h2 {
     flex: none;
     min-height: 36px;
     white-space: nowrap;
+  }
+}
+
+/* Perfil individual: barras legibles primero, comparación anual a elección. */
+.student-profile-overview-grid {
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  align-items: stretch;
+}
+.student-domain-card {
+  gap: 14px;
+  padding: 20px;
+  border-color: color-mix(in srgb, var(--teal) 28%, var(--line));
+  background:
+    radial-gradient(
+      ellipse at 0 0,
+      color-mix(in srgb, var(--teal-pale) 66%, transparent),
+      transparent 60%
+    ),
+    var(--panel);
+}
+.student-domain-card .student-chart-header {
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+.student-domain-card .student-chart-header .eyebrow {
+  margin: 0 0 5px;
+  color: var(--teal-dark);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+.student-domain-count {
+  flex: none;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.student-domain-list {
+  display: grid;
+  gap: 15px;
+}
+.student-domain-row {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.student-domain-row-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.student-domain-row-heading strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.student-domain-row-heading > span {
+  flex: none;
+  color: var(--teal-dark);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+.student-domain-track {
+  position: relative;
+  height: 12px;
+  overflow: visible;
+  border-radius: 999px;
+  background: var(--line);
+}
+.student-domain-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--teal), color-mix(in srgb, var(--teal) 70%, #8fdec8));
+  transition: width 0.35s ease;
+}
+.student-domain-threshold,
+.student-domain-benchmark {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  display: block;
+  pointer-events: none;
+}
+.student-domain-threshold {
+  width: 2px;
+  height: 19px;
+  border-radius: 2px;
+  background: var(--ink);
+  transform: translate(-50%, -50%);
+  opacity: 0.68;
+}
+.student-domain-benchmark {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: #d99835;
+  box-shadow: 0 0 0 1px #d99835;
+  transform: translate(-50%, -50%);
+}
+.student-domain-row > small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.student-domain-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 15px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+}
+.student-domain-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.student-domain-legend i {
+  display: inline-block;
+  flex: none;
+}
+.student-domain-legend-achieved {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+.student-domain-legend-threshold {
+  width: 2px;
+  height: 12px;
+  margin-inline: 4px;
+  background: var(--ink);
+}
+.student-domain-legend-benchmark {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #d99835;
+}
+.student-competency-period-card {
+  grid-column: 1 / -1;
+}
+.student-competency-period-card .student-chart-box {
+  min-height: 210px;
+}
+@media (max-width: 960px) {
+  .student-profile-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .student-competency-period-card {
+    grid-column: auto;
+  }
+}
+@media (max-width: 640px) {
+  .student-domain-card {
+    padding: 15px;
+  }
+  .student-domain-card .student-chart-header {
+    flex-direction: column;
+  }
+  .student-domain-row-heading strong {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .student-domain-track > span {
+    transition: none;
   }
 }
