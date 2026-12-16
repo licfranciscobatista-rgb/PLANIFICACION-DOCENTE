@@ -962,6 +962,10 @@ html[data-theme='dark'][data-accent] .ledger-table thead tr:first-child th {
 }
 .preferences-option input {
   position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
   opacity: 0;
   pointer-events: none;
 }
@@ -1066,7 +1070,8 @@ html[data-theme='dark'][data-accent] .ledger-table thead tr:first-child th {
 .preferences-export-filters label {
   display: grid;
   gap: 6px;
-  min-width: 200px;
+  min-width: min(200px, 100%);
+  max-width: 100%;
   color: var(--ink);
   font-size: 12px;
   font-weight: 650;

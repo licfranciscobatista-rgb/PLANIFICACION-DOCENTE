@@ -5446,6 +5446,7 @@ body:has(.modal-backdrop) {
   font-size: 11px;
 }
 .weekly-register-table-wrap {
+  width: auto;
   margin: 0 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -7931,6 +7932,7 @@ body:has(.modal-backdrop) {
 }
 @media (max-width: 520px) {
   .activity-sequence-steps {
+    grid-template-columns: 1fr;
     gap: 5px;
   }
   .activity-sequence-steps li {
@@ -7944,16 +7946,16 @@ body:has(.modal-backdrop) {
     font-size: 9px;
   }
   .activity-sequence-steps li strong {
-    font-size: 9px;
+    font-size: 12px;
   }
   .activity-sequence-steps li small {
-    font-size: 7px;
+    font-size: 11px;
   }
 }
 @media (max-width: 520px) {
   .period-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;
     overflow: visible;
   }
@@ -7968,8 +7970,8 @@ body:has(.modal-backdrop) {
     font-size: 11px;
   }
   .period-tabs button small {
-    font-size: 7px;
-    white-space: nowrap;
+    font-size: 10px;
+    white-space: normal;
   }
 }
 .indicator-suggestion-note {

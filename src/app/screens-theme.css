@@ -22,7 +22,7 @@
 .screen-tabs button[aria-pressed='true'],.screen-segmented button[aria-pressed='true']{background:var(--teal);border-color:var(--teal);color:var(--on-solid)}
 .screen-tabs button:focus-visible,.screen-segmented button:focus-visible,.stats-list-button:focus-visible,.library-folder:focus-visible,.family-item:focus-visible,.calendar-class:focus-visible,.calendar-activity:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 .screen-form{display:grid;gap:12px;margin-bottom:18px}
-.screen-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.screen-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
 .screen-form-wide{grid-column:1/-1}
 .screen-form-actions,.family-share,.board-card-actions,.library-card-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;justify-content:flex-end}
 .family-share{justify-content:flex-start;margin:12px 0}
@@ -218,4 +218,59 @@ html[data-theme='dark'] .audit-detail{background:var(--chip-bg);border-color:var
 .sidebar nav { padding-block: 6px; scroll-padding-block: 8px; }
 @media (min-width: 801px) {
   .sidebar nav { mask-image: linear-gradient(transparent, #000 9px, #000 calc(100% - 9px), transparent); }
+}
+
+/* El ancho útil en el teléfono incluye la barra lateral y el margen de trabajo. */
+@media screen and (max-width: 800px) {
+  .app-main .topbar .breadcrumb > :is(button, svg) { display: none; }
+  .app-main .topbar-right .year-pill { display: none; }
+  .app-main .topbar-right .quick-jump-trigger { min-width: 36px; min-height: 36px; }
+  .app-main .workspace :is(.button, .text-button) {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .workspace .button svg { flex-shrink: 0; }
+  .app-main :is(.section-heading, .toolbar, .notice, .calendar-toolbar, .import-nav) {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .app-main :is(.notice, .toolbar, .section-heading) > * { max-width: 100%; }
+  .app-main .toolbar label { min-width: 0; }
+  .app-main .import-kinds { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
+  .app-main .import-nav { gap: 10px; }
+  .app-main :is(.family-composer, .sequence-source-grid, .course-academic-form .form-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-main :is(.family-composer, .sequence-source-grid, .preferences-section, .course-academic-form, .form-grid) > *,
+  .app-main :is(.preferences-group, .preferences-option, fieldset, select, input, textarea) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .app-main :is(.monthly-register-fields, .preferences-option, .sequence-source-grid, .notice, .metric) {
+    overflow-wrap: anywhere;
+  }
+}
+@media screen and (max-width: 520px) {
+  .app-main .topbar .breadcrumb { display: none; }
+  .app-main .topbar-right { flex: 1; justify-content: space-between; min-width: 0; }
+  .topbar-right .school-clock-pill { min-width: 0; flex-shrink: 1; white-space: normal; }
+  .app-main .roster-workbook-summary { flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px; }
+  .app-main .roster-workbook-summary > div { width: 100%; flex: auto; }
+  .app-main .preferences-section { padding: 14px; }
+  .app-main .preferences-option { padding: 10px; }
+  .app-main .preferences-option-title { flex-wrap: wrap; }
+  .app-main .monthly-register-fields { grid-template-columns: minmax(0,1fr); }
+  .app-main .calendar-toolbar h2 { flex-basis: 100%; }
+  /* Los identificadores fijos ocupan hasta 296px. En un teléfono tapaban la nota. */
+  .app-main :is(.ledger-one, .ledger-all, .quick-matrix-table) thead tr:first-child th:nth-child(-n + 3),
+  .app-main :is(.ledger-one, .ledger-all, .quick-matrix-table) tbody tr td:nth-child(-n + 3) {
+    left: auto;
+  }
+}
+@media screen and (max-width: 365px) {
+  .app-main :is(.grade-mode-tabs, .metrics-grid) { grid-template-columns: minmax(0,1fr); }
+  .app-main .metric > span { flex-wrap: wrap; }
 }
