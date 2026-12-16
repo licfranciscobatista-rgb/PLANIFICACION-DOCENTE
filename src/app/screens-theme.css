@@ -210,3 +210,9 @@ html[data-theme='dark'] .audit-detail{background:var(--chip-bg);border-color:var
 .ledger-panel>.footnote{padding:12px 22px 18px;margin:0}
 /* Registro oficial mensual: las importaciones recientes se alinean con su título. */
 .roster-workbook-preview>.table-toolbar{padding-left:0;padding-right:0}
+/* Selector de período: la fecha "desde…" se partía en tres líneas y el punto quedaba suelto. */
+.period-label{flex-shrink:0}
+.period-label .period-dot{display:none}
+.period-label .muted{white-space:nowrap}
+/* Menú lateral: al desplazarse, el elemento de arriba quedaba cortado bajo "Menú principal"; ahora se desvanece. */
+.sidebar nav{padding-block:6px;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%)}
