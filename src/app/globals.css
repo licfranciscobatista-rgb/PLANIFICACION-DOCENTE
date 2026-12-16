@@ -343,20 +343,34 @@ small {
 }
 .breadcrumb {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 12px;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .breadcrumb strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 550;
   color: var(--ink);
 }
 .topbar-right {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 21px;
   font-size: 11px;
+  white-space: nowrap;
+}
+.topbar-right > * {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .year-pill {
   padding: 5px 11px;
@@ -1308,6 +1322,11 @@ input[type='checkbox'] {
   justify-content: flex-end;
   animation: fade-in 0.2s;
 }
+/* Keep the page behind an open dialog still; only the dialog itself should scroll. */
+html:has(.modal-backdrop),
+body:has(.modal-backdrop) {
+  overflow: hidden;
+}
 .drawer {
   background: #fff;
   width: min(540px, 100%);
@@ -1580,6 +1599,12 @@ input[type='checkbox'] {
   }
   .topbar {
     padding: 0 25px;
+  }
+  .topbar-right {
+    gap: 8px;
+  }
+  .connection {
+    display: none;
   }
   .nav-item {
     font-size: 11px;
@@ -7720,7 +7745,7 @@ input[type='checkbox'] {
 .app-shell .sidebar > nav {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
