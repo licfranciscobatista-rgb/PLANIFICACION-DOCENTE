@@ -7742,12 +7742,22 @@ body:has(.modal-backdrop) {
   text-align: center;
 }
 
+.app-shell .sidebar {
+  overflow-x: hidden;
+}
 .app-shell .sidebar > nav {
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
-  overflow: hidden auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+.app-shell .sidebar > nav::-webkit-scrollbar:horizontal {
+  display: none;
+  height: 0;
 }
 .app-shell .sidebar > nav::-webkit-scrollbar {
   width: 4px;
