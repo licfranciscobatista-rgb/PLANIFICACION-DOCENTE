@@ -1197,6 +1197,7 @@ export default function RegistroApp({
                     courses={data.courses}
                     initialCourseId={courseId}
                     onChange={boot.reload}
+                    onBackToCourses={() => go('courses', courseId)}
                   />
                 )}
                 {view === 'timetable' && <TeacherTimetablePanel courses={data.courses} />}

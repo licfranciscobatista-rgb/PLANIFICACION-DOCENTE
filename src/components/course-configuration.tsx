@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, GraduationCap, Save, UsersRound } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, GraduationCap, RotateCcw, Save, UsersRound } from 'lucide-react';
 import type { Bootstrap, Course } from '@/lib/model';
 import {
+  COMMON_MINERD_SUBJECTS,
   EDUCATION_LEVEL_KEYS,
   EDUCATION_LEVEL_SPECS,
   SCHOOL_SHIFT_KEYS,
@@ -17,10 +18,12 @@ export default function CourseConfigurationPanel({
   courses,
   initialCourseId,
   onChange,
+  onBackToCourses,
 }: {
   courses: Bootstrap['courses'];
   initialCourseId?: string;
   onChange: () => void;
+  onBackToCourses?: () => void;
 }) {
   const [courseId, setCourseId] = useState(initialCourseId || courses[0]?.id || '');
   const course = courses.find((item) => item.id === courseId) ?? courses[0];
@@ -36,6 +39,23 @@ export default function CourseConfigurationPanel({
   const [message, setMessage] = useState('');
   const spec = educationLevel ? EDUCATION_LEVEL_SPECS[educationLevel] : null;
   const gradeIsValid = Boolean(spec?.grades.includes(gradeLevel));
+  const dirty = Boolean(
+    course &&
+    (educationLevel !== (course.educationLevel ?? '') ||
+      gradeLevel !== (course.gradeLevel ?? '') ||
+      section !== (course.section ?? '') ||
+      subject !== (course.subject ?? '') ||
+      shift !== (course.shift ?? '')),
+  );
+  function resetForm() {
+    setEducationLevel(course?.educationLevel ?? '');
+    setGradeLevel(course?.gradeLevel ?? '');
+    setSection(course?.section ?? '');
+    setSubject(course?.subject ?? '');
+    setShift(course?.shift ?? '');
+    setError('');
+    setMessage('');
+  }
   const configuredCount = courses.filter((item) => {
     const courseSpec = item.educationLevel ? EDUCATION_LEVEL_SPECS[item.educationLevel] : null;
     return Boolean(courseSpec?.grades.includes(item.gradeLevel ?? ''));
@@ -114,9 +134,16 @@ export default function CourseConfigurationPanel({
             registran en sus apartados propios.
           </p>
         </div>
-        <span className="pill">
-          <CheckCircle2 size={14} /> {configuredCount}/{courses.length} con nivel y grado
-        </span>
+        <div className="toolbar">
+          {onBackToCourses && (
+            <button type="button" className="button secondary" onClick={onBackToCourses}>
+              <ArrowLeft size={15} /> Volver a Administrar cursos
+            </button>
+          )}
+          <span className="pill">
+            <CheckCircle2 size={14} /> {configuredCount}/{courses.length} con nivel y grado
+          </span>
+        </div>
       </div>
 
       <section className="panel course-config-selector" aria-label="Cursos creados">
@@ -230,11 +257,19 @@ export default function CourseConfigurationPanel({
               <label>
                 Asignatura o área
                 <input
+                  list="minerd-subjects-config-list"
                   value={subject}
                   maxLength={120}
                   onChange={(event) => setSubject(event.target.value)}
                   placeholder="Ej.: Matemática"
                 />
+                <datalist id="minerd-subjects-config-list">
+                  {COMMON_MINERD_SUBJECTS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </datalist>
               </label>
               <label>
                 Tanda del curso
@@ -263,20 +298,35 @@ export default function CourseConfigurationPanel({
               </div>
             )}
             <div className="course-academic-actions">
-              <small>Nivel y grado son necesarios para identificar correctamente el curso.</small>
-              <button
-                type="submit"
-                className="button primary"
-                disabled={saving || !educationLevel || !gradeIsValid}
-              >
-                {saving ? (
-                  'Guardando…'
-                ) : (
-                  <>
-                    <Save size={16} /> Guardar datos del curso
-                  </>
+              <small>
+                Puedes cambiar el nivel, grado o asignatura en cualquier momento; es 100 %
+                reversible y conserva estudiantes y notas.
+              </small>
+              <div className="toolbar">
+                {dirty && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={saving}
+                    onClick={resetForm}
+                  >
+                    <RotateCcw size={15} /> Restablecer
+                  </button>
                 )}
-              </button>
+                <button
+                  type="submit"
+                  className="button primary"
+                  disabled={saving || !educationLevel || !gradeIsValid}
+                >
+                  {saving ? (
+                    'Guardando…'
+                  ) : (
+                    <>
+                      <Save size={16} /> Guardar datos del curso
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </form>
         </section>
