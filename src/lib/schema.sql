@@ -227,7 +227,7 @@ CREATE TABLE IF NOT EXISTS account_plans (
 );
 -- Las cuentas que ya existían antes de los planes conservan el acceso completo.
 INSERT INTO account_plans(owner_id,status)
- SELECT owner_id,'paid' FROM workspaces WHERE created_at < '2026-12-17T04:00:00Z'
+ SELECT owner_id,'paid' FROM workspaces WHERE created_at < '2026-12-16T16:44:43Z'
  ON CONFLICT (owner_id) DO NOTHING;
 CREATE INDEX IF NOT EXISTS idx_session_course_date ON class_sessions(owner_id,course_id,session_date);
 CREATE INDEX IF NOT EXISTS idx_scheduled_course_date ON scheduled_sessions(owner_id,course_id,session_date);
