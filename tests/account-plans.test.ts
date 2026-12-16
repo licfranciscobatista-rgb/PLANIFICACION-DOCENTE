@@ -49,8 +49,7 @@ test('la cuenta gratuita admite hasta 10 estudiantes y rechaza el 11 sin guardar
   assert.equal(plan.studentLimit, 10);
   await assert.rejects(
     service.importRoster(owner, course.id, rows(11, 11)),
-    (e: Error & { status?: number }) =>
-      e.status === 402 && /hasta 10 estudiantes/.test(e.message),
+    (e: Error & { status?: number }) => e.status === 402 && /hasta 10 estudiantes/.test(e.message),
   );
   assert.equal((await service.accountPlan(owner)).students, 10);
   // Volver a importar a los mismos 10 (corregir nombres) sigue permitido.
@@ -125,4 +124,59 @@ test('sin límites cuando el servidor no aplica planes (demo y pruebas)', async 
   const plan = await open.accountPlan(owner);
   assert.equal(plan.status, 'paid');
   assert.equal(plan.students, 15);
+});
+
+test('la lista incluye a quien se registró en la web aunque nunca haya abierto el registro', async () => {
+  await db.query('CREATE SCHEMA IF NOT EXISTS neon_auth');
+  await db.query(
+    'CREATE TABLE IF NOT EXISTS neon_auth."user" (id text PRIMARY KEY, email text NOT NULL, name text, "createdAt" timestamptz NOT NULL)',
+  );
+  const before = `antes-${randomUUID()}`,
+    after = `despues-${randomUUID()}`,
+    opened = `abrio-${randomUUID()}`;
+  await db.query(
+    'INSERT INTO neon_auth."user"(id,email,name,"createdAt") VALUES($1,$2,$3,$4),($5,$6,$7,$8),($9,$10,$11,$12)',
+    [
+      before,
+      'veterana@example.test',
+      'Docente veterana',
+      '2026-12-01T10:00:00Z',
+      after,
+      'nueva@example.test',
+      'Docente nueva',
+      '2026-12-17T10:00:00Z',
+      opened,
+      'abrio@example.test',
+      'Docente que abrió',
+      '2026-12-18T10:00:00Z',
+    ],
+  );
+  // Un servicio nuevo detecta la tabla de usuarios del inicio de sesión.
+  const fresh = new RegistroService(db, { today: () => '2026-12-20', enforcePlans: true });
+  await fresh.touchAccount(opened, '', '');
+  const list = await fresh.listAccounts();
+  const byId = new Map(list.accounts.map((item) => [item.ownerId, item]));
+  assert.equal(byId.get(before)?.email, 've***@example.test');
+  assert.equal(byId.get(before)?.started, false);
+  assert.equal(byId.get(before)?.status, 'paid', 'registrada antes de los planes');
+  assert.equal(byId.get(after)?.status, 'free');
+  assert.equal(byId.get(after)?.createdAt, '2026-12-17');
+  // El correo sale del inicio de sesión aunque la sesión no lo haya enviado.
+  assert.equal(byId.get(opened)?.email, 'a***@example.test');
+  assert.equal(byId.get(opened)?.started, true);
+  assert.ok(!JSON.stringify(list).includes('nueva@example.test'));
+  assert.deepEqual(
+    (await fresh.listAccounts('NUEVA@example.test')).accounts.map((item) => item.ownerId),
+    [after],
+  );
+
+  // Activar a quien nunca abrió el registro le prepara su espacio y su plan.
+  await fresh.setAccountPlan({ ownerId: after, status: 'paid', paidUntil: '2027-12-20' });
+  const plan = await fresh.accountPlan(after);
+  assert.equal(plan.status, 'paid');
+  assert.ok((await fresh.bootstrap(after)).plan, 'su registro abre con un plan de evaluación');
+
+  // Al abrir el registro por primera vez, la veterana conserva el acceso completo.
+  await fresh.touchAccount(before, 'veterana@example.test', 'Docente veterana');
+  assert.equal((await fresh.accountPlan(before)).status, 'paid');
 });

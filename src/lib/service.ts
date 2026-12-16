@@ -250,7 +250,10 @@ const dailyAssessmentSchema = z.object({
     )
     .max(1000),
   // Aspectos que no se evalúan en esta clase (por ejemplo, participación en un examen).
-  skip: z.array(z.enum(['participation', 'behavior', 'discipline'])).max(3).optional(),
+  skip: z
+    .array(z.enum(['participation', 'behavior', 'discipline']))
+    .max(3)
+    .optional(),
 });
 const gradesSchema = z.object({
   requestId: z.string().min(1).max(200),
@@ -790,8 +793,7 @@ function periodSheetWeights(categories: EvaluationPlan['categories']) {
         (category.weight * category.dailyWeights.participation) / 100;
       // Comportamiento y disciplina forman un solo aspecto de conducta.
       weights['participation:discipline'] =
-        (category.weight *
-          (category.dailyWeights.behavior + category.dailyWeights.discipline)) /
+        (category.weight * (category.dailyWeights.behavior + category.dailyWeights.discipline)) /
         100;
     }
   }
@@ -884,6 +886,22 @@ function allocatedRubricScore(
     ),
   );
 }
+
+type AuthUserSource = {
+  table: 'user' | 'users_sync';
+  name: 'name' | null;
+  created: 'createdAt' | 'created_at' | null;
+  deleted: 'deletedAt' | 'deleted_at' | null;
+};
+type AuthUser = {
+  id: string;
+  email: string;
+  name: string;
+  createdDay: string | null;
+  createdMs: number | null;
+};
+/** Momento en que se publicaron los planes: las cuentas anteriores conservan el acceso completo. */
+const PLANS_STARTED_MS = Date.parse('2026-12-16T16:44:43Z');
 
 export class RegistroService {
   constructor(
@@ -6400,7 +6418,8 @@ export class RegistroService {
     // Rango de fechas que el docente eligió para la participación y la conducta del período.
     const dailyWindow = await this.dailyWindow(ownerId, courseId, p.period);
     const inDailyWindow = (date: string) =>
-      (!dailyWindow.from || date >= dailyWindow.from) && (!dailyWindow.to || date <= dailyWindow.to);
+      (!dailyWindow.from || date >= dailyWindow.from) &&
+      (!dailyWindow.to || date <= dailyWindow.to);
     const stats = {
       present: 0,
       absent: 0,
@@ -7993,8 +8012,14 @@ export class RegistroService {
       z.object({
         courseId: uid,
         period: z.string().min(1).max(20),
-        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
-        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+        from: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable(),
+        to: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable(),
       }),
       input,
     );
@@ -8070,13 +8095,95 @@ export class RegistroService {
     );
   }
 
+  /** Tabla de usuarios del inicio de sesión (Neon Auth), si existe en esta base. */
+  private authSource?: Promise<AuthUserSource | null>;
+  private authUserSource() {
+    this.authSource ??= (async () => {
+      try {
+        const columns = (
+          await this.db.query(
+            "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='neon_auth' AND table_name IN ('user','users_sync')",
+          )
+        ).rows;
+        for (const table of ['user', 'users_sync'] as const) {
+          const names = new Set(
+            columns.filter((c) => str(c.table_name) === table).map((c) => str(c.column_name)),
+          );
+          if (!names.has('id') || !names.has('email')) continue;
+          return {
+            table,
+            name: names.has('name') ? 'name' : null,
+            created: (['createdAt', 'created_at'] as const).find((n) => names.has(n)) ?? null,
+            deleted: (['deletedAt', 'deleted_at'] as const).find((n) => names.has(n)) ?? null,
+          } satisfies AuthUserSource;
+        }
+      } catch {
+        // Sin acceso al esquema de inicio de sesión: se usan solo las cuentas del registro.
+      }
+      return null;
+    })();
+    return this.authSource;
+  }
+
+  /** Usuarios registrados en el inicio de sesión, aunque nunca hayan abierto el registro. */
+  private async authUsers(ownerId?: string): Promise<AuthUser[]> {
+    const source = await this.authUserSource();
+    if (!source) return [];
+    const created = source.created ? `"${source.created}"` : null;
+    const sql =
+      `SELECT id::text AS id, coalesce(email,'') AS email, ` +
+      `${source.name ? `coalesce("${source.name}",'')` : "''"} AS name, ` +
+      `${created ? `${created}::date::text` : 'NULL'} AS created_day, ` +
+      `${created ? `(extract(epoch from ${created})*1000)::float8` : 'NULL'} AS created_ms ` +
+      `FROM neon_auth."${source.table}" WHERE ` +
+      `${source.deleted ? `"${source.deleted}" IS NULL` : 'true'}` +
+      `${ownerId ? ' AND id::text=$1' : ''} LIMIT 5000`;
+    try {
+      const rows = (await this.db.query(sql, ownerId ? [ownerId] : [])).rows;
+      return rows.map((row) => ({
+        id: str(row.id),
+        email: str(row.email),
+        name: str(row.name),
+        createdDay: str(row.created_day) || null,
+        createdMs:
+          row.created_ms === null || row.created_ms === undefined ? null : Number(row.created_ms),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  /** Quien ya estaba registrado cuando llegaron los planes conserva el acceso completo. */
+  private registeredBeforePlans(user: AuthUser | undefined) {
+    return Boolean(
+      user?.createdMs !== null &&
+      user?.createdMs !== undefined &&
+      user.createdMs < PLANS_STARTED_MS,
+    );
+  }
+
   /** Guarda el correo y el nombre de la cuenta para que el administrador la reconozca. */
   async touchAccount(ownerId: string, email: string, name: string) {
     if (this.options.readOnly || !this.options.enforcePlans) return;
     await this.ensureOwner(ownerId);
+    const existing = (
+      await this.db.query('SELECT email,name FROM account_plans WHERE owner_id=$1', [ownerId])
+    ).rows[0];
+    const cleanEmail = email.slice(0, 320),
+      cleanName = name.slice(0, 250);
+    if (existing) {
+      if (str(existing.email) !== cleanEmail || str(existing.name) !== cleanName)
+        await this.db.query('UPDATE account_plans SET email=$2,name=$3 WHERE owner_id=$1', [
+          ownerId,
+          cleanEmail,
+          cleanName,
+        ]);
+      return;
+    }
+    const [user] = await this.authUsers(ownerId);
     await this.db.query(
-      "INSERT INTO account_plans(owner_id,email,name) VALUES($1,$2,$3) ON CONFLICT(owner_id) DO UPDATE SET email=EXCLUDED.email,name=EXCLUDED.name WHERE account_plans.email<>EXCLUDED.email OR account_plans.name<>EXCLUDED.name",
-      [ownerId, email.slice(0, 320), name.slice(0, 250)],
+      'INSERT INTO account_plans(owner_id,status,email,name) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id) DO NOTHING',
+      [ownerId, this.registeredBeforePlans(user) ? 'paid' : 'free', cleanEmail, cleanName],
     );
   }
 
@@ -8087,19 +8194,44 @@ export class RegistroService {
   async listAccounts(query = ''): Promise<AccountList> {
     const rows = (
       await this.db.query(
-        "SELECT w.owner_id, w.created_at::text AS created_at, coalesce(a.email,'') AS email, coalesce(a.name,'') AS name, a.status, a.paid_until::text AS paid_until, (SELECT count(*)::int FROM students s WHERE s.owner_id=w.owner_id AND s.active) AS students FROM workspaces w LEFT JOIN account_plans a ON a.owner_id=w.owner_id ORDER BY w.created_at DESC LIMIT 1000",
+        "SELECT w.owner_id, w.created_at::date::text AS created_at, coalesce(a.email,'') AS email, coalesce(a.name,'') AS name, a.status, a.paid_until::text AS paid_until, (SELECT count(*)::int FROM students s WHERE s.owner_id=w.owner_id AND s.active) AS students FROM workspaces w LEFT JOIN account_plans a ON a.owner_id=w.owner_id LIMIT 5000",
       )
     ).rows;
-    const all = rows.map((row) => ({
-      fullEmail: str(row.email).toLowerCase(),
-      summary: {
-        ownerId: str(row.owner_id),
-        email: maskEmail(str(row.email)),
-        name: str(row.name),
-        createdAt: str(row.created_at).slice(0, 10),
-        ...this.effectivePlan(row, Number(row.students ?? 0)),
-      } satisfies AccountSummary,
-    }));
+    // Todos los usuarios que se registraron en la web, hayan abierto o no el registro.
+    const users = new Map((await this.authUsers()).map((user) => [user.id, user]));
+    const all: { fullEmail: string; summary: AccountSummary }[] = rows.map((row) => {
+      const user = users.get(str(row.owner_id));
+      users.delete(str(row.owner_id));
+      const email = user?.email || str(row.email);
+      const plan =
+        row.status === null || row.status === undefined
+          ? { status: this.registeredBeforePlans(user) ? 'paid' : 'free' }
+          : row;
+      return {
+        fullEmail: email.toLowerCase(),
+        summary: {
+          ownerId: str(row.owner_id),
+          email: maskEmail(email),
+          name: user?.name || str(row.name),
+          createdAt: user?.createdDay || str(row.created_at).slice(0, 10),
+          started: true,
+          ...this.effectivePlan({ ...plan, paid_until: row.paid_until }, Number(row.students ?? 0)),
+        },
+      };
+    });
+    for (const user of users.values())
+      all.push({
+        fullEmail: user.email.toLowerCase(),
+        summary: {
+          ownerId: user.id,
+          email: maskEmail(user.email),
+          name: user.name,
+          createdAt: user.createdDay ?? '',
+          started: false,
+          ...this.effectivePlan({ status: this.registeredBeforePlans(user) ? 'paid' : 'free' }, 0),
+        },
+      });
+    all.sort((a, b) => b.summary.createdAt.localeCompare(a.summary.createdAt));
     const text = query.trim().toLowerCase().slice(0, 320);
     const matches = !text
       ? all
@@ -8131,17 +8263,23 @@ export class RegistroService {
       input,
     );
     if (v.paidUntil) requireDate(v.paidUntil);
+    const hasWorkspace = (
+      await this.db.query('SELECT owner_id FROM workspaces WHERE owner_id=$1', [v.ownerId])
+    ).rows[0];
+    if (!hasWorkspace) {
+      // Se registró en la web pero aún no abre el registro: se prepara su espacio para activarlo.
+      if (!(await this.authUsers(v.ownerId)).length)
+        throw new AppError(404, 'No se encontró esa cuenta.');
+      await this.ensureOwner(v.ownerId);
+    }
     await this.db.transaction(async (tx) => {
-      const exists = (
-        await tx.query('SELECT owner_id FROM workspaces WHERE owner_id=$1', [v.ownerId])
-      ).rows[0];
-      if (!exists) throw new AppError(404, 'No se encontró esa cuenta.');
-      const before = (
-        await tx.query(
-          'SELECT status,paid_until::text AS paid_until FROM account_plans WHERE owner_id=$1',
-          [v.ownerId],
-        )
-      ).rows[0] ?? null;
+      const before =
+        (
+          await tx.query(
+            'SELECT status,paid_until::text AS paid_until FROM account_plans WHERE owner_id=$1',
+            [v.ownerId],
+          )
+        ).rows[0] ?? null;
       const paidUntil = v.status === 'paid' ? v.paidUntil : null;
       await tx.query(
         'INSERT INTO account_plans(owner_id,status,paid_until) VALUES($1,$2,$3) ON CONFLICT(owner_id) DO UPDATE SET status=EXCLUDED.status,paid_until=EXCLUDED.paid_until,updated_at=now()',

@@ -840,6 +840,8 @@ export interface AccountSummary extends AccountPlan {
   email: string;
   name: string;
   createdAt: string;
+  /** false: se registró pero todavía no ha abierto el registro. */
+  started: boolean;
 }
 export type FollowupKind =
   'nota_docente' | 'reunion_padres' | 'acuerdo' | 'plan_refuerzo' | 'orientacion';

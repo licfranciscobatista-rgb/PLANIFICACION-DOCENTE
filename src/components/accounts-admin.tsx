@@ -174,6 +174,7 @@ export default function AccountsAdmin({
                   <td>
                     <strong>{item.email || 'Sin correo todavía'}</strong>
                     {item.name && <small>{item.name}</small>}
+                    {!item.started && <small>Aún no abre el registro</small>}
                   </td>
                   <td>{item.createdAt}</td>
                   <td>
