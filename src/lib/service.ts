@@ -69,6 +69,9 @@ import {
   RosterRow,
   SaveReceipt,
   ServiceOptions,
+  FREE_STUDENT_LIMIT,
+  type AccountPlan,
+  type AccountSummary,
   SharedActivityInput,
   Student,
   StudentFollowup,
@@ -2046,6 +2049,7 @@ export class RegistroService {
         }
       }
       const copiedStudents: Student[] = [];
+      const studentsBefore = await this.activeStudentCount(ownerId, tx);
       if (value.copyRosterFromCourseId) {
         const sourceCourse = (
           await tx.query('SELECT id FROM courses WHERE owner_id=$1 AND id=$2', [
@@ -2134,6 +2138,7 @@ export class RegistroService {
         evaluationProfile: courseProfile,
         students: copiedStudents,
       };
+      await this.assertStudentLimit(ownerId, tx, studentsBefore);
       await this.log(tx, ownerId, 'course.created', id, null, {
         ...after,
         startDate: value.startDate,
@@ -5963,6 +5968,7 @@ export class RegistroService {
       const { reviews, conflicts } = await this.reviewRosterBatches(ownerId, batches, tx);
       if (conflicts.length)
         throw new AppError(409, conflicts[0].message, 'ROSTER_IDENTITY_CONFLICT');
+      const studentsBefore = await this.activeStudentCount(ownerId, tx);
       const results = [];
       for (const review of reviews) {
         for (const row of review.rows)
@@ -5981,6 +5987,7 @@ export class RegistroService {
           retained: review.retained,
         });
       }
+      await this.assertStudentLimit(ownerId, tx, studentsBefore);
       return { courses: results, students: results.reduce((sum, item) => sum + item.total, 0) };
     });
   }
@@ -8011,5 +8018,115 @@ export class RegistroService {
       });
     });
     return { from: v.from, to: v.to };
+  }
+
+  private async activeStudentCount(ownerId: string, tx: DBAdapter = this.db) {
+    const row = (
+      await tx.query('SELECT count(*)::int AS n FROM students WHERE owner_id=$1 AND active', [
+        ownerId,
+      ])
+    ).rows[0];
+    return Number(row?.n ?? 0);
+  }
+
+  private effectivePlan(row: Record<string, unknown> | undefined, students: number): AccountPlan {
+    const paidUntil = str(row?.paid_until) || null;
+    let status: AccountPlan['status'] = 'free';
+    if (!this.options.enforcePlans) status = 'paid';
+    else if (str(row?.status) === 'paid')
+      status = paidUntil && paidUntil < this.today() ? 'expired' : 'paid';
+    return {
+      status,
+      paidUntil,
+      students,
+      studentLimit: status === 'paid' ? null : FREE_STUDENT_LIMIT,
+    };
+  }
+
+  /** Plan de la cuenta: gratuita (hasta 10 estudiantes), pagada o vencida. */
+  async accountPlan(ownerId: string, tx: DBAdapter = this.db): Promise<AccountPlan> {
+    this.validateOwner(ownerId);
+    const row = (
+      await tx.query(
+        'SELECT status,paid_until::text AS paid_until FROM account_plans WHERE owner_id=$1',
+        [ownerId],
+      )
+    ).rows[0];
+    return this.effectivePlan(row, await this.activeStudentCount(ownerId, tx));
+  }
+
+  /** Impide que una cuenta sin pago pase del límite; nunca borra lo que ya tenía. */
+  private async assertStudentLimit(ownerId: string, tx: DBAdapter, before: number) {
+    if (!this.options.enforcePlans) return;
+    const plan = await this.accountPlan(ownerId, tx);
+    if (plan.studentLimit === null || plan.students <= plan.studentLimit) return;
+    if (plan.students <= before) return;
+    throw new AppError(
+      402,
+      `La cuenta gratuita permite hasta ${plan.studentLimit} estudiantes y con este cambio tendrías ${plan.students}. Activa el plan completo para agregar más.`,
+      'PLAN_LIMIT',
+    );
+  }
+
+  /** Guarda el correo y el nombre de la cuenta para que el administrador la reconozca. */
+  async touchAccount(ownerId: string, email: string, name: string) {
+    if (this.options.readOnly || !this.options.enforcePlans) return;
+    await this.ensureOwner(ownerId);
+    await this.db.query(
+      "INSERT INTO account_plans(owner_id,email,name) VALUES($1,$2,$3) ON CONFLICT(owner_id) DO UPDATE SET email=EXCLUDED.email,name=EXCLUDED.name WHERE account_plans.email<>EXCLUDED.email OR account_plans.name<>EXCLUDED.name",
+      [ownerId, email.slice(0, 320), name.slice(0, 250)],
+    );
+  }
+
+  async listAccounts(): Promise<AccountSummary[]> {
+    const rows = (
+      await this.db.query(
+        "SELECT w.owner_id, w.created_at::text AS created_at, coalesce(a.email,'') AS email, coalesce(a.name,'') AS name, a.status, a.paid_until::text AS paid_until, (SELECT count(*)::int FROM students s WHERE s.owner_id=w.owner_id AND s.active) AS students FROM workspaces w LEFT JOIN account_plans a ON a.owner_id=w.owner_id ORDER BY w.created_at DESC LIMIT 1000",
+      )
+    ).rows;
+    return rows.map((row) => ({
+      ownerId: str(row.owner_id),
+      email: str(row.email),
+      name: str(row.name),
+      createdAt: str(row.created_at).slice(0, 10),
+      ...this.effectivePlan(row, Number(row.students ?? 0)),
+    }));
+  }
+
+  async setAccountPlan(input: unknown): Promise<AccountSummary[]> {
+    const v = parse(
+      z.object({
+        ownerId: z.string().min(1).max(200),
+        status: z.enum(['free', 'paid']),
+        paidUntil: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable(),
+      }),
+      input,
+    );
+    if (v.paidUntil) requireDate(v.paidUntil);
+    await this.db.transaction(async (tx) => {
+      const exists = (
+        await tx.query('SELECT owner_id FROM workspaces WHERE owner_id=$1', [v.ownerId])
+      ).rows[0];
+      if (!exists) throw new AppError(404, 'No se encontró esa cuenta.');
+      const before = (
+        await tx.query(
+          'SELECT status,paid_until::text AS paid_until FROM account_plans WHERE owner_id=$1',
+          [v.ownerId],
+        )
+      ).rows[0] ?? null;
+      const paidUntil = v.status === 'paid' ? v.paidUntil : null;
+      await tx.query(
+        'INSERT INTO account_plans(owner_id,status,paid_until) VALUES($1,$2,$3) ON CONFLICT(owner_id) DO UPDATE SET status=EXCLUDED.status,paid_until=EXCLUDED.paid_until,updated_at=now()',
+        [v.ownerId, v.status, paidUntil],
+      );
+      await this.log(tx, v.ownerId, 'account-plan.saved', v.ownerId, before, {
+        status: v.status,
+        paid_until: paidUntil,
+      });
+    });
+    return this.listAccounts();
   }
 }

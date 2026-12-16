@@ -150,3 +150,24 @@
 .daily-window input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
 .daily-window small{flex-basis:100%;color:var(--status-success-text)}
 .daily-window .daily-window-error{color:var(--status-danger-text)}
+/* Plan de la cuenta y administración de cuentas */
+.plan-banner{display:flex;align-items:center;gap:9px;margin-bottom:16px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--ink);font-size:13px}
+.plan-banner svg{flex-shrink:0;color:var(--status-warning-text)}
+.accounts-admin{display:grid;gap:14px}
+.accounts-admin-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px}
+.accounts-admin-head p{margin:4px 0 0;color:var(--muted);max-width:60ch}
+.accounts-admin-counts{display:flex;gap:18px;margin:0}
+.accounts-admin-counts div{display:grid;gap:2px}
+.accounts-admin-counts dt{color:var(--muted);font-size:12px}
+.accounts-admin-counts dd{margin:0;font-size:22px;font-weight:600;color:var(--ink)}
+.accounts-admin-search{display:grid;gap:6px;max-width:360px;color:var(--muted);font-size:13px}
+.accounts-admin-search input,.accounts-admin-table input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
+.accounts-admin-table{width:100%;border-collapse:collapse;font-size:13px}
+.accounts-admin-table th,.accounts-admin-table td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.accounts-admin-table th{color:var(--muted);font-weight:500}
+.accounts-admin-table td small{display:block;color:var(--muted)}
+.accounts-admin-actions{display:flex;flex-wrap:wrap;gap:6px}
+.account-status{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
+.account-status.paid{color:var(--status-success-text)}
+.account-status.free{color:var(--muted)}
+.account-status.expired{color:var(--status-danger-text)}

@@ -216,6 +216,19 @@ CREATE TABLE IF NOT EXISTS audit_entries (
  entity_id text NOT NULL, before_data jsonb, after_data jsonb, created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_students_course ON students(owner_id,course_id,number);
+-- Plan de cada cuenta: gratuita (hasta 10 estudiantes) o pagada (sin límite).
+CREATE TABLE IF NOT EXISTS account_plans (
+ owner_id text PRIMARY KEY REFERENCES workspaces(owner_id),
+ status text NOT NULL DEFAULT 'free' CHECK(status IN ('free','paid')),
+ paid_until date,
+ email text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Las cuentas que ya existían antes de los planes conservan el acceso completo.
+INSERT INTO account_plans(owner_id,status)
+ SELECT owner_id,'paid' FROM workspaces WHERE created_at < '2026-12-17T04:00:00Z'
+ ON CONFLICT (owner_id) DO NOTHING;
 CREATE INDEX IF NOT EXISTS idx_session_course_date ON class_sessions(owner_id,course_id,session_date);
 CREATE INDEX IF NOT EXISTS idx_scheduled_course_date ON scheduled_sessions(owner_id,course_id,session_date);
 CREATE INDEX IF NOT EXISTS idx_activity_course_date ON activities(owner_id,course_id,activity_date);

@@ -633,6 +633,8 @@ export interface AuditEntry {
   after: unknown;
 }
 export interface Bootstrap {
+  account?: AccountPlan;
+  isAdmin?: boolean;
   courses: Course[];
   activities: Activity[];
   plan: EvaluationPlan;
@@ -809,6 +811,22 @@ export interface ServiceOptions {
   today?: () => string;
   demoNote?: string;
   readOnly?: boolean;
+  /** Aplica los límites de la cuenta gratuita (solo en el servidor real). */
+  enforcePlans?: boolean;
+}
+export const FREE_STUDENT_LIMIT = 10;
+export interface AccountPlan {
+  /** paid: acceso completo; free: hasta 10 estudiantes; expired: el pago venció. */
+  status: 'free' | 'paid' | 'expired';
+  paidUntil: string | null;
+  students: number;
+  studentLimit: number | null;
+}
+export interface AccountSummary extends AccountPlan {
+  ownerId: string;
+  email: string;
+  name: string;
+  createdAt: string;
 }
 export type FollowupKind =
   'nota_docente' | 'reunion_padres' | 'acuerdo' | 'plan_refuerzo' | 'orientacion';

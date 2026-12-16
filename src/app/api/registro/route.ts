@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { AccessError, demoMode, requireOwner } from '@/lib/auth';
+import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
 import { getDatabase } from '@/lib/db';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
@@ -35,10 +35,23 @@ function serviceOptions() {
   const seedDemoRoster = demoMode && process.env.DEMO_SEED_ROSTER !== 'false';
   return {
     demo: demoMode,
+    enforcePlans: !demoMode,
     ...(demoMode ? { seedDemoRoster } : {}),
     ...(simulatedToday ? { today: () => simulatedToday } : {}),
     ...(demoNote ? { demoNote } : {}),
   };
+}
+/** Administradores del registro: correos en ADMIN_EMAILS, separados por comas. */
+function isAdmin(email: string) {
+  if (demoMode || !email) return false;
+  const admins = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  return admins.includes(email.trim().toLowerCase());
+}
+function requireAdmin(email: string) {
+  if (!isAdmin(email)) throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
 }
 function fail(e: unknown) {
   if (e instanceof AccessError || e instanceof AppError)
@@ -57,14 +70,26 @@ function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unk
 }
 export async function GET(req: NextRequest) {
   try {
-    const owner = await requireOwner();
+    const identity = await requireOwnerIdentity();
+    const owner = identity.id;
     const service = new RegistroService(await getDatabase(), serviceOptions());
     const q = req.nextUrl.searchParams;
     const action = q.get('action');
     let data: unknown;
     switch (action) {
-      case 'bootstrap':
-        data = await service.bootstrap(owner);
+      case 'bootstrap': {
+        await service.touchAccount(owner, identity.email, identity.name);
+        const boot = await service.bootstrap(owner);
+        data = {
+          ...boot,
+          account: await service.accountPlan(owner),
+          isAdmin: isAdmin(identity.email),
+        };
+        break;
+      }
+      case 'admin-accounts':
+        requireAdmin(identity.email);
+        data = await service.listAccounts();
         break;
       case 'attendance':
         data = await service.attendance(
@@ -287,7 +312,8 @@ export async function GET(req: NextRequest) {
 }
 export async function POST(req: NextRequest) {
   try {
-    const owner = await requireOwner();
+    const identity = await requireOwnerIdentity();
+    const owner = identity.id;
     const origin = req.headers.get('origin');
     const requestUrl = new URL(req.url);
     const firstHeader = (name: string) => req.headers.get(name)?.split(',')[0]?.trim();
@@ -471,6 +497,10 @@ export async function POST(req: NextRequest) {
         break;
       case 'save-daily-window':
         data = await service.saveDailyWindow(owner, body.input);
+        break;
+      case 'set-account-plan':
+        requireAdmin(identity.email);
+        data = await service.setAccountPlan(body.input);
         break;
       case 'delete-teaching-resource': {
         const input = body.input as { id?: unknown } | null;

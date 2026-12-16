@@ -28,6 +28,7 @@ import {
   Settings2,
   ShieldCheck,
   Table2,
+  BadgeCheck,
   UsersRound,
   UserRound,
   X,
@@ -77,6 +78,7 @@ import CalendarPanel from './calendar-view';
 import ActivityBoard from './activity-board';
 import ObservationsPanel from './observations';
 import FamilyMessagesPanel from './family-messages';
+import AccountsAdmin from './accounts-admin';
 import ResourceLibrary from './resource-library';
 import ImportWizard from './import-wizard';
 import ParticipationCards from './participation-cards';
@@ -136,7 +138,8 @@ type View =
   | 'family-messages'
   | 'resources'
   | 'imports'
-  | 'participation';
+  | 'participation'
+  | 'accounts';
 const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'home', label: 'Inicio', icon: House },
   { id: 'general', label: 'Libro de calificaciones', icon: Table2 },
@@ -208,6 +211,7 @@ export default function RegistroApp({
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
   const globalView =
     view === 'home' ||
+    view === 'accounts' ||
     view === 'activities' ||
     view === 'general' ||
     view === 'courses' ||
@@ -275,6 +279,7 @@ export default function RegistroApp({
     resources: 'Biblioteca de recursos',
     imports: 'Importación de datos',
     participation: 'Participación en tarjetas',
+    accounts: 'Cuentas y pagos',
   };
   useEffect(() => {
     if (
@@ -931,6 +936,18 @@ export default function RegistroApp({
                   {view === item.id && <span className="active-dot" />}
                 </button>
               ))}
+            {data?.isAdmin && (
+              <button
+                aria-label="Cuentas y pagos"
+                title="Cuentas y pagos"
+                className={'nav-item' + (view === 'accounts' ? ' active' : '')}
+                onClick={() => go('accounts')}
+              >
+                <BadgeCheck size={19} />
+                <span>Cuentas y pagos</span>
+                {view === 'accounts' && <span className="active-dot" />}
+              </button>
+            )}
           </nav>
           <div className="sidebar-bottom">
             <div className="subject-icon">
@@ -1048,6 +1065,20 @@ export default function RegistroApp({
                   <strong>Vista de prueba.</strong>{' '}
                   {data?.demoNote ??
                     'Los nombres, las calificaciones y las fechas son ficticios. Tus archivos originales están separados.'}
+                </span>
+              </div>
+            )}
+            {data?.account && data.account.status !== 'paid' && (
+              <div className="plan-banner" role="note">
+                <BadgeCheck size={17} />
+                <span>
+                  <strong>
+                    {data.account.status === 'expired'
+                      ? 'Tu plan completo venció.'
+                      : 'Cuenta gratuita.'}
+                  </strong>{' '}
+                  Tienes {data.account.students} de {data.account.studentLimit} estudiantes. Tus
+                  datos se conservan; para agregar más estudiantes, activa el plan completo.
                 </span>
               </div>
             )}
@@ -1394,6 +1425,7 @@ export default function RegistroApp({
                   <FamilyMessagesPanel courses={data.courses} activePeriod={data.plan.period} />
                 )}
                 {view === 'resources' && <ResourceLibrary courses={data.courses} />}
+                {view === 'accounts' && data.isAdmin && <AccountsAdmin today={data.today} onChange={boot.refresh} />}
                 {view === 'imports' && (
                   <ImportWizard
                     courses={data.courses}

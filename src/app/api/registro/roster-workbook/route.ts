@@ -26,6 +26,7 @@ function fail(error: unknown) {
 function serviceOptions() {
   return {
     demo: demoMode,
+    enforcePlans: !demoMode,
     ...(demoMode && process.env.DEMO_TODAY ? { today: () => process.env.DEMO_TODAY! } : {}),
     ...(demoMode && process.env.DEMO_NOTE ? { demoNote: process.env.DEMO_NOTE } : {}),
   };
