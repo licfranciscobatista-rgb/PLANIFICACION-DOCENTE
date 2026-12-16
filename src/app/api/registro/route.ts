@@ -498,6 +498,15 @@ export async function POST(req: NextRequest) {
       case 'save-daily-window':
         data = await service.saveDailyWindow(owner, body.input);
         break;
+      case 'find-accounts': {
+        // La búsqueda va en el cuerpo para que el correo no quede en la dirección ni en los registros.
+        requireAdmin(identity.email);
+        const input = body.input as { query?: unknown } | null;
+        data = await service.listAccounts(
+          typeof input?.query === 'string' ? input.query : '',
+        );
+        break;
+      }
       case 'set-account-plan':
         requireAdmin(identity.email);
         data = await service.setAccountPlan(body.input);

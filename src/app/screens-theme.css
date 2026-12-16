@@ -160,7 +160,9 @@
 .accounts-admin-counts div{display:grid;gap:2px}
 .accounts-admin-counts dt{color:var(--muted);font-size:12px}
 .accounts-admin-counts dd{margin:0;font-size:22px;font-weight:600;color:var(--ink)}
-.accounts-admin-search{display:grid;gap:6px;max-width:360px;color:var(--muted);font-size:13px}
+.accounts-admin-search{display:grid;gap:6px;max-width:560px;color:var(--muted);font-size:13px}
+.accounts-admin-search div{display:flex;flex-wrap:wrap;gap:8px}
+.accounts-admin-search input{flex:1 1 240px}
 .accounts-admin-search input,.accounts-admin-table input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
 .accounts-admin-table{width:100%;border-collapse:collapse;font-size:13px}
 .accounts-admin-table th,.accounts-admin-table td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}

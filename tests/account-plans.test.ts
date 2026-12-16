@@ -78,8 +78,18 @@ test('el administrador activa el plan completo y la cuenta deja de tener límite
     status: 'paid',
     paidUntil: '2027-12-20',
   });
-  const listed = accounts.find((item) => item.ownerId === owner)!;
-  assert.equal(listed.email, 'pago@example.test');
+  const listed = accounts.accounts.find((item) => item.ownerId === owner)!;
+  // El correo sale recortado; el completo no llega a la pantalla.
+  assert.equal(listed.email, 'p***@example.test');
+  assert.ok(!JSON.stringify(accounts).includes('pago@example.test'));
+  // Con el correo completo se encuentra exacto; con una parte no se adivina.
+  const found = await service.listAccounts('PAGO@example.test');
+  assert.deepEqual(
+    found.accounts.map((item) => item.ownerId),
+    [owner],
+  );
+  assert.equal((await service.listAccounts('pag@example.test')).accounts.length, 0);
+  assert.ok(found.totals.paid >= 1);
   assert.equal(listed.status, 'paid');
   assert.equal(listed.studentLimit, null);
   await service.importRoster(owner, course.id, rows(11, 25));

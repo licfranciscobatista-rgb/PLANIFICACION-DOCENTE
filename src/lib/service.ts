@@ -72,6 +72,8 @@ import {
   FREE_STUDENT_LIMIT,
   type AccountPlan,
   type AccountSummary,
+  type AccountList,
+  maskEmail,
   SharedActivityInput,
   Student,
   StudentFollowup,
@@ -8078,22 +8080,45 @@ export class RegistroService {
     );
   }
 
-  async listAccounts(): Promise<AccountSummary[]> {
+  /**
+   * Cuentas registradas para el administrador. Por privacidad el correo sale recortado;
+   * para encontrar a un cliente se escribe su correo completo y debe coincidir exacto.
+   */
+  async listAccounts(query = ''): Promise<AccountList> {
     const rows = (
       await this.db.query(
         "SELECT w.owner_id, w.created_at::text AS created_at, coalesce(a.email,'') AS email, coalesce(a.name,'') AS name, a.status, a.paid_until::text AS paid_until, (SELECT count(*)::int FROM students s WHERE s.owner_id=w.owner_id AND s.active) AS students FROM workspaces w LEFT JOIN account_plans a ON a.owner_id=w.owner_id ORDER BY w.created_at DESC LIMIT 1000",
       )
     ).rows;
-    return rows.map((row) => ({
-      ownerId: str(row.owner_id),
-      email: str(row.email),
-      name: str(row.name),
-      createdAt: str(row.created_at).slice(0, 10),
-      ...this.effectivePlan(row, Number(row.students ?? 0)),
+    const all = rows.map((row) => ({
+      fullEmail: str(row.email).toLowerCase(),
+      summary: {
+        ownerId: str(row.owner_id),
+        email: maskEmail(str(row.email)),
+        name: str(row.name),
+        createdAt: str(row.created_at).slice(0, 10),
+        ...this.effectivePlan(row, Number(row.students ?? 0)),
+      } satisfies AccountSummary,
     }));
+    const text = query.trim().toLowerCase().slice(0, 320);
+    const matches = !text
+      ? all
+      : text.includes('@')
+        ? all.filter((item) => item.fullEmail === text)
+        : all.filter(
+            (item) =>
+              item.summary.name.toLowerCase().includes(text) ||
+              item.summary.email.toLowerCase().includes(text),
+          );
+    const count = (status: AccountSummary['status']) =>
+      all.filter((item) => item.summary.status === status).length;
+    return {
+      accounts: matches.map((item) => item.summary),
+      totals: { paid: count('paid'), free: count('free'), expired: count('expired') },
+    };
   }
 
-  async setAccountPlan(input: unknown): Promise<AccountSummary[]> {
+  async setAccountPlan(input: unknown): Promise<AccountList> {
     const v = parse(
       z.object({
         ownerId: z.string().min(1).max(200),

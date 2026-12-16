@@ -815,6 +815,18 @@ export interface ServiceOptions {
   enforcePlans?: boolean;
 }
 export const FREE_STUDENT_LIMIT = 10;
+export interface AccountList {
+  accounts: AccountSummary[];
+  totals: { paid: number; free: number; expired: number };
+}
+/** Oculta parte del correo: conserva el inicio y el dominio. */
+export function maskEmail(email: string) {
+  const at = email.lastIndexOf('@');
+  if (at < 1) return email ? email.slice(0, 1) + '***' : '';
+  const local = email.slice(0, at);
+  const keep = Math.min(3, Math.max(1, Math.floor(local.length / 3)));
+  return local.slice(0, keep) + '***' + email.slice(at);
+}
 export interface AccountPlan {
   /** paid: acceso completo; free: hasta 10 estudiantes; expired: el pago venció. */
   status: 'free' | 'paid' | 'expired';
@@ -824,6 +836,7 @@ export interface AccountPlan {
 }
 export interface AccountSummary extends AccountPlan {
   ownerId: string;
+  /** Solo una parte del correo (por ejemplo fra***@gmail.com); el completo no sale del servidor. */
   email: string;
   name: string;
   createdAt: string;

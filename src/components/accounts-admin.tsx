@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { apiPost, errorText, useRemote } from '@/lib/client';
-import type { AccountSummary } from '@/lib/model';
+import type { AccountList, AccountSummary } from '@/lib/model';
 
 const STATUS_LABEL: Record<AccountSummary['status'], string> = {
   paid: 'Pagada',
@@ -24,29 +24,33 @@ export default function AccountsAdmin({
   today: string;
   onChange?: () => void;
 }) {
-  const remote = useRemote<AccountSummary[]>('admin-accounts');
+  const remote = useRemote<AccountList>('admin-accounts');
   const [query, setQuery] = useState('');
+  const [found, setFound] = useState<AccountList | null>(null);
+  const [searching, setSearching] = useState(false);
   const [until, setUntil] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const accounts = useMemo(() => {
-    const text = query.trim().toLowerCase();
-    const list = remote.data ?? [];
-    return text
-      ? list.filter((item) => (item.email + ' ' + item.name).toLowerCase().includes(text))
-      : list;
-  }, [remote.data, query]);
+  const accounts = (found ?? remote.data)?.accounts ?? [];
+  const counts = remote.data?.totals ?? { paid: 0, free: 0, expired: 0 };
 
-  const counts = useMemo(() => {
-    const list = remote.data ?? [];
-    return {
-      paid: list.filter((item) => item.status === 'paid').length,
-      free: list.filter((item) => item.status === 'free').length,
-      expired: list.filter((item) => item.status === 'expired').length,
-    };
-  }, [remote.data]);
+  async function search(text: string) {
+    setError('');
+    if (!text.trim()) {
+      setFound(null);
+      return;
+    }
+    setSearching(true);
+    try {
+      setFound(await apiPost<AccountList>('find-accounts', { query: text }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSearching(false);
+    }
+  }
 
   async function save(item: AccountSummary, status: 'free' | 'paid') {
     setBusy(item.ownerId);
@@ -54,7 +58,7 @@ export default function AccountsAdmin({
     setMessage('');
     try {
       const paidUntil = status === 'paid' ? until[item.ownerId] || inOneYear(today) : null;
-      await apiPost<AccountSummary[]>('set-account-plan', {
+      await apiPost<AccountList>('set-account-plan', {
         ownerId: item.ownerId,
         status,
         paidUntil,
@@ -66,6 +70,7 @@ export default function AccountsAdmin({
           : `${who} volvió a la cuenta gratuita.`,
       );
       remote.refresh();
+      if (found) await search(query);
       onChange?.();
     } catch (e) {
       setError(errorText(e));
@@ -81,7 +86,8 @@ export default function AccountsAdmin({
           <h2>Cuentas y pagos</h2>
           <p>
             La cuenta gratuita permite hasta 10 estudiantes. Al recibir un pago, activa el plan
-            completo y elige hasta cuándo dura.
+            completo y elige hasta cuándo dura. Por privacidad, solo se muestra una parte del
+            correo.
           </p>
         </div>
         <dl className="accounts-admin-counts">
@@ -99,10 +105,44 @@ export default function AccountsAdmin({
           </div>
         </dl>
       </header>
-      <label className="accounts-admin-search">
-        Buscar por correo o nombre
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
+      <form
+        className="accounts-admin-search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void search(query);
+        }}
+      >
+        <label htmlFor="accounts-admin-query">
+          Buscar cliente: escribe su correo completo o su nombre
+        </label>
+        <div>
+          <input
+            id="accounts-admin-query"
+            type="search"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              if (!e.target.value.trim()) setFound(null);
+            }}
+          />
+          <button type="submit" className="button secondary" disabled={searching}>
+            Buscar
+          </button>
+          {found && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                setQuery('');
+                setFound(null);
+              }}
+            >
+              Ver todas
+            </button>
+          )}
+        </div>
+      </form>
       {message && (
         <p className="screen-notice" role="status">
           {message}
