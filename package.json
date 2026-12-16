@@ -8,7 +8,7 @@
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "oxlint -c .oxlintrc.json src tests scripts",
-    "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
+    "test": "tsx --no-wasm-code-gc --test --test-concurrency=1 tests/*.test.ts",
     "test:ui": "next build && playwright test",
     "test:ui:actualizar": "next build && playwright test --update-snapshots",
     "knip": "knip",
