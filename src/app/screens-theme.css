@@ -206,3 +206,7 @@ html[data-theme='dark'] .audit-detail{background:var(--chip-bg);border-color:var
 /* Calificar: las tarjetas de actividad quedaban pegadas al borde izquierdo e inferior del panel. */
 .grade-chooser-panel>.grade-chooser-grid{padding:6px 24px 24px}
 @media (max-width:640px){.grade-chooser-panel>.grade-chooser-grid{padding:4px 16px 16px}}
+/* Libro de calificaciones: la nota al pie final quedaba pegada al borde del panel. */
+.ledger-panel>.footnote{padding:12px 22px 18px;margin:0}
+/* Registro oficial mensual: las importaciones recientes se alinean con su título. */
+.roster-workbook-preview>.table-toolbar{padding-left:0;padding-right:0}
