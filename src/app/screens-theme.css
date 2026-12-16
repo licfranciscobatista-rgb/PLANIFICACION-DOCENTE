@@ -173,3 +173,17 @@
 .account-status.paid{color:var(--status-success-text)}
 .account-status.free{color:var(--muted)}
 .account-status.expired{color:var(--status-danger-text)}
+/* Margen interior de los paneles de las pantallas nuevas: .panel no trae padding propio y el contenido quedaba pegado al borde. */
+.panel:is(.family-inbox,.family-composer,.calendar-main,.calendar-side-card,.import-main,.screen-form,.observations-timeline,.observations-summary,.library-empty,.library-folders,.library-card,.participation-card,.stats-card){padding:20px 22px}
+.family-composer{display:grid;gap:14px}
+.family-composer>h2{margin:0;font-size:20px}
+.family-composer .family-share{margin:0}
+.family-inbox .screen-tabs{margin-bottom:14px}
+.family-inbox>p.muted{margin:4px 0 0}
+@media (max-width:640px){.panel:is(.family-inbox,.family-composer,.calendar-main,.calendar-side-card,.import-main,.screen-form,.observations-timeline,.observations-summary,.library-empty,.library-folders,.library-card,.participation-card,.stats-card){padding:16px}}
+/* Resumen por competencia: la tabla va a sangre; el encabezado y el aviso llevan margen interior. */
+.competency-summary>.section-heading{padding:20px 22px 0}
+.competency-summary>:is(.notice,.loading-state){margin-left:22px;margin-right:22px}
+/* Informe por estudiante: paneles cuyo título y texto quedaban pegados al borde. */
+.panel:is([aria-labelledby='daily-ratings-title'],[aria-labelledby='category-chart-title'],[aria-labelledby='activity-report-title']){padding:20px 22px}
+.panel:is([aria-labelledby='daily-ratings-title'],[aria-labelledby='category-chart-title'],[aria-labelledby='activity-report-title'])>h3{margin-top:0}
