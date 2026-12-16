@@ -214,5 +214,8 @@ html[data-theme='dark'] .audit-detail{background:var(--chip-bg);border-color:var
 .period-label{flex-shrink:0}
 .period-label .period-dot{display:none}
 .period-label .muted{white-space:nowrap}
-/* Menú lateral: al desplazarse, el elemento de arriba quedaba cortado bajo "Menú principal"; ahora se desvanece. */
-.sidebar nav{padding-block:6px;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%)}
+/* El menú compacto abre paneles fuera de la barra. Una máscara los recorta. */
+.sidebar nav { padding-block: 6px; scroll-padding-block: 8px; }
+@media (min-width: 801px) {
+  .sidebar nav { mask-image: linear-gradient(transparent, #000 9px, #000 calc(100% - 9px), transparent); }
+}

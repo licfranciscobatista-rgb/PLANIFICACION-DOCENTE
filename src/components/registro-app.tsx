@@ -317,9 +317,28 @@ export default function RegistroApp({
         setGradesOpen(false);
       }
     };
+    const dismissOutside = (event: Event) => {
+      if (event.target instanceof Element && !event.target.closest('.sidebar nav')) collapse();
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !query.matches) return;
+      const trigger = document.querySelector<HTMLButtonElement>('.nav-group-button[aria-expanded="true"]');
+      if (trigger) {
+        collapse();
+        trigger.focus();
+      }
+    };
     collapse();
     query.addEventListener('change', collapse);
-    return () => query.removeEventListener('change', collapse);
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
+    document.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      query.removeEventListener('change', collapse);
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('focusin', dismissOutside);
+      document.removeEventListener('keydown', dismissOnEscape);
+    };
   }, []);
   function go(v: View, id?: string) {
     if (id) setCourseId(id);
@@ -890,6 +909,7 @@ export default function RegistroApp({
             <button
               type="button"
               title="Reporte final a Dirección"
+              aria-label="Reporte final a Dirección"
               className={'nav-item' + (view === 'executive-report' ? ' active' : '')}
               onClick={() => go('executive-report')}
             >
@@ -1134,7 +1154,7 @@ export default function RegistroApp({
                 <AccountSettings email={teacherEmail} />
               </div>
             ) : boot.loading ? (
-              <div className="skeleton-page">
+              <div className="skeleton-page" role="status" aria-label="Cargando el registro">
                 <div />
                 <div />
                 <div />

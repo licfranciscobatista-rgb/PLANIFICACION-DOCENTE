@@ -253,7 +253,13 @@ small {
 .nav-item:hover {
   background: #1c3e47;
   color: #fff;
-  transform: translateX(2px);
+}
+.sidebar button:focus-visible {
+  outline: 2px solid var(--sidebar-active-ink);
+  outline-offset: -2px;
+}
+.sidebar .nav-item > svg {
+  flex: none;
 }
 .nav-item.active {
   background: #24564f;
@@ -1508,15 +1514,18 @@ body:has(.modal-backdrop) {
 }
 .skeleton-page {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(12px, 2vw, 20px);
 }
 .skeleton-page > div {
   height: 180px;
   border-radius: 16px;
-  background: linear-gradient(90deg, #e8eff0, #f1f5f5, #e8eff0);
+  background: linear-gradient(90deg, var(--panel), var(--line), var(--panel));
   background-size: 200% 100%;
   animation: shimmer 1.6s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-page > div, .app-main .view-transition { animation: none; }
 }
 .skeleton-page > div:first-child {
   grid-column: 1/-1;
@@ -1686,13 +1695,12 @@ body:has(.modal-backdrop) {
   .sidebar-section-label,
   .nav-item > span,
   .sidebar-bottom,
-  .teacher > div,
-  .teacher > .icon-button {
+  .teacher > div {
     display: none;
   }
   .sidebar nav {
-    margin-top: 35px;
-    gap: 11px;
+    margin-top: 16px;
+    gap: 5px;
   }
   .nav-item {
     padding: 13px;
@@ -1702,9 +1710,17 @@ body:has(.modal-backdrop) {
     display: none;
   }
   .teacher {
-    padding: 14px 0;
+    flex-direction: column;
+    padding: 8px 0 0;
+    gap: 5px;
     margin-top: auto;
     justify-content: center;
+  }
+  .teacher .icon-button {
+    margin: 0;
+    width: 40px;
+    height: 40px;
+    color: var(--sidebar-ink);
   }
   .app-main {
     margin-left: 72px;
@@ -5190,12 +5206,13 @@ body:has(.modal-backdrop) {
   }
   .nav-submenu {
     position: fixed;
-    top: var(--nav-popover-top, 120px);
+    top: clamp(8px, var(--nav-popover-top, 120px), 100dvh - 236px);
     left: 80px;
     z-index: 90;
-    width: 205px;
+    width: 240px;
     max-width: calc(100vw - 88px);
-    max-height: min(70vh, calc(100vh - var(--nav-popover-top, 120px) - 8px));
+    max-height: calc(100dvh - 16px);
+    overscroll-behavior: contain;
     overflow: auto;
     margin: 0;
     padding: 7px;
@@ -7754,6 +7771,7 @@ body:has(.modal-backdrop) {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--sidebar-ink) 38%, transparent) transparent;
 }
 .app-shell .sidebar > nav::-webkit-scrollbar:horizontal {
   display: none;
@@ -12941,7 +12959,7 @@ a.button {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-block: 14px;
 }
 .home-overdue-pill {
   display: inline-flex;
@@ -13692,7 +13710,7 @@ a.button {
 }
 /* Tarjeta colapsable de Primeros pasos en Inicio */
 .home-onboarding-card {
-  margin-bottom: 14px;
+  margin-block: 14px;
   padding: 11px 15px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -13883,7 +13901,7 @@ h2 {
     display: none !important;
   }
   .topbar {
-    padding-right: 54px;
+    padding-right: 12px;
     gap: 8px;
   }
   .topbar .breadcrumb {
@@ -14987,6 +15005,8 @@ h2 {
   .home-hero .hero-date {
     display: flex;
     align-items: baseline;
+    max-width: 100%;
+    flex-wrap: wrap;
     gap: 7px;
     min-width: 0;
     padding: 6px 10px;
