@@ -139,6 +139,7 @@ const viewValues = new Set<View>([
   'settings',
   'account',
 ]);
+const studentProfileReturnViews = new Set<View>(['home', 'students', 'students-general']);
 const quickNavigationPages: { view: View; label: string; detail: string }[] = [
   { view: 'home', label: 'Inicio', detail: 'Jornada y cursos' },
   { view: 'courses', label: 'Administrar cursos', detail: 'Cursos y listas' },
@@ -246,6 +247,12 @@ export default function RegistroApp({
       const requestedStudent = params.get('student');
       if (requestedStudent) setProfileStudentId(requestedStudent);
       else setProfileStudentId('');
+      const requestedReturnView = params.get('returnView');
+      setProfileReturnView(
+        studentProfileReturnViews.has(requestedReturnView as View)
+          ? (requestedReturnView as View)
+          : 'students-general',
+      );
       const requestedReportStudent = params.get('reportStudent');
       if (requestedReportStudent) setReportStudentId(requestedReportStudent);
       else setReportStudentId('');
@@ -425,7 +432,12 @@ export default function RegistroApp({
   function go(
     v: View,
     id?: string,
-    context?: { studentId?: string; reportStudentId?: string; period?: string },
+    context?: {
+      studentId?: string;
+      reportStudentId?: string;
+      period?: string;
+      returnView?: View;
+    },
   ) {
     if (id) setCourseId(id);
     if (context?.studentId !== undefined) setProfileStudentId(context.studentId);
@@ -442,6 +454,13 @@ export default function RegistroApp({
     else url.searchParams.delete('student');
     if (context?.reportStudentId) url.searchParams.set('reportStudent', context.reportStudentId);
     else url.searchParams.delete('reportStudent');
+    if (
+      v === 'student-profile' &&
+      context?.returnView &&
+      studentProfileReturnViews.has(context.returnView)
+    )
+      url.searchParams.set('returnView', context.returnView);
+    else url.searchParams.delete('returnView');
     if (context?.period) url.searchParams.set('period', context.period);
     else url.searchParams.delete('period');
     if (url.href !== window.location.href) window.history.pushState({}, '', url);
@@ -464,7 +483,7 @@ export default function RegistroApp({
     returnView: View = view === 'students' ? 'students' : 'students-general',
   ) {
     setProfileReturnView(returnView);
-    go('student-profile', targetCourseId, { studentId });
+    go('student-profile', targetCourseId, { studentId, returnView });
   }
   function toggleNavGroup(
     group: 'courses' | 'teacher' | 'students' | 'attendance' | 'activities' | 'grades',

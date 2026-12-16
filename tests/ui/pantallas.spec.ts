@@ -242,6 +242,14 @@ test('la bitácora permite guardar y resolver un seguimiento docente', async ({ 
     page.getByRole('heading', { name: 'Bitácora de seguimiento pedagógico' }),
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => new URL(location.href).searchParams.get('returnView')))
+    .toBe('home');
+  await page.reload();
+  await expect(
+    page.getByRole('heading', { name: 'Bitácora de seguimiento pedagógico' }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
 
   await page.getByRole('button', { name: `Cerrar con resultado: ${title}` }).click();
   await page.getByLabel('Resultado de revisión').fill('Completó los ejercicios con apoyo.');
