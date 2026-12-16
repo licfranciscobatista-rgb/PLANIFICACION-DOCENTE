@@ -203,3 +203,6 @@ section[aria-labelledby='student-report-title'] .panel>h3:first-child{margin-top
 @media (max-width:640px){section[aria-labelledby='student-report-title'] .panel:not(.empty-state,.profile-grade-panel){padding:16px}}
 /* Historial: el detalle del cambio era una caja clara con texto claro en modo oscuro. */
 html[data-theme='dark'] .audit-detail{background:var(--chip-bg);border-color:var(--line);color:var(--ink)}
+/* Calificar: las tarjetas de actividad quedaban pegadas al borde izquierdo e inferior del panel. */
+.grade-chooser-panel>.grade-chooser-grid{padding:6px 24px 24px}
+@media (max-width:640px){.grade-chooser-panel>.grade-chooser-grid{padding:4px 16px 16px}}
