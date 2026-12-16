@@ -187,3 +187,13 @@
 /* Informe por estudiante: paneles cuyo título y texto quedaban pegados al borde. */
 .panel:is([aria-labelledby='daily-ratings-title'],[aria-labelledby='category-chart-title'],[aria-labelledby='activity-report-title']){padding:20px 22px}
 .panel:is([aria-labelledby='daily-ratings-title'],[aria-labelledby='category-chart-title'],[aria-labelledby='activity-report-title'])>h3{margin-top:0}
+/* Resumen por tipo (Observaciones): título, lista y pie con aire entre sí. */
+.observations-summary{display:grid;gap:14px}
+.observations-summary h2{display:flex;align-items:center;gap:6px;font-size:16px;margin:0}
+.observations-summary ul{gap:0}
+.observations-summary li{align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.observations-summary li:first-child{padding-top:0}
+.observations-summary li strong{font-variant-numeric:tabular-nums}
+.observations-summary>p.muted{margin:0;font-size:13px}
+.observations-timeline{display:grid;gap:14px;align-content:start}
+.observations-timeline>p{margin:0}
