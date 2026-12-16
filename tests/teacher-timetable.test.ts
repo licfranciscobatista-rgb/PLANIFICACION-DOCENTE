@@ -123,3 +123,12 @@ test('la configuración de un curso solo muestra sus bloques y conserva intactos
   );
   assert.equal(timetableEntriesForCourse(saved, 'course-b')[0]?.block, 3);
 });
+
+test('las horas guardadas por el docente sustituyen la plantilla en lugar de mezclarse con ella', () => {
+  const stored = [
+    { block: 1, startTime: '13:00', endTime: '14:00' },
+    { block: 2, startTime: '14:00', endTime: '15:00' },
+  ];
+  assert.deepEqual(normalizeTeacherBlockTimes(stored, []), stored);
+  assert.deepEqual(normalizeTeacherBlockTimes([], []), DEFAULT_BLOCK_TIMES);
+});

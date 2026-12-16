@@ -38,8 +38,11 @@ export function normalizeTeacherBlockTimes(
   stored: TeacherTimetableBlockTime[],
   entries: TeacherTimetableEntry[],
 ): TeacherTimetableBlockTime[] {
+  // The example bells fill in only until the teacher saves their own centre's bells. Merging them
+  // under a saved schedule would bring back blocks the teacher removed and, for an afternoon shift
+  // or longer blocks, make them overlap the teacher's own blocks.
   const periods = new Map<number, TeacherTimetableBlockTime>(
-    DEFAULT_BLOCK_TIMES.map((item) => [item.block, item]),
+    (stored.length ? [] : DEFAULT_BLOCK_TIMES).map((item) => [item.block, item]),
   );
   for (const item of stored) periods.set(item.block, item);
   for (const entry of entries)

@@ -1538,3 +1538,54 @@ test('el plan de clase es independiente por curso y enlaza contenido P1 con eval
     /plan de clase de este curso/,
   );
 });
+
+test('un docente de otro centro guarda su propio horario de tarde sin que vuelvan los bloques de ejemplo', async () => {
+  const owner = 'timetable-afternoon-shift';
+  const course = (await service.bootstrap(owner)).courses.find((item) => item.code === '5A')!;
+  const afternoon = [
+    { block: 1, startTime: '13:00', endTime: '13:45' },
+    { block: 2, startTime: '13:45', endTime: '14:30' },
+    { block: 3, startTime: '14:30', endTime: '15:15' },
+    { block: 4, startTime: '15:30', endTime: '16:15' },
+    { block: 5, startTime: '16:15', endTime: '17:00' },
+    { block: 6, startTime: '17:00', endTime: '17:45' },
+  ];
+  const saved = await service.saveTeacherTimetable(owner, {
+    revision: 0,
+    blockTimes: afternoon,
+    entries: [
+      {
+        id: randomUUID(),
+        weekday: 1,
+        startTime: '00:00',
+        endTime: '00:01',
+        courseId: course.id,
+        block: 6,
+      },
+    ],
+  });
+  assert.deepEqual(saved.blockTimes, afternoon, 'no se añaden los bloques 7 y 8 de la plantilla');
+  assert.deepEqual(
+    saved.entries.map((entry) => [entry.startTime, entry.endTime]),
+    [['17:00', '17:45']],
+  );
+  assert.deepEqual((await service.teacherTimetable(owner)).blockTimes, afternoon);
+
+  const longBlocks = [
+    { block: 1, startTime: '07:30', endTime: '08:30' },
+    { block: 2, startTime: '08:30', endTime: '09:30' },
+    { block: 3, startTime: '10:00', endTime: '11:00' },
+    { block: 4, startTime: '11:00', endTime: '12:00' },
+    { block: 5, startTime: '13:00', endTime: '14:00' },
+  ];
+  const changed = await service.saveTeacherTimetable(owner, {
+    revision: 1,
+    blockTimes: longBlocks,
+    entries: [],
+  });
+  assert.deepEqual(
+    changed.blockTimes,
+    longBlocks,
+    'el docente puede cambiar a otro tipo de horario',
+  );
+});
