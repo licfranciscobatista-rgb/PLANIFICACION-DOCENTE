@@ -92,6 +92,9 @@ export async function GET(req: NextRequest) {
       case 'deletion-info':
         data = await service.deletionInfo(owner, q.get('courseId') || '');
         break;
+      case 'recyclable-courses':
+        data = await service.listRecyclableCourses(identity.id);
+        break;
       case 'bootstrap': {
         await service.touchAccount(identity.id, identity.email, identity.name);
         const boot = await service.bootstrap(owner);

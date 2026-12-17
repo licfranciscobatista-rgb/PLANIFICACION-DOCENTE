@@ -92,7 +92,23 @@ export interface Course {
   schoolYear?: string;
   closedPeriods?: string[];
   archivedAt?: string | null;
+  lastActivityDate?: string | null;
+  inactiveDays?: number;
+  isInactive?: boolean;
   students: Student[];
+}
+export interface RecyclableCourse {
+  id: string;
+  code: string;
+  name: string;
+  educationLevel?: import('./minerd').EducationLevelKey | null;
+  gradeLevel?: string;
+  section?: string;
+  subject?: string;
+  shift?: import('./minerd').SchoolShiftKey | null;
+  schoolYear: string;
+  archived: boolean;
+  students: { id: string; number: number; name: string; active: boolean }[];
 }
 export type ClosingMetadata = Omit<CourseClosingArchive, 'markdownContent' | 'summary'>;
 export interface CourseClosingArchive {

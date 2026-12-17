@@ -235,15 +235,19 @@ export function LifecycleActions({
   activePeriod,
   reload,
   entries,
+  simpleMode = false,
 }: {
   course: Course;
   activePeriod: string;
   reload?: () => void;
   entries: ClosingMetadata[];
+  simpleMode?: boolean;
 }) {
   const [mode, setMode] = useState<Mode | null>(null),
-    [period, setPeriod] = useState(activePeriod),
+    [period, setPeriod] = useState(simpleMode ? 'ANUAL' : activePeriod),
     [reason, setReason] = useState(''),
+    [freeClose, setFreeClose] = useState(true),
+    [archiveAfterClose, setArchiveAfterClose] = useState(simpleMode),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [code, setCode] = useState(''),
@@ -254,7 +258,7 @@ export function LifecycleActions({
     closed = course.closedPeriods ?? [],
     locked = closed.includes(period),
     reissue = entries.some((a) => a.courseId === courseId && a.period === period);
-  const payload = { courseId, period, reason };
+  const payload = { courseId, period, reason, freeClose, archiveAfterClose };
   const verbs = {
     close: 'Cierre académico',
     archive: course.archived ? 'Restaurar curso' : 'Archivar curso',
@@ -302,21 +306,34 @@ export function LifecycleActions({
   }
   return (
     <div className="course-lifecycle-actions">
-      {!!closed.length && <small>En solo lectura · {closed.join(', ')}</small>}
+      {!simpleMode && !!closed.length && <small>En solo lectura · {closed.join(', ')}</small>}
       <button
+        type="button"
         className="button secondary compact"
         onClick={() => show(course.archived ? 'backup' : 'close')}
       >
         <FileText size={14} />
-        {course.archived ? 'Ver o generar respaldo' : 'Cerrar período'}
+        {course.archived ? 'Ver o generar respaldo' : simpleMode ? 'Culminar curso' : 'Cerrar período'}
       </button>
-      <button className="button secondary compact" onClick={() => show('archive')}>
-        <Archive size={14} />
-        {course.archived ? 'Restaurar' : 'Archivar'}
-      </button>
-      <button className="button danger-ghost compact" onClick={() => show('delete')}>
-        Eliminar
-      </button>
+      {!simpleMode && (
+        <>
+          <button
+            type="button"
+            className="button secondary compact"
+            onClick={() => show('archive')}
+          >
+            <Archive size={14} />
+            {course.archived ? 'Restaurar' : 'Archivar'}
+          </button>
+          <button
+            type="button"
+            className="button danger-ghost compact"
+            onClick={() => show('delete')}
+          >
+            Eliminar
+          </button>
+        </>
+      )}
       {mode && (
         <Modal title={verbs[mode] + ' · ' + course.code} busy={busy} close={dismiss}>
           <p>
@@ -407,16 +424,41 @@ export function LifecycleActions({
                       Revisar antes de cerrar
                     </button>
                   )}
+                  {!locked && (
+                    <div className="cycle-options">
+                      <label className="checkbox-inline">
+                        <input
+                          type="checkbox"
+                          checked={freeClose}
+                          onChange={(e) => setFreeClose(e.target.checked)}
+                        />
+                        <span>
+                          Cierre libre (permitir cerrar aunque falten actividades, clases o notas)
+                        </span>
+                      </label>
+                      <label className="checkbox-inline">
+                        <input
+                          type="checkbox"
+                          checked={archiveAfterClose}
+                          onChange={(e) => setArchiveAfterClose(e.target.checked)}
+                        />
+                        <span>Archivar el curso en solo lectura al finalizar</span>
+                      </label>
+                    </div>
+                  )}
                   {review && (
                     <>
                       <p role="status">
                         {review.active} estudiantes activos · {review.pending} con notas pendientes
                       </p>
                       <pre className="cycle-text">{review.document.markdownContent}</pre>
-                      {review.pending || !review.active ? (
-                        <p>Completa la matrícula y las notas antes de cerrar.</p>
+                      {(review.pending > 0 || !review.active) && !freeClose ? (
+                        <p>
+                          Completa la matrícula y las notas antes de cerrar, o activa «Cierre libre».
+                        </p>
                       ) : (
                         <button
+                          type="button"
                           className="button primary"
                           disabled={busy}
                           onClick={() =>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ListChecks, LoaderCircle, Pencil, Plus, UsersRound } from 'lucide-react';
+import { ListChecks, LoaderCircle, Pencil, Plus, SlidersHorizontal, UsersRound } from 'lucide-react';
 import { PERIOD_START } from '@/lib/model';
 import type { Course, ClosingMetadata, TeacherProfile } from '@/lib/model';
 import {
@@ -18,7 +18,7 @@ import {
 } from '@/lib/minerd';
 import { apiPost, errorText } from '@/lib/client';
 
-import { YearPicker, LifecycleActions, DocumentList } from './course-lifecycle';
+import { LifecycleActions } from './course-lifecycle';
 
 /** Nivel, asignatura y tanda en una sola línea, para identificar el curso. */
 function courseIdentity(course: Course) {
@@ -39,12 +39,12 @@ export default function CoursesPanel({
   courses,
   archivedCourses = [],
   closingArchives = [],
-  schoolYears = [],
   activePeriod = 'P2',
   onCreated,
   teacherProfile,
   onConfigureCourse,
   onOpenRoster,
+  onOpenAdvanced,
   onReload,
 }: {
   courses: Course[];
@@ -56,6 +56,7 @@ export default function CoursesPanel({
   teacherProfile: TeacherProfile;
   onConfigureCourse: (courseId: string) => void;
   onOpenRoster: (courseId: string) => void;
+  onOpenAdvanced?: () => void;
   onReload?: () => void;
 }) {
   const year = teacherProfile.schoolYear;
@@ -164,6 +165,11 @@ export default function CoursesPanel({
           </p>
         </div>
         <div className="toolbar">
+          {onOpenAdvanced && (
+            <button type="button" className="button secondary" onClick={onOpenAdvanced}>
+              <SlidersHorizontal size={16} /> Ajustes avanzados
+            </button>
+          )}
           <button
             type="button"
             className="button secondary"
@@ -177,7 +183,6 @@ export default function CoursesPanel({
           </button>
         </div>
       </div>
-      <YearPicker year={year} years={schoolYears} />
       {courses.length > 0 && (
         <div className="metrics compact course-summary-metrics">
           <div className="metric">
@@ -466,6 +471,11 @@ export default function CoursesPanel({
                   >
                     {course.students.length ? 'Lista cargada' : 'Lista pendiente'}
                   </span>
+                  {course.isInactive && (
+                    <span className="pill-badge">
+                      Inactivo · {course.inactiveDays ?? 20} días sin clases
+                    </span>
+                  )}
                   <div className="course-overview-actions">
                     <button
                       type="button"
@@ -490,6 +500,7 @@ export default function CoursesPanel({
                     activePeriod={activePeriod}
                     reload={onReload}
                     entries={closingArchives}
+                    simpleMode
                   />
                 </article>
               );
@@ -501,38 +512,6 @@ export default function CoursesPanel({
           </div>
         )}
       </section>
-      {archivedCourses.length > 0 && (
-        <section className="panel">
-          <details className="course-archived-details">
-            <summary>
-              <strong>Cursos archivados / congelados ({archivedCourses.length})</strong>
-              <span className="muted-copy">
-                Fuera de la vista diaria. Restaura el curso para volver a usarlo.
-              </span>
-            </summary>
-            <div className="courses-overview-grid" style={{ marginTop: 14 }}>
-              {archivedCourses.map((course) => (
-                <article key={course.id} className="course-overview-card is-archived">
-                  <div className="course-overview-head">
-                    <span className="course-code-badge">{course.code}</span>
-                    <span className="pill-badge">Archivado</span>
-                  </div>
-                  <h3>{course.name}</h3>
-                  <p className="muted-copy">{year} · Solo lectura</p>
-                  <LifecycleActions
-                    course={course}
-                    activePeriod={activePeriod}
-                    reload={onReload}
-                    entries={closingArchives}
-                  />
-                </article>
-              ))}
-            </div>
-          </details>
-        </section>
-      )}
-
-      <DocumentList entries={closingArchives} year={year} />
     </>
   );
 }

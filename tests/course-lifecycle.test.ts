@@ -409,3 +409,90 @@ test('Migrar dos veces conserva identidades, matrícula y acta original de la ve
     await legacy.close();
   }
 });
+
+test('Cierre libre sin clases/actividades, candado solo lectura, inactividad 20 días y reciclaje de estudiantes', async () => {
+  const owner = 'advanced-teacher';
+  const boot = await service.bootstrap(owner);
+
+  const cOld = await service.createCourse(owner, {
+    code: '5B-OLD',
+    name: '5.º B · Matemática',
+    educationLevel: 'primaria_c2',
+    gradeLevel: '5.º',
+    section: 'B',
+    subject: 'Matemática',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+  });
+
+  await service.importRoster(owner, cOld.id, [
+    { externalId: 'r-1', number: 1, name: 'Estudiante Se Queda' },
+    { externalId: 'r-2', number: 2, name: 'Estudiante Se Fue' },
+  ]);
+
+  // Simular que pasaron 25 días sin clases ni asistencia en cOld
+  await db.query("UPDATE courses SET created_at = '2026-10-20T12:00:00Z' WHERE id = $1", [
+    cOld.id,
+  ]);
+  const bootInactive = await service.bootstrap(owner);
+  const oldState = bootInactive.courses.find((c) => c.id === cOld.id);
+  assert.ok(oldState, 'El curso activo debe aparecer');
+  assert.equal(oldState.isInactive, true);
+  assert.ok((oldState.inactiveDays ?? 0) >= 20);
+
+  // Cierre libre sin actividades ni clases ni notas completas, archivando en solo lectura
+  const preview = await service.prepareClosing(
+    owner,
+    { courseId: cOld.id, period: 'ANUAL', freeClose: true, archiveAfterClose: true },
+    false,
+  );
+  const closedDoc = await service.generateClosingArchive(owner, {
+    courseId: cOld.id,
+    period: 'ANUAL',
+    previewHash: preview.previewHash,
+    freeClose: true,
+    archiveAfterClose: true,
+  });
+  assert.equal(closedDoc.courseId, cOld.id);
+
+  // Candado real de solo lectura en el servidor mientras está archivado
+  await assert.rejects(
+    () =>
+      service.createActivity(owner, {
+        requestId: randomUUID(),
+        courseId: cOld.id,
+        period: boot.plan.period as 'P1' | 'P2' | 'P3' | 'P4',
+        category: 'exam',
+        title: 'Bloqueada',
+        date: boot.plan.startDate,
+        maxPoints: 100,
+        scoringMode: 'points',
+        activeForGrading: true,
+      }),
+    /solo lectura/i,
+  );
+
+  // Reciclar curso viejo tomando solo al estudiante que se queda + uno nuevo
+  const recyclable = await service.listRecyclableCourses(owner);
+  const foundOld = recyclable.find((c) => c.id === cOld.id);
+  assert.ok(foundOld && foundOld.archived === true);
+
+  const cNew = await service.createCourse(owner, {
+    code: '6B-NEW',
+    name: '6.º B · Matemática',
+    educationLevel: 'primaria_c2',
+    gradeLevel: '6.º',
+    section: 'B',
+    subject: 'Matemática',
+    startDate: boot.plan.startDate,
+    endDate: boot.plan.endDate,
+    recycledStudents: [
+      { name: 'Estudiante Se Queda' },
+      { name: 'Estudiante Nuevo' },
+    ],
+  });
+
+  assert.equal(cNew.students.length, 2);
+  assert.equal(cNew.students[0]?.name, 'Estudiante Se Queda');
+  assert.equal(cNew.students[1]?.name, 'Estudiante Nuevo');
+});

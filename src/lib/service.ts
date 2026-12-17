@@ -60,6 +60,7 @@ import {
   COMPETENCY_GROUPS,
   COURSE_SIZES,
   Course,
+  RecyclableCourse,
   CourseExecutiveReport,
   CourseRegisterSummary,
   CourseSequencePlanView,
@@ -543,6 +544,15 @@ const courseSchema = z.object({
   evaluationProfile: evaluationProfileConfigSchema.nullable().optional(),
   preloadCompetencies: z.boolean().optional(),
   copyRosterFromCourseId: uid.nullable().optional(),
+  recycledStudents: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(160),
+        externalId: z.string().trim().max(80).optional(),
+      }),
+    )
+    .max(120)
+    .optional(),
   weekly: z
     .array(
       z.object({
@@ -1270,9 +1280,10 @@ export class RegistroService {
       criteriaCatalog,
       activityResult,
       teacherProfile,
+      activityDatesResult,
     ] = await Promise.all([
       this.db.query(
-        'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile,school_year,closed_periods,COALESCE(archived,false) AS archived,archived_at::text AS archived_at FROM courses WHERE owner_id=$1 ORDER BY code',
+        'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile,school_year,closed_periods,COALESCE(archived,false) AS archived,archived_at::text AS archived_at,created_at::date::text AS created_date FROM courses WHERE owner_id=$1 ORDER BY code',
         [ownerId],
       ),
       this.db.query(
@@ -1290,7 +1301,19 @@ export class RegistroService {
         [ownerId],
       ),
       this.teacherProfile(ownerId),
+      this.db.query<{ course_id: string; last_session_date: string | null }>(
+        `SELECT s.course_id, MAX(s.session_date)::text AS last_session_date
+         FROM class_sessions s
+         WHERE s.owner_id=$1 AND EXISTS (SELECT 1 FROM attendance a WHERE a.owner_id=s.owner_id AND a.session_id=s.id)
+         GROUP BY s.course_id`,
+        [ownerId],
+      ),
     ]);
+    const todayIso = this.today();
+    const lastSessionByCourse = new Map<string, string>();
+    for (const r of activityDatesResult.rows) {
+      if (r.last_session_date) lastSessionByCourse.set(str(r.course_id), str(r.last_session_date));
+    }
     const studentsByCourse = new Map<string, Student[]>();
     for (const row of studentsResult.rows) {
       const item = student(row);
@@ -1304,6 +1327,16 @@ export class RegistroService {
       const parsedShift = schoolShiftKeySchema.safeParse(row.shift);
       const rawProfile = json(row.evaluation_profile, null);
       const parsedProfile = rawProfile ? evaluationProfileConfigSchema.safeParse(rawProfile) : null;
+      const archived = Boolean(row.archived);
+      const lastActivityDate = lastSessionByCourse.get(id) ?? (str(row.created_date) || null);
+      let inactiveDays = 0;
+      if (lastActivityDate) {
+        const a = Date.parse(`${todayIso.slice(0, 10)}T00:00:00Z`);
+        const b = Date.parse(`${lastActivityDate.slice(0, 10)}T00:00:00Z`);
+        if (Number.isFinite(a) && Number.isFinite(b)) {
+          inactiveDays = Math.max(0, Math.floor((a - b) / 86400000));
+        }
+      }
       return {
         id,
         code: str(row.code),
@@ -1316,8 +1349,11 @@ export class RegistroService {
         evaluationProfile: parsedProfile?.success ? parsedProfile.data : null,
         schoolYear: str(row.school_year),
         closedPeriods: row.closed_periods as string[],
-        archived: Boolean(row.archived),
+        archived,
         archivedAt: str(row.archived_at) || null,
+        lastActivityDate,
+        inactiveDays,
+        isInactive: !archived && inactiveDays >= 20,
         students: studentsByCourse.get(id) ?? [],
       };
     });
@@ -2126,6 +2162,25 @@ export class RegistroService {
           );
           copiedStudents.push(item);
         }
+      } else if (value.recycledStudents?.length) {
+        let num = 1;
+        for (const recycled of value.recycledStudents) {
+          const studentId = randomUUID();
+          const extId = recycled.externalId?.trim() || `rec-${studentId.slice(0, 8)}`;
+          const item: Student = {
+            id: studentId,
+            courseId: id,
+            externalId: extId,
+            number: num++,
+            name: recycled.name.trim(),
+            active: true,
+          };
+          await tx.query(
+            'INSERT INTO students(id,owner_id,course_id,external_id,number,name,active) VALUES($1,$2,$3,$4,$5,$6,$7)',
+            [item.id, ownerId, id, item.externalId, item.number, item.name, true],
+          );
+          copiedStudents.push(item);
+        }
       }
       const hasLoadedCourseCalendar = classCalendar.sessions.some(
         (slot) =>
@@ -2213,6 +2268,7 @@ export class RegistroService {
         )
       ).rows[0];
       if (!existing) throw new AppError(404, 'No se encontró el curso.');
+      await this.assertCourseEditable(tx, ownerId, value.courseId);
       const educationLevel: EducationLevelKey | null = value.educationLevel ?? null;
       const shift: SchoolShiftKey | null = value.shift ?? null;
       const gradeLevel = value.gradeLevel.trim();
@@ -2389,6 +2445,92 @@ export class RegistroService {
     });
   }
 
+  private async assertCourseEditable(
+    tx: DBAdapter,
+    ownerId: string,
+    courseId: string,
+    period?: string | null,
+  ) {
+    const row = (
+      await tx.query<{ archived: boolean; closed_periods: string[] }>(
+        'SELECT COALESCE(archived,false) AS archived, COALESCE(closed_periods, ARRAY[]::text[]) AS closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
+        [ownerId, courseId],
+      )
+    ).rows[0];
+    if (!row) return;
+    if (row.archived) {
+      throw new AppError(
+        409,
+        'Este curso está culminado/archivado en modo solo lectura (COURSE_LOCKED). Restáuralo desde Ajustes avanzados para editarlo.',
+        'COURSE_LOCKED',
+      );
+    }
+    if (
+      period &&
+      (row.closed_periods.includes('ANUAL') || row.closed_periods.includes(period))
+    ) {
+      throw new AppError(
+        409,
+        `El período ${period} está cerrado en solo lectura (PERIOD_LOCKED). Reábrelo desde Ajustes avanzados si necesitas corregirlo.`,
+        'PERIOD_LOCKED',
+      );
+    }
+  }
+
+  async listRecyclableCourses(accountOwnerId: string): Promise<RecyclableCourse[]> {
+    const wsRows = (
+      await this.db.query<{ owner_id: string }>(
+        'SELECT owner_id FROM workspaces WHERE owner_id=$1 OR teacher_owner=$1 ORDER BY school_year DESC',
+        [accountOwnerId],
+      )
+    ).rows;
+    const ownerIds = Array.from(new Set([accountOwnerId, ...wsRows.map((r) => str(r.owner_id))]));
+    if (!ownerIds.length) return [];
+    const [courseRows, studentRows] = await Promise.all([
+      this.db.query(
+        'SELECT id,owner_id,code,name,education_level,grade_level,section,subject,shift,school_year,COALESCE(archived,false) AS archived FROM courses WHERE owner_id = ANY($1::text[]) ORDER BY school_year DESC, archived ASC, code ASC',
+        [ownerIds],
+      ),
+      this.db.query(
+        'SELECT id,course_id,number,name,active FROM students WHERE owner_id = ANY($1::text[]) ORDER BY course_id,number,id',
+        [ownerIds],
+      ),
+    ]);
+    const byCourse = new Map<
+      string,
+      { id: string; number: number; name: string; active: boolean }[]
+    >();
+    for (const row of studentRows.rows) {
+      const cid = str(row.course_id);
+      const list = byCourse.get(cid) ?? [];
+      list.push({
+        id: str(row.id),
+        number: Number(row.number),
+        name: str(row.name),
+        active: Boolean(row.active),
+      });
+      byCourse.set(cid, list);
+    }
+    return courseRows.rows.map((row) => {
+      const cid = str(row.id);
+      const parsedLevel = educationLevelKeySchema.safeParse(row.education_level);
+      const parsedShift = schoolShiftKeySchema.safeParse(row.shift);
+      return {
+        id: cid,
+        code: str(row.code),
+        name: str(row.name),
+        educationLevel: parsedLevel.success ? parsedLevel.data : null,
+        gradeLevel: str(row.grade_level),
+        section: str(row.section),
+        subject: str(row.subject),
+        shift: parsedShift.success ? parsedShift.data : null,
+        schoolYear: str(row.school_year),
+        archived: Boolean(row.archived),
+        students: byCourse.get(cid) ?? [],
+      };
+    });
+  }
+
   async generateClosingArchive(ownerId: string, input: unknown): Promise<CourseClosingArchive> {
     return (await this.prepareClosing(ownerId, input, true)).document;
   }
@@ -2399,6 +2541,8 @@ export class RegistroService {
         period: z.enum(['P1', 'P2', 'P3', 'P4', 'ANUAL', 'RESPALDO']),
         reason: z.string().trim().max(300).default(''),
         previewHash: z.string().optional(),
+        freeClose: z.boolean().optional(),
+        archiveAfterClose: z.boolean().optional(),
       }),
       input,
     );
@@ -2444,25 +2588,40 @@ export class RegistroService {
         version: a.version,
       });
       if (save) {
-        if (!backup && (bundle.pending || !bundle.active))
+        if (!backup && !v.freeClose && (bundle.pending || !bundle.active))
           throw new AppError(409, 'Revisa la matrícula y las notas pendientes antes de cerrar.');
         if (!backup && a.previousArchiveId && v.reason.length < 5)
           throw new AppError(409, 'Indica el motivo de la nueva versión.');
         if (!backup && v.previewHash !== previewHash)
           throw new AppError(409, 'Revisa la vista previa actualizada antes de confirmar.');
         await storeDocument(tx, ownerId, a);
-        if (!backup)
-          await tx.query(
-            'UPDATE courses SET closed_periods=array_append(closed_periods,$3),lifecycle_revision=lifecycle_revision+1 WHERE owner_id=$1 AND id=$2',
-            [ownerId, c.id, v.period],
-          );
+        if (!backup) {
+          if (v.archiveAfterClose) {
+            await tx.query(
+              'UPDATE courses SET closed_periods=array_append(closed_periods,$3),archived=true,archived_at=$4,lifecycle_revision=lifecycle_revision+1 WHERE owner_id=$1 AND id=$2',
+              [ownerId, c.id, v.period, new Date().toISOString()],
+            );
+          } else {
+            await tx.query(
+              'UPDATE courses SET closed_periods=array_append(closed_periods,$3),lifecycle_revision=lifecycle_revision+1 WHERE owner_id=$1 AND id=$2',
+              [ownerId, c.id, v.period],
+            );
+          }
+        }
         await this.log(
           tx,
           ownerId,
           'course.closing_archive.created',
           a.id,
           {},
-          { courseId: c.id, period: v.period, version: a.version, sha256: a.sha256 },
+          {
+            courseId: c.id,
+            period: v.period,
+            version: a.version,
+            sha256: a.sha256,
+            freeClose: Boolean(v.freeClose),
+            archived: Boolean(v.archiveAfterClose),
+          },
         );
       }
       return { ...bundle, previewHash };
@@ -2630,6 +2789,7 @@ export class RegistroService {
         )
       ).rows[0];
       if (!existing) throw new AppError(404, 'No se encontró el curso.');
+      await this.assertCourseEditable(tx, ownerId, value.courseId);
       const section = value.section.trim().toUpperCase();
       const subject = value.subject.trim();
       const shift: SchoolShiftKey | null = value.shift ?? null;
@@ -4405,9 +4565,10 @@ export class RegistroService {
       { operation: 'attendance', ...v },
       async (tx, operationId) => {
         await this.requireCourse(ownerId, v.courseId, tx);
+        const p = await this.currentPlan(ownerId, tx);
+        await this.assertCourseEditable(tx, ownerId, v.courseId, p.period);
         const roster = await this.roster(ownerId, v.courseId, tx);
         this.validateStudents(v.rows, roster);
-        const p = await this.currentPlan(ownerId, tx);
         const behaviorMax = p.categories.find((c) => c.key === 'participation')?.dailyMax ?? 10;
         if (
           v.rows.some((r) =>
@@ -4598,6 +4759,7 @@ export class RegistroService {
       await this.requireCourse(ownerId, v.courseId, tx);
       const current = await this.currentPlan(ownerId, tx);
       const targetPeriod = v.period ?? current.period;
+      await this.assertCourseEditable(tx, ownerId, v.courseId, targetPeriod);
       const targetPlan =
         targetPeriod === current.period
           ? current
@@ -6108,6 +6270,7 @@ export class RegistroService {
           );
         const before = await this.gradesView(ownerId, v.activityId, tx),
           a = before.activity;
+        await this.assertCourseEditable(tx, ownerId, a.courseId, a.period);
         if (!a.activeForGrading)
           throw new AppError(
             409,
@@ -6352,6 +6515,7 @@ export class RegistroService {
       const studentsBefore = await this.activeStudentCount(ownerId, tx);
       const results = [];
       for (const review of reviews) {
+        await this.assertCourseEditable(tx, ownerId, review.courseId);
         for (const row of review.rows)
           await tx.query(
             'INSERT INTO students(id,owner_id,course_id,external_id,number,name) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(owner_id,course_id,external_id) DO UPDATE SET number=EXCLUDED.number,name=EXCLUDED.name,active=true',
@@ -8160,6 +8324,7 @@ export class RegistroService {
     if (new Set(studentIds).size !== studentIds.length)
       throw new AppError(400, 'Un estudiante aparece más de una vez en la hoja de recuperación.');
     await this.db.transaction(async (tx) => {
+      await this.assertCourseEditable(tx, ownerId, value.courseId);
       const enrolled = (
         await tx.query(
           'SELECT id FROM students WHERE owner_id=$1 AND course_id=$2 AND id = ANY($3::uuid[])',

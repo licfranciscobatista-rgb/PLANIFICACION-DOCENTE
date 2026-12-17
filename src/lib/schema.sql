@@ -607,4 +607,6 @@ END $$;
 DROP TRIGGER IF EXISTS guard_closed_dates ON evaluation_plans;
 CREATE TRIGGER guard_closed_dates BEFORE UPDATE OF config,period OR DELETE ON evaluation_plans FOR EACH ROW EXECUTE FUNCTION guard_closed_dates();
 
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
 SET LOCAL registro.migrating='no';

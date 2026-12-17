@@ -139,10 +139,9 @@ export async function assemble(
       [owner, slice ? period : null],
     )
   ).rows;
-  if (slice && !plans.length)
-    throw new AppError(409, 'Configura las fechas del período antes de cerrar.');
-  const from = slice ? plans[0].config.startDate : null,
-    to = slice ? plans[0].config.endDate : null;
+  const hasSlicePlan = slice && plans.length > 0;
+  const from = hasSlicePlan ? plans[0].config.startDate : null,
+    to = hasSlicePlan ? plans[0].config.endDate : null;
   const attendance = (
     await tx.query<{ student_id: string; status: string; n: number }>(
       `SELECT a.student_id,a.status,count(*)::int AS n FROM attendance a JOIN class_sessions s ON s.id=a.session_id AND s.owner_id=a.owner_id WHERE a.owner_id=$1 AND a.course_id=$2 AND ($3::date IS NULL OR s.session_date BETWEEN $3 AND $4) GROUP BY a.student_id,a.status`,
@@ -230,9 +229,11 @@ export async function assemble(
       cell(c.section),
     '- Asignatura: ' + cell(c.subject) + ' · Jornada: ' + cell(c.shift),
     '- Cortes: ' +
-      plans
-        .map((p) => p.period + ' (' + p.config.startDate + ' a ' + p.config.endDate + ')')
-        .join(', '),
+      (plans.length
+        ? plans
+            .map((p) => p.period + ' (' + p.config.startDate + ' a ' + p.config.endDate + ')')
+            .join(', ')
+        : 'Sin fechas configuradas (cierre libre)'),
     '- Escala: ' +
       (recovery.qualitativeOnly
         ? 'Cualitativa'

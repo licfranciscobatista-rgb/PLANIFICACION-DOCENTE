@@ -68,6 +68,7 @@ import { EvaluationProfileContext } from './evaluation-profile-context';
 import { EvaluationProfilePanel } from './evaluation-profile-panel';
 import { SpecificCompetenciesPanel } from './specific-competencies-panel';
 import CoursesPanel from './courses';
+import CoursesAdvancedPanel from './courses-advanced';
 import CourseConfigurationPanel from './course-configuration';
 import TeacherTimetablePanel from './teacher-timetable';
 import TeacherProfilePanel from './teacher-profile';
@@ -113,6 +114,7 @@ type View =
   | 'general'
   | 'courses'
   | 'course-config'
+  | 'course-advanced'
   | 'timetable'
   | 'teacher-profile'
   | 'students-general'
@@ -217,6 +219,7 @@ export default function RegistroApp({
     view === 'general' ||
     view === 'courses' ||
     view === 'course-config' ||
+    view === 'course-advanced' ||
     view === 'timetable' ||
     view === 'teacher-profile' ||
     view === 'students-general' ||
@@ -253,6 +256,7 @@ export default function RegistroApp({
     general: 'Libro de calificaciones',
     courses: 'Cursos',
     'course-config': 'Configurar cursos',
+    'course-advanced': 'Ajustes avanzados de cursos',
     timetable: 'Mi jornada',
     'teacher-profile': 'Perfil docente',
     'students-general': 'Lista general',
@@ -346,7 +350,7 @@ export default function RegistroApp({
     setReportStudentId('');
     setView(v);
     const compact = window.matchMedia('(max-width: 800px)').matches;
-    setCoursesOpen(!compact && ['courses', 'course-config'].includes(v));
+    setCoursesOpen(!compact && ['courses', 'course-config', 'course-advanced'].includes(v));
     setTeacherOpen(!compact && ['teacher-profile', 'timetable'].includes(v));
     setStudentsOpen(!compact && ['students-general', 'students', 'student-profile'].includes(v));
     setAttendanceOpen(
@@ -513,7 +517,7 @@ export default function RegistroApp({
                 title="Cursos"
                 className={
                   'nav-item nav-group-button' +
-                  (['courses', 'course-config'].includes(view) ? ' active' : '')
+                  (['courses', 'course-config', 'course-advanced'].includes(view) ? ' active' : '')
                 }
                 aria-expanded={coursesOpen}
                 aria-controls="courses-nav-submenu"
@@ -548,6 +552,14 @@ export default function RegistroApp({
                     onClick={() => go('course-config')}
                   >
                     Configurar cursos
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={view === 'course-advanced' ? 'page' : undefined}
+                    className={'nav-subitem' + (view === 'course-advanced' ? ' active' : '')}
+                    onClick={() => go('course-advanced')}
+                  >
+                    Ajustes avanzados
                   </button>
                 </div>
               )}
@@ -1195,7 +1207,22 @@ export default function RegistroApp({
                     }}
                     onConfigureCourse={openCourseConfiguration}
                     onOpenRoster={(id) => go('students', id)}
+                    onOpenAdvanced={() => go('course-advanced')}
                     onReload={boot.reload}
+                  />
+                )}
+                {view === 'course-advanced' && (
+                  <CoursesAdvancedPanel
+                    courses={data.courses}
+                    archivedCourses={data.archivedCourses ?? []}
+                    closingArchives={data.closingArchives ?? []}
+                    activePeriod={data.plan.period}
+                    startDate={data.plan.startDate}
+                    endDate={data.plan.endDate}
+                    year={data.teacherProfile.schoolYear}
+                    schoolYears={data.schoolYears ?? []}
+                    onReload={boot.reload}
+                    onBackToSimple={() => go('courses')}
                   />
                 )}
                 {view === 'course-config' && (
