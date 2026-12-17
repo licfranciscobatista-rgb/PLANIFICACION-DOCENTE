@@ -292,7 +292,8 @@ export default function RegistroApp({
       data.courses.length === 0 &&
       view !== 'account' &&
       view !== 'teacher-profile' &&
-      view !== 'preferences'
+      view !== 'preferences' &&
+      view !== 'course-advanced'
     ) {
       if (view !== 'courses') setView('courses');
       setCoursesOpen(!window.matchMedia('(max-width: 800px)').matches);
