@@ -16,10 +16,12 @@ import { apiPost, errorText } from '@/lib/client';
 export default function CourseConfigurationPanel({
   courses,
   initialCourseId,
+  onSelectCourse,
   onChange,
 }: {
   courses: Bootstrap['courses'];
   initialCourseId?: string;
+  onSelectCourse: (courseId: string) => void;
   onChange: () => void;
 }) {
   const [courseId, setCourseId] = useState(initialCourseId || courses[0]?.id || '');
@@ -139,7 +141,10 @@ export default function CourseConfigurationPanel({
                 role="tab"
                 aria-selected={course?.id === item.id}
                 className={course?.id === item.id ? 'selected' : ''}
-                onClick={() => setCourseId(item.id)}
+                onClick={() => {
+                  setCourseId(item.id);
+                  onSelectCourse(item.id);
+                }}
               >
                 <span>{item.code}</span>
                 <small>

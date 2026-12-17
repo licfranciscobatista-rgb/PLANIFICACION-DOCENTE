@@ -329,26 +329,6 @@ html[data-theme='dark'] .home-hero:before,
 html[data-theme='dark'] .home-hero:after {
   border-color: #b8e0cb30;
 }
-html[data-theme='dark'] .course-tabs {
-  background: #1b272b;
-  border-color: var(--line);
-}
-html[data-theme='dark'] .course-tabs button {
-  color: #a9b9bc;
-}
-html[data-theme='dark'] .course-tabs button.selected {
-  background: #2a393d;
-  color: #86d8ca;
-  box-shadow: none;
-}
-html[data-theme='dark'] .course-tabs button span {
-  background: #29383c;
-  color: #bac9cb;
-}
-html[data-theme='dark'] .course-tabs button.selected span {
-  background: #1c4540;
-  color: #9de0d4;
-}
 html[data-theme='dark'] .topbar .breadcrumb,
 html[data-theme='dark'] .topbar .connection,
 html[data-theme='dark'] .year-pill {

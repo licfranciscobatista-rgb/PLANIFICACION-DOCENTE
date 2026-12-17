@@ -204,6 +204,65 @@ test('flujo diario: historial, sesión futura y asistencia antes de valorar', as
   expect(errores, 'errores en la consola').toEqual([]);
 });
 
+test('la selección de curso se conserva en las pantallas de trabajo y configuración', async ({
+  page,
+}) => {
+  const errores: string[] = [];
+  await abrirApp(page, errores);
+
+  const abierta = await irA(page, {
+    archivo: 'asistencia-diaria',
+    grupo: 'Asistencia',
+    boton: 'Registro diario',
+  });
+  test.skip(!abierta, 'El registro diario está desactivado.');
+
+  const selector = page.getByRole('combobox', { name: 'Seleccionar curso' });
+  const options = await selector.locator('option').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      value: (node as HTMLOptionElement).value,
+      label: node.textContent?.trim() ?? '',
+    })),
+  );
+  const selectedCourseId = await selector.inputValue();
+  const nextCourse = options.find((option) => option.value !== selectedCourseId);
+  test.skip(!nextCourse, 'La demo debe incluir más de un curso.');
+
+  await selector.selectOption(nextCourse!.value);
+  await expect
+    .poll(() => page.evaluate(() => new URL(location.href).searchParams.get('course')))
+    .toBe(nextCourse!.value);
+  await expect(page.locator('.section-heading .eyebrow')).toContainText(
+    nextCourse!.label.split(' · ')[0]!,
+  );
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Seleccionar curso' })).toHaveValue(
+    nextCourse!.value,
+  );
+  await expect(page.locator('.section-heading .eyebrow')).toContainText(
+    nextCourse!.label.split(' · ')[0]!,
+  );
+
+  const configOpen = await irA(page, {
+    archivo: 'cursos-configurar',
+    grupo: 'Cursos',
+    boton: 'Configurar cursos',
+  });
+  test.skip(!configOpen, 'La configuración de cursos está desactivada.');
+  const courseTabs = page.locator('.course-config-course-tabs button');
+  const targetIndex = options.findIndex((option) => option.value !== nextCourse!.value);
+  await courseTabs.nth(targetIndex).click();
+  const configCourseId = options[targetIndex]!.value;
+  await expect
+    .poll(() => page.evaluate(() => new URL(location.href).searchParams.get('course')))
+    .toBe(configCourseId);
+  await page.reload();
+  await expect(
+    page.locator('.course-config-course-tabs button[aria-selected="true"]'),
+  ).toContainText(options[targetIndex]!.label.split(' · ')[0]!);
+  expect(errores, 'errores en la consola').toEqual([]);
+});
+
 test('la bitácora permite guardar y resolver un seguimiento docente', async ({ page }) => {
   const errores: string[] = [];
   await abrirApp(page, errores);

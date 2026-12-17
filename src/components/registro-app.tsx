@@ -48,7 +48,7 @@ import StudentPanel, { RosterWorkbookImportPanel } from './students';
 import { ActivityWorkspace } from './activity-workspace';
 import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { defaultEvaluationProfile, quickCaptureEnabled } from '@/lib/evaluation-profile';
-import { defaultProfileForLevel } from '@/lib/minerd';
+import { defaultProfileForLevel, getEducationLevelSpec } from '@/lib/minerd';
 import { EvaluationProfileContext } from './evaluation-profile-context';
 import { EvaluationProfilePanel } from './evaluation-profile-panel';
 import { SpecificCompetenciesPanel } from './specific-competencies-panel';
@@ -292,6 +292,12 @@ export default function RegistroApp({
   );
   const activeQuickNavIndex = Math.min(quickNavIndex, quickNavMatches.length - 1);
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
+  function selectCourse(nextCourseId: string) {
+    setCourseId(nextCourseId);
+    const url = new URL(window.location.href);
+    url.searchParams.set('course', nextCourseId);
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+  }
   const globalView =
     view === 'home' ||
     view === 'activities' ||
@@ -1157,19 +1163,35 @@ export default function RegistroApp({
             {data && course && view !== 'account' && (!globalView || showsPeriod) && (
               <div className="context-bar">
                 {!globalView && (
-                  <div className="course-tabs" aria-label="Seleccionar curso">
-                    {data.courses.map((c) => (
-                      <button
-                        aria-pressed={course.id === c.id}
-                        className={course.id === c.id ? 'selected' : ''}
-                        onClick={() => setCourseId(c.id)}
-                        key={c.id}
-                      >
-                        {c.code}
-                        <span>{c.students.length}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <label className="course-context-label">
+                    <span>Curso activo</span>
+                    <select
+                      aria-label="Seleccionar curso"
+                      value={course.id}
+                      onChange={(event) => selectCourse(event.target.value)}
+                    >
+                      {data.courses.map((item) => {
+                        const level = item.educationLevel
+                          ? getEducationLevelSpec(item.educationLevel)?.shortLabel
+                          : null;
+                        const identity = [
+                          item.code,
+                          item.name,
+                          level && item.gradeLevel
+                            ? `${level} · ${item.gradeLevel}${item.section ? ` ${item.section}` : ''}`
+                            : null,
+                          item.subject,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                        return (
+                          <option key={item.id} value={item.id}>
+                            {identity} · {item.students.length} estudiantes
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
                 )}
                 {showsPeriod && (
                   <label className="period-label">
@@ -1237,7 +1259,7 @@ export default function RegistroApp({
                     courses={data.courses}
                     teacherProfile={data.teacherProfile}
                     onCreated={(created) => {
-                      setCourseId(created.id);
+                      selectCourse(created.id);
                       boot.reload();
                     }}
                     onConfigureCourse={openCourseConfiguration}
@@ -1248,6 +1270,7 @@ export default function RegistroApp({
                   <CourseConfigurationPanel
                     courses={data.courses}
                     initialCourseId={courseId}
+                    onSelectCourse={selectCourse}
                     onChange={boot.reload}
                   />
                 )}
@@ -1448,7 +1471,7 @@ export default function RegistroApp({
                     course={course}
                     activePeriod={data.plan.period}
                     teacherProfile={data.teacherProfile}
-                    onSelectCourse={(nextId) => setCourseId(nextId)}
+                    onSelectCourse={selectCourse}
                     onOpenStudentProfile={openStudentProfile}
                   />
                 )}
