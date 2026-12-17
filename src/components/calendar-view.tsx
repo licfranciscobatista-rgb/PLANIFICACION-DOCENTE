@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Clock3 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock3, Download } from 'lucide-react';
 import { useRemote } from '@/lib/client';
 import { activityCategoryLabel, activityDateLabel } from '@/lib/activity-labels';
+import { buildTeacherCalendar } from '@/lib/ical';
 import type { Activity, Course, EvaluationPlan, TeacherTimetable } from '@/lib/model';
 
 const WEEKDAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -155,6 +156,29 @@ export default function CalendarPanel({
       ? `Semana del ${Number(weekDays[0]!.slice(8))} de ${MONTHS[Number(weekDays[0]!.slice(5, 7)) - 1]} al ${Number(weekDays[4]!.slice(8))} de ${MONTHS[Number(weekDays[4]!.slice(5, 7)) - 1]}`
       : `${MONTHS[Number(anchor.slice(5, 7)) - 1]} de ${anchor.slice(0, 4)}`;
 
+  const [exportNote, setExportNote] = useState('');
+  const exportCalendar = () => {
+    const chosen = courseId === 'all' ? courses : courses.filter((course) => course.id === courseId);
+    const { text, events } = buildTeacherCalendar({
+      courses: chosen,
+      activities,
+      plans,
+      timetable: timetable.data ?? null,
+      today,
+    });
+    if (!events) {
+      setExportNote('No hay clases ni actividades con fecha para exportar.');
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `calendario-${courseId === 'all' ? 'todos' : (chosen[0]?.code || 'curso').replace(/[^A-Za-z0-9-]+/g, '-')}.ics`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setExportNote(`Descargado con ${events} ${events === 1 ? 'evento' : 'eventos'}. Ábrelo o impórtalo en Google Calendar, Outlook o el calendario del celular.`);
+  };
+
   const activityChip = (activity: Activity) => (
     <button
       type="button"
@@ -202,8 +226,21 @@ export default function CalendarPanel({
               Mes
             </button>
           </div>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={exportCalendar}
+            disabled={timetable.loading}
+          >
+            <Download size={16} aria-hidden="true" /> Descargar calendario
+          </button>
         </div>
       </div>
+      {exportNote && (
+        <p className="notice" role="status">
+          {exportNote}
+        </p>
+      )}
 
       <div className="calendar-layout">
         <section className="panel calendar-main" aria-label={title}>
