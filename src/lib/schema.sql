@@ -465,3 +465,21 @@ CREATE TABLE IF NOT EXISTS daily_assessment_windows (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (owner_id, course_id, period)
 );
+
+-- Ciclo de vida de cursos: archivado reversible y actas finales inmutables (.md) al cerrar período/año.
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+CREATE TABLE IF NOT EXISTS course_closing_archives (
+  id uuid PRIMARY KEY,
+  owner_id text NOT NULL REFERENCES workspaces(owner_id) ON DELETE CASCADE,
+  course_id uuid,
+  course_code text NOT NULL,
+  course_name text NOT NULL,
+  period text NOT NULL,
+  education_level text,
+  student_count integer NOT NULL DEFAULT 0,
+  markdown_content text NOT NULL,
+  sha256 text NOT NULL,
+  closed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_course_closing_archives_owner ON course_closing_archives(owner_id, closed_at DESC);

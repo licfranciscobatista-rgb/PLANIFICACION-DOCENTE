@@ -388,6 +388,15 @@ export async function POST(req: NextRequest) {
       case 'configure-course':
         data = await service.configureCourse(owner, body.input);
         break;
+      case 'archive-course':
+        data = await service.archiveCourse(owner, body.input);
+        break;
+      case 'generate-closing-archive':
+        data = await service.generateClosingArchive(owner, body.input);
+        break;
+      case 'delete-course':
+        data = await service.deleteCourse(owner, body.input);
+        break;
       case 'evaluation-profile':
         data = await service.saveEvaluationProfile(owner, body.input);
         break;

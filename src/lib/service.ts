@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { formatReportTimestamp } from './school-clock';
 import {
   deleteFamilyMessage,
   deleteTeachingResource,
@@ -43,6 +44,7 @@ import {
   AttendanceView,
   AuditEntry,
   Bootstrap,
+  CourseClosingArchive,
   CategoryReport,
   CompetencyKey,
   CompetencyScore,
@@ -1259,7 +1261,7 @@ export class RegistroService {
       teacherProfile,
     ] = await Promise.all([
       this.db.query(
-        'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile FROM courses WHERE owner_id=$1 ORDER BY code',
+        'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile,COALESCE(archived,false) AS archived,archived_at::text AS archived_at FROM courses WHERE owner_id=$1 ORDER BY code',
         [ownerId],
       ),
       this.db.query(
@@ -1285,7 +1287,7 @@ export class RegistroService {
       list.push(item);
       studentsByCourse.set(item.courseId, list);
     }
-    const courses: Course[] = courseResult.rows.map((row) => {
+    const allCourses: Course[] = courseResult.rows.map((row) => {
       const id = str(row.id);
       const parsedLevel = educationLevelKeySchema.safeParse(row.education_level);
       const parsedShift = schoolShiftKeySchema.safeParse(row.shift);
@@ -1301,15 +1303,22 @@ export class RegistroService {
         subject: str(row.subject),
         shift: parsedShift.success ? parsedShift.data : null,
         evaluationProfile: parsedProfile?.success ? parsedProfile.data : null,
+        archived: Boolean(row.archived),
+        archivedAt: str(row.archived_at) || null,
         students: studentsByCourse.get(id) ?? [],
       };
     });
+    const courses = allCourses.filter((c) => !c.archived);
+    const archivedCourses = allCourses.filter((c) => Boolean(c.archived));
     const plans = plansResult.rows.map((row) => normalizedPlan(json(row.config, plan())));
     const activities = await this.activitiesWithCriteria(ownerId, activityResult.rows);
     const evaluationProfile = await this.evaluationProfile(ownerId);
     const specificCompetencies = await this.specificCompetencies(ownerId);
+    const closingArchives = await this.listClosingArchives(ownerId);
     return {
       courses,
+      archivedCourses,
+      closingArchives,
       activities,
       plan: current,
       plans,
@@ -2270,6 +2279,329 @@ export class RegistroService {
         },
       );
       return after;
+    });
+  }
+
+  private async ensureClosingArchivesTable(tx: DBAdapter = this.db) {
+    await tx.query(`
+      CREATE TABLE IF NOT EXISTS course_closing_archives (
+        id uuid PRIMARY KEY,
+        owner_id text NOT NULL REFERENCES workspaces(owner_id) ON DELETE CASCADE,
+        course_id uuid,
+        course_code text NOT NULL,
+        course_name text NOT NULL,
+        period text NOT NULL,
+        education_level text,
+        student_count integer NOT NULL DEFAULT 0,
+        markdown_content text NOT NULL,
+        sha256 text NOT NULL,
+        closed_at timestamptz NOT NULL DEFAULT now()
+      );
+    `);
+  }
+
+  async listClosingArchives(ownerId: string): Promise<CourseClosingArchive[]> {
+    await this.ensureOwner(ownerId);
+    await this.ensureClosingArchivesTable();
+    const res = await this.db.query(
+      'SELECT id, course_id, course_code, course_name, period, education_level, student_count, markdown_content, sha256, closed_at::text AS closed_at FROM course_closing_archives WHERE owner_id=$1 ORDER BY closed_at DESC',
+      [ownerId],
+    );
+    return res.rows.map((r) => ({
+      id: str(r.id),
+      courseId: str(r.course_id) || null,
+      courseCode: str(r.course_code),
+      courseName: str(r.course_name),
+      period: str(r.period),
+      educationLevel: str(r.education_level) || null,
+      studentCount: Number(r.student_count),
+      markdownContent: str(r.markdown_content),
+      sha256: str(r.sha256),
+      closedAt: str(r.closed_at),
+    }));
+  }
+
+  async archiveCourse(
+    ownerId: string,
+    input: unknown,
+  ): Promise<{ courseId: string; archived: boolean }> {
+    const value = parse(
+      z.object({ courseId: z.string().uuid(), archived: z.boolean() }),
+      input,
+    );
+    await this.ensureOwner(ownerId);
+    return this.db.transaction(async (tx) => {
+      const existing = (
+        await tx.query(
+          'SELECT id, code, name, COALESCE(archived, false) AS archived FROM courses WHERE owner_id=$1 AND id=$2 FOR UPDATE',
+          [ownerId, value.courseId],
+        )
+      ).rows[0];
+      if (!existing) throw new AppError(404, 'No encontré el curso seleccionado.', 'NOT_FOUND');
+      await tx.query(
+        'UPDATE courses SET archived=$1, archived_at=$2 WHERE owner_id=$3 AND id=$4',
+        [value.archived, value.archived ? new Date().toISOString() : null, ownerId, value.courseId],
+      );
+      await this.log(
+        tx,
+        ownerId,
+        value.archived ? 'course.archived' : 'course.restored',
+        value.courseId,
+        { archived: Boolean(existing.archived) },
+        { archived: value.archived, code: str(existing.code), name: str(existing.name) },
+      );
+      return { courseId: value.courseId, archived: value.archived };
+    });
+  }
+
+  async generateClosingArchive(ownerId: string, input: unknown): Promise<CourseClosingArchive> {
+    const value = parse(
+      z.object({
+        courseId: z.string().uuid(),
+        period: z.string().trim().min(1).max(20).optional(),
+      }),
+      input,
+    );
+    await this.ensureOwner(ownerId);
+    const courseRow = (
+      await this.db.query(
+        'SELECT id, code, name, education_level, grade_level, section, subject FROM courses WHERE owner_id=$1 AND id=$2',
+        [ownerId, value.courseId],
+      )
+    ).rows[0];
+    if (!courseRow) throw new AppError(404, 'No encontré el curso seleccionado.', 'NOT_FOUND');
+
+    const [teacher, recovery, current] = await Promise.all([
+      this.teacherProfile(ownerId),
+      this.annualRecovery(ownerId, value.courseId),
+      this.currentPlan(ownerId),
+    ]);
+    const targetPeriod = value.period || current.period || 'ANUAL';
+    const levelSpec = getEducationLevelSpec(
+      educationLevelKeySchema.safeParse(courseRow.education_level).data ?? null,
+    );
+    const timestamp = formatReportTimestamp();
+    const lines: string[] = [
+      `# Acta Final de Cierre · ${str(courseRow.code)} — ${str(courseRow.name)}`,
+      '',
+      `- **Estado:** Documento final inmutable de solo lectura`,
+      `- **Emitido:** ${timestamp}`,
+      `- **Centro educativo:** ${teacher.schoolName || 'No especificado'}${teacher.schoolCode ? ` (Código ${teacher.schoolCode})` : ''}`,
+      `- **Regional / Distrito:** ${teacher.regional || '—'} / ${teacher.district || '—'}`,
+      `- **Docente:** ${teacher.fullName || 'Docente titular'}`,
+      `- **Nivel MINERD:** ${levelSpec ? levelSpec.label : 'Sin especificar'} (mínimo aprobatorio: ${recovery.passingScore})`,
+      `- **Período de cierre:** ${targetPeriod}`,
+      `- **Estudiantes en acta:** ${recovery.rows.length}`,
+      '',
+      '## Resumen de calificaciones y asistencia',
+      '',
+      '| N.º | Estudiante | P1 | P2 | P3 | P4 | CF | Asistencia | Situación |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ];
+    for (const r of recovery.rows) {
+      const p = (idx: number) => {
+        const cell = r.periods[idx];
+        if (!cell) return '—';
+        return cell.recovery !== null
+          ? `${cell.label} (RP ${cell.recovery})`
+          : cell.label;
+      };
+      const att = r.attendancePercent === null ? '—' : `${r.attendancePercent}%`;
+      lines.push(
+        `| ${String(r.student.number).padStart(2, '0')} | ${r.student.name.replace(/\|/g, '/')} | ${p(0)} | ${p(1)} | ${p(2)} | ${p(3)} | ${r.finalLabel} | ${att} | ${r.statusLabel} |`,
+      );
+    }
+    lines.push('', '---', '*Generado automáticamente por Registro Docente (Ordenanza 04-2023 MINERD).*');
+
+    const markdownContent = lines.join('\n');
+    const sha256 = createHash('sha256').update(markdownContent, 'utf8').digest('hex');
+    const id = randomUUID();
+
+    return this.db.transaction(async (tx) => {
+      await this.ensureClosingArchivesTable(tx);
+      const inserted = (
+        await tx.query(
+          `INSERT INTO course_closing_archives
+           (id, owner_id, course_id, course_code, course_name, period, education_level, student_count, markdown_content, sha256)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           RETURNING closed_at::text AS closed_at`,
+          [
+            id,
+            ownerId,
+            value.courseId,
+            str(courseRow.code),
+            str(courseRow.name),
+            targetPeriod,
+            str(courseRow.education_level) || null,
+            recovery.rows.length,
+            markdownContent,
+            sha256,
+          ],
+        )
+      ).rows[0];
+      await this.log(
+        tx,
+        ownerId,
+        'course.closing_archive.created',
+        id,
+        {},
+        { courseId: value.courseId, code: str(courseRow.code), period: targetPeriod, sha256 },
+      );
+      return {
+        id,
+        courseId: value.courseId,
+        courseCode: str(courseRow.code),
+        courseName: str(courseRow.name),
+        period: targetPeriod,
+        educationLevel: str(courseRow.education_level) || null,
+        studentCount: recovery.rows.length,
+        markdownContent,
+        sha256,
+        closedAt: str(inserted?.closed_at) || new Date().toISOString(),
+      };
+    });
+  }
+
+  async deleteCourse(
+    ownerId: string,
+    input: unknown,
+  ): Promise<{ courseId: string; code: string; deleted: true }> {
+    const value = parse(
+      z.object({
+        courseId: z.string().uuid(),
+        confirmCode: z.string().trim().max(20).optional(),
+      }),
+      input,
+    );
+    await this.ensureOwner(ownerId);
+    return this.db.transaction(async (tx) => {
+      const courseRow = (
+        await tx.query(
+          'SELECT id, code, name FROM courses WHERE owner_id=$1 AND id=$2 FOR UPDATE',
+          [ownerId, value.courseId],
+        )
+      ).rows[0];
+      if (!courseRow) throw new AppError(404, 'No encontré el curso seleccionado.', 'NOT_FOUND');
+      const code = str(courseRow.code);
+
+      const countsRow = (
+        await tx.query(
+          `SELECT
+            (SELECT count(*)::int FROM students WHERE owner_id=$1 AND course_id=$2) AS students,
+            (SELECT count(*)::int FROM activities WHERE owner_id=$1 AND course_id=$2) AS activities,
+            (SELECT count(*)::int FROM class_sessions WHERE owner_id=$1 AND course_id=$2) AS sessions`,
+          [ownerId, value.courseId],
+        )
+      ).rows[0];
+      const hasData =
+        Number(countsRow?.students ?? 0) > 0 ||
+        Number(countsRow?.activities ?? 0) > 0 ||
+        Number(countsRow?.sessions ?? 0) > 0;
+
+      if (hasData && (value.confirmCode ?? '').trim().toUpperCase() !== code.toUpperCase()) {
+        throw new AppError(
+          400,
+          `Este curso ya tiene datos registrados. Para eliminarlo definitivamente escribe su código (${code}) o archívalo.`,
+          'CONFIRM_COURSE_CODE',
+        );
+      }
+
+      // Borrado atómico en orden inverso de llaves foráneas (deja intactas las Actas .md en course_closing_archives).
+      await tx.query(
+        'DELETE FROM grade_criterion_ratings WHERE owner_id=$1 AND activity_id IN (SELECT id FROM activities WHERE owner_id=$1 AND course_id=$2)',
+        [ownerId, value.courseId],
+      );
+      await tx.query(
+        'DELETE FROM activity_criteria WHERE owner_id=$1 AND activity_id IN (SELECT id FROM activities WHERE owner_id=$1 AND course_id=$2)',
+        [ownerId, value.courseId],
+      );
+      await tx.query('DELETE FROM grades WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM course_period_parts WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM quick_grade_scores WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query(
+        'DELETE FROM quick_grade_columns WHERE owner_id=$1 AND batch_id IN (SELECT id FROM quick_grade_batches WHERE owner_id=$1 AND course_id=$2)',
+        [ownerId, value.courseId],
+      );
+      await tx.query('DELETE FROM quick_grade_batches WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM period_scores WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM course_sequence_plans WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM attendance WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query(
+        'UPDATE activities SET specific_competency_id=NULL WHERE owner_id=$1 AND course_id=$2',
+        [ownerId, value.courseId],
+      );
+      await tx.query('DELETE FROM activities WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM specific_competencies WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM student_followups WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM student_recoveries WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM scheduled_sessions WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM class_sessions WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM students WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM family_messages WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM teaching_resources WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM daily_assessment_windows WHERE owner_id=$1 AND course_id=$2', [
+        ownerId,
+        value.courseId,
+      ]);
+      await tx.query('DELETE FROM courses WHERE owner_id=$1 AND id=$2', [ownerId, value.courseId]);
+
+      await this.log(
+        tx,
+        ownerId,
+        'course.deleted',
+        value.courseId,
+        { code, name: str(courseRow.name) },
+        { deleted: true },
+      );
+      return { courseId: value.courseId, code, deleted: true as const };
     });
   }
 

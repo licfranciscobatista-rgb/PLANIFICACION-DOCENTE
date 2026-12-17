@@ -88,7 +88,21 @@ export interface Course {
   subject?: string;
   shift?: import('./minerd').SchoolShiftKey | null;
   evaluationProfile?: import('./evaluation-profile').EvaluationProfileConfig | null;
+  archived?: boolean;
+  archivedAt?: string | null;
   students: Student[];
+}
+export interface CourseClosingArchive {
+  id: string;
+  courseId: string | null;
+  courseCode: string;
+  courseName: string;
+  period: string;
+  educationLevel: string | null;
+  studentCount: number;
+  markdownContent: string;
+  sha256: string;
+  closedAt: string;
 }
 /** A specific competency of the subject a course studies (CE1, CE2…), as the official report card lists them. */
 export interface SpecificCompetency {
@@ -636,6 +650,8 @@ export interface Bootstrap {
   account?: AccountPlan;
   isAdmin?: boolean;
   courses: Course[];
+  archivedCourses?: Course[];
+  closingArchives?: CourseClosingArchive[];
   activities: Activity[];
   plan: EvaluationPlan;
   plans: EvaluationPlan[];

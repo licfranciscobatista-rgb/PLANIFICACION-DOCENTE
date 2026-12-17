@@ -1183,6 +1183,9 @@ export default function RegistroApp({
                 {view === 'courses' && (
                   <CoursesPanel
                     courses={data.courses}
+                    archivedCourses={data.archivedCourses ?? []}
+                    closingArchives={data.closingArchives ?? []}
+                    activePeriod={data.plan.period}
                     teacherProfile={data.teacherProfile}
                     onCreated={(created) => {
                       setCourseId(created.id);
@@ -1190,6 +1193,7 @@ export default function RegistroApp({
                     }}
                     onConfigureCourse={openCourseConfiguration}
                     onOpenRoster={(id) => go('students', id)}
+                    onReload={boot.reload}
                   />
                 )}
                 {view === 'course-config' && (

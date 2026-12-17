@@ -1,9 +1,22 @@
 'use client';
 
 import { useState } from 'react';
-import { ListChecks, LoaderCircle, Pencil, Plus, UsersRound } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  Download,
+  Eye,
+  FileText,
+  ListChecks,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Trash2,
+  UsersRound,
+  X,
+} from 'lucide-react';
 import { PERIOD_START } from '@/lib/model';
-import type { Course, TeacherProfile } from '@/lib/model';
+import type { Course, CourseClosingArchive, TeacherProfile } from '@/lib/model';
 import {
   COMMON_MINERD_SUBJECTS,
   EDUCATION_LEVEL_KEYS,
@@ -38,17 +51,113 @@ function courseIdentity(course: Course) {
  */
 export default function CoursesPanel({
   courses,
+  archivedCourses = [],
+  closingArchives = [],
+  activePeriod = PERIOD_START,
   onCreated,
   teacherProfile,
   onConfigureCourse,
   onOpenRoster,
+  onReload,
 }: {
   courses: Course[];
+  archivedCourses?: Course[];
+  closingArchives?: CourseClosingArchive[];
+  activePeriod?: string;
   onCreated: (course: Course) => void;
   teacherProfile: TeacherProfile;
   onConfigureCourse: (courseId: string) => void;
   onOpenRoster: (courseId: string) => void;
+  onReload?: () => void;
 }) {
+  const [lifecycleBusy, setLifecycleBusy] = useState<string | null>(null);
+  const [lifecycleNotice, setLifecycleNotice] = useState('');
+  const [lifecycleError, setLifecycleError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<Course | null>(null);
+  const [deleteConfirmCode, setDeleteConfirmCode] = useState('');
+  const [viewingArchive, setViewingArchive] = useState<CourseClosingArchive | null>(null);
+
+  async function handleGenerateArchive(course: Course) {
+    setLifecycleBusy(`archive-md-${course.id}`);
+    setLifecycleError('');
+    setLifecycleNotice('');
+    try {
+      const created = await apiPost<CourseClosingArchive>('generate-closing-archive', {
+        courseId: course.id,
+        period: activePeriod || PERIOD_START,
+      });
+      setLifecycleNotice(
+        `Acta final .md generada para ${course.code} (SHA-256: ${created.sha256.slice(0, 12)}...).`,
+      );
+      setViewingArchive(created);
+      onReload?.();
+    } catch (err) {
+      setLifecycleError(errorText(err));
+    } finally {
+      setLifecycleBusy(null);
+    }
+  }
+
+  async function handleToggleArchive(course: Course, archived: boolean) {
+    setLifecycleBusy(`toggle-${course.id}`);
+    setLifecycleError('');
+    setLifecycleNotice('');
+    try {
+      await apiPost<{ courseId: string; archived: boolean }>('archive-course', {
+        courseId: course.id,
+        archived,
+      });
+      setLifecycleNotice(
+        archived
+          ? `Curso ${course.code} archivado y congelado. Sus actas permanecen disponibles.`
+          : `Curso ${course.code} restaurado a los cursos activos.`,
+      );
+      if (deleteTarget?.id === course.id) {
+        setDeleteTarget(null);
+        setDeleteConfirmCode('');
+      }
+      onReload?.();
+    } catch (err) {
+      setLifecycleError(errorText(err));
+    } finally {
+      setLifecycleBusy(null);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setLifecycleBusy(`delete-${deleteTarget.id}`);
+    setLifecycleError('');
+    setLifecycleNotice('');
+    try {
+      const res = await apiPost<{ courseId: string; code: string; deleted: true }>('delete-course', {
+        courseId: deleteTarget.id,
+        confirmCode: deleteConfirmCode.trim(),
+      });
+      setLifecycleNotice(
+        `Curso ${res.code} eliminado de forma definitiva. Las actas .md previas se conservan intactas.`,
+      );
+      setDeleteTarget(null);
+      setDeleteConfirmCode('');
+      onReload?.();
+    } catch (err) {
+      setLifecycleError(errorText(err));
+    } finally {
+      setLifecycleBusy(null);
+    }
+  }
+
+  function downloadMarkdownArchive(archive: CourseClosingArchive) {
+    const blob = new Blob([archive.markdownContent], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `acta-${archive.courseCode}-${archive.period}.md`.replace(/[^a-zA-Z0-9._-]+/g, '_');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
   const [creating, setCreating] = useState(courses.length === 0);
   const [formMode, setFormMode] = useState<'simple' | 'advanced'>('simple');
   const defaultSubject = teacherProfile.subject || 'Matemática';
@@ -466,6 +575,42 @@ export default function CoursesPanel({
                       <Pencil size={15} /> Datos
                     </button>
                   </div>
+
+                  <div className="course-lifecycle-actions">
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      disabled={lifecycleBusy !== null}
+                      onClick={() => void handleGenerateArchive(course)}
+                      title="Generar acta final inmutable en Markdown (.md)"
+                    >
+                      <FileText size={14} />{' '}
+                      {lifecycleBusy === `archive-md-${course.id}` ? 'Generando...' : 'Acta .md'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      disabled={lifecycleBusy !== null}
+                      onClick={() => void handleToggleArchive(course, true)}
+                      title="Congelar y archivar este curso al terminar el período"
+                    >
+                      <Archive size={14} />{' '}
+                      {lifecycleBusy === `toggle-${course.id}` ? 'Archivando...' : 'Archivar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button danger-ghost compact"
+                      disabled={lifecycleBusy !== null}
+                      onClick={() => {
+                        setDeleteTarget(course);
+                        setDeleteConfirmCode('');
+                        setLifecycleError('');
+                      }}
+                      title="Eliminar curso definitivamente"
+                    >
+                      <Trash2 size={14} /> Eliminar
+                    </button>
+                  </div>
                 </article>
               );
             })}
@@ -475,7 +620,190 @@ export default function CoursesPanel({
             Todavía no hay cursos. Crea uno para comenzar y luego carga su lista de estudiantes.
           </div>
         )}
+
+        {lifecycleNotice && <p className="inline-note success-note">{lifecycleNotice}</p>}
+        {lifecycleError && <p className="inline-note error-note">{lifecycleError}</p>}
+
+        {deleteTarget && (
+          <div className="course-delete-confirm" role="alertdialog" aria-label="Confirmar eliminación de curso">
+            <div className="course-delete-confirm-head">
+              <strong>
+                Eliminar definitivamente {deleteTarget.code} — {deleteTarget.name}
+              </strong>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmCode('');
+                }}
+                aria-label="Cancelar eliminación"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <p className="muted-copy">
+              Esta acción borra en transacción los estudiantes, asistencia, actividades, calificaciones y
+              recuperaciones de este curso. Si ya generaste un Acta .md, esa acta inmutable se conserva.
+            </p>
+            <div className="course-delete-confirm-row">
+              <label className="field-inline">
+                <span>
+                  Escribe <code>{deleteTarget.code}</code> para confirmar:
+                </span>
+                <input
+                  type="text"
+                  value={deleteConfirmCode}
+                  onChange={(e) => setDeleteConfirmCode(e.target.value)}
+                  placeholder={deleteTarget.code}
+                />
+              </label>
+              <button
+                type="button"
+                className="button danger"
+                disabled={
+                  lifecycleBusy !== null ||
+                  deleteConfirmCode.trim().toUpperCase() !== deleteTarget.code.trim().toUpperCase()
+                }
+                onClick={() => void handleConfirmDelete()}
+              >
+                <Trash2 size={14} />{' '}
+                {lifecycleBusy === `delete-${deleteTarget.id}` ? 'Eliminando...' : 'Confirmar eliminación'}
+              </button>
+            </div>
+          </div>
+        )}
       </section>
+
+      {archivedCourses.length > 0 && (
+        <section className="panel">
+          <details className="course-archived-details">
+            <summary>
+              <strong>Cursos archivados / congelados ({archivedCourses.length})</strong>
+              <span className="muted-copy">
+                Cursos cerrados fuera de la vista diaria. Puedes restaurarlos o eliminarlos.
+              </span>
+            </summary>
+            <div className="courses-overview-grid" style={{ marginTop: 14 }}>
+              {archivedCourses.map((course) => (
+                <article key={course.id} className="course-overview-card is-archived">
+                  <div className="course-overview-head">
+                    <span className="course-code-badge">{course.code}</span>
+                    <span className="pill-badge">Archivado</span>
+                  </div>
+                  <h3>{course.name}</h3>
+                  <p className="muted-copy">
+                    Período {activePeriod} · Estado: congelado
+                  </p>
+                  <div className="course-lifecycle-actions">
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      disabled={lifecycleBusy !== null}
+                      onClick={() => void handleToggleArchive(course, false)}
+                    >
+                      <ArchiveRestore size={14} /> Restaurar
+                    </button>
+                    <button
+                      type="button"
+                      className="button danger-ghost compact"
+                      disabled={lifecycleBusy !== null}
+                      onClick={() => {
+                        setDeleteTarget(course);
+                        setDeleteConfirmCode('');
+                        setLifecycleError('');
+                      }}
+                    >
+                      <Trash2 size={14} /> Eliminar
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </details>
+        </section>
+      )}
+
+      {closingArchives.length > 0 && (
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>Actas finales de cierre (.md)</h2>
+              <p>
+                Registros inmutables de solo lectura generados al cerrar un período o antes de eliminar un curso.
+              </p>
+            </div>
+          </div>
+          <div className="closing-archives-grid">
+            {closingArchives.map((archive) => (
+              <article key={archive.id} className="closing-archive-card">
+                <div className="course-overview-head">
+                  <span className="course-code-badge">{archive.courseCode}</span>
+                  <span className="pill-badge">Período {archive.period}</span>
+                </div>
+                <h3>{archive.courseName}</h3>
+                <p className="muted-copy">
+                  {archive.studentCount} estudiantes · Cerrado: {new Date(archive.closedAt).toLocaleString('es-DO')}
+                </p>
+                <p className="archive-hash-line">
+                  SHA-256: <code>{archive.sha256.slice(0, 18)}...</code>
+                </p>
+                <div className="course-lifecycle-actions">
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() => setViewingArchive(archive)}
+                  >
+                    <Eye size={14} /> Ver acta
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    onClick={() => downloadMarkdownArchive(archive)}
+                  >
+                    <Download size={14} /> Descargar .md
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {viewingArchive && (
+        <div className="closing-archive-backdrop" role="dialog" aria-modal="true" aria-label="Acta final .md">
+          <div className="closing-archive-modal">
+            <div className="closing-archive-modal-head">
+              <div>
+                <h3>
+                  Acta final: {viewingArchive.courseCode} — {viewingArchive.courseName}
+                </h3>
+                <p className="muted-copy">
+                  Documento de solo lectura · SHA-256: <code>{viewingArchive.sha256}</code>
+                </p>
+              </div>
+              <div className="course-lifecycle-actions">
+                <button
+                  type="button"
+                  className="button secondary compact"
+                  onClick={() => downloadMarkdownArchive(viewingArchive)}
+                >
+                  <Download size={14} /> Descargar .md
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setViewingArchive(null)}
+                  aria-label="Cerrar acta"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <pre className="closing-archive-pre">{viewingArchive.markdownContent}</pre>
+          </div>
+        </div>
+      )}
     </>
   );
 }
