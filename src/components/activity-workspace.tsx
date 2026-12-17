@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -885,7 +886,7 @@ export function ActivityWorkspace({
   }, [criteriaCatalog]);
   useEffect(() => {
     if (section !== 'criteria') return;
-    void fetch('/api/registro?action=bootstrap', { cache: 'no-store' })
+    void fetch(yearUrl('/api/registro?action=bootstrap'), { cache: 'no-store' })
       .then((response) => response.json())
       .then((body) => {
         if (!body.error) {
@@ -1112,7 +1113,7 @@ export function ActivityWorkspace({
       if (activityBeingConfigured) {
         let latestCopies: Activity[] = [];
         try {
-          const response = await fetch('/api/registro?action=bootstrap', { cache: 'no-store' });
+          const response = await fetch(yearUrl('/api/registro?action=bootstrap'), { cache: 'no-store' });
           if (response.ok) {
             const body = await response.json();
             const all = (body.data?.activities as Activity[] | undefined) ?? [];
@@ -1853,7 +1854,7 @@ export function ActivityWorkspace({
               onPrepareSequence={prepareSequenceEvaluation}
               onLoadCriteria={() => {
                 if (!criteriaLoaded) {
-                  void fetch('/api/registro?action=bootstrap', { cache: 'no-store' })
+                  void fetch(yearUrl('/api/registro?action=bootstrap'), { cache: 'no-store' })
                     .then((response) => response.json())
                     .then((body) => {
                       setCriteria(body.data?.criteriaCatalog ?? []);

@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import dynamic from 'next/dynamic';
 import { createAuthClient } from '@neon/auth/next';
@@ -1185,6 +1186,7 @@ export default function RegistroApp({
                     courses={data.courses}
                     archivedCourses={data.archivedCourses ?? []}
                     closingArchives={data.closingArchives ?? []}
+                    schoolYears={data.schoolYears}
                     activePeriod={data.plan.period}
                     teacherProfile={data.teacherProfile}
                     onCreated={(created) => {
@@ -3185,7 +3187,7 @@ function HistoryPanel() {
             Consulta las operaciones confirmadas y conserva una copia de los datos.
           </p>
         </div>
-        <a className="button primary" href="/api/registro?action=export" download>
+        <a className="button primary" href={yearUrl('/api/registro?action=export')} download>
           <Download size={18} /> Descargar respaldo
         </a>
       </div>

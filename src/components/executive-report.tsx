@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useMemo, useState } from 'react';
 import { formatReportTimestamp } from '@/lib/school-clock';
@@ -81,11 +82,13 @@ export default function ExecutiveReportPanel({
     params,
   );
 
-  const pdfUrl = `/api/registro?${new URLSearchParams({
-    action: 'course-final-pdf',
-    courseId: course.id,
-    period,
-  }).toString()}`;
+  const pdfUrl = yearUrl(
+    `/api/registro?${new URLSearchParams({
+      action: 'course-final-pdf',
+      courseId: course.id,
+      period,
+    }).toString()}`,
+  );
 
   return (
     <section className="executive-report" aria-labelledby="executive-report-title">

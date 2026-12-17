@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useEffect, useState } from 'react';
 import { Download, Monitor, Moon, Sun } from 'lucide-react';
@@ -41,7 +42,7 @@ function downloadText(name: string, text: string, type: string) {
 }
 
 function registroUrl(params: Record<string, string>) {
-  return `/api/registro?${new URLSearchParams(params).toString()}`;
+  return yearUrl(`/api/registro?${new URLSearchParams(params).toString()}`);
 }
 
 /** Descarga un archivo del servidor; si no se puede generar, muestra su mensaje en la página. */

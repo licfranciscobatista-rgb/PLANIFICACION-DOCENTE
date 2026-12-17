@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -283,12 +284,14 @@ function StudentProfileContent({
   const visibleFollowups = filterFollowupsForAudience(allFollowups, audience);
 
   const familyPdfUrl = report
-    ? `/api/registro?${new URLSearchParams({
-        action: 'student-family-pdf',
-        courseId: course.id,
-        studentId: student.id,
-        period: report.plan.period,
-      }).toString()}`
+    ? yearUrl(
+        `/api/registro?${new URLSearchParams({
+          action: 'student-family-pdf',
+          courseId: course.id,
+          studentId: student.id,
+          period: report.plan.period,
+        }).toString()}`,
+      )
     : '';
 
   const annualAverage = useMemo(() => {

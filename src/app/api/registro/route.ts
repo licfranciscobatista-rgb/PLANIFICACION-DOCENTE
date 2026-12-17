@@ -1,3 +1,4 @@
+import { yearOwner, schoolYears, startSchoolYear } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
 import { getDatabase } from '@/lib/db';
@@ -54,6 +55,11 @@ function requireAdmin(email: string) {
   if (!isAdmin(email)) throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
 }
 function fail(e: unknown) {
+  if (e instanceof Error && /COURSE_LOCKED|PERIOD_LOCKED/.test(e.message))
+    return NextResponse.json(
+      { error: 'El curso o el período está protegido. Revisa el cierre en Administrar cursos.' },
+      { status: 409, headers },
+    );
   if (e instanceof AccessError || e instanceof AppError)
     return NextResponse.json({ error: e.message }, { status: e.status, headers });
   console.error('Registro: fallo interno', e instanceof Error ? e.name : 'unknown');
@@ -71,17 +77,27 @@ function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unk
 export async function GET(req: NextRequest) {
   try {
     const identity = await requireOwnerIdentity();
-    const owner = identity.id;
+    const owner = await yearOwner(await getDatabase(), identity.id, req.url);
     const service = new RegistroService(await getDatabase(), serviceOptions());
     const q = req.nextUrl.searchParams;
     const action = q.get('action');
     let data: unknown;
     switch (action) {
+      case 'closing-document':
+        data = await service.closingDocument(owner, q.get('id') || '');
+        break;
+      case 'closing-documents':
+        data = await service.listClosingArchives(owner);
+        break;
+      case 'deletion-info':
+        data = await service.deletionInfo(owner, q.get('courseId') || '');
+        break;
       case 'bootstrap': {
-        await service.touchAccount(owner, identity.email, identity.name);
+        await service.touchAccount(identity.id, identity.email, identity.name);
         const boot = await service.bootstrap(owner);
         data = {
           ...boot,
+          schoolYears: await schoolYears(await getDatabase(), identity.id),
           account: await service.accountPlan(owner),
           isAdmin: isAdmin(identity.email),
         };
@@ -313,7 +329,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const identity = await requireOwnerIdentity();
-    const owner = identity.id;
+    const owner = await yearOwner(await getDatabase(), identity.id, req.url);
     const origin = req.headers.get('origin');
     const requestUrl = new URL(req.url);
     const firstHeader = (name: string) => req.headers.get(name)?.split(',')[0]?.trim();
@@ -387,6 +403,15 @@ export async function POST(req: NextRequest) {
         break;
       case 'configure-course':
         data = await service.configureCourse(owner, body.input);
+        break;
+      case 'start-school-year':
+        data = await startSchoolYear(await getDatabase(), identity.id, owner, body.input);
+        break;
+      case 'preview-closing':
+        data = await service.prepareClosing(owner, body.input);
+        break;
+      case 'reopen-period':
+        data = await service.reopenPeriod(owner, body.input);
         break;
       case 'archive-course':
         data = await service.archiveCourse(owner, body.input);
@@ -511,9 +536,7 @@ export async function POST(req: NextRequest) {
         // La búsqueda va en el cuerpo para que el correo no quede en la dirección ni en los registros.
         requireAdmin(identity.email);
         const input = body.input as { query?: unknown } | null;
-        data = await service.listAccounts(
-          typeof input?.query === 'string' ? input.query : '',
-        );
+        data = await service.listAccounts(typeof input?.query === 'string' ? input.query : '');
         break;
       }
       case 'set-account-plan':

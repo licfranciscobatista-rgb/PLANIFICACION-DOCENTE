@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import dynamic from 'next/dynamic';
@@ -49,7 +50,7 @@ async function api<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const params = new URLSearchParams(query);
-  const response = await fetch('/api/supervision' + (params.size ? '?' + params : ''), {
+  const response = await fetch(yearUrl('/api/supervision' + (params.size ? '?' + params : '')), {
     method: input === undefined ? 'GET' : 'POST',
     headers: input === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: input === undefined ? undefined : JSON.stringify(input),

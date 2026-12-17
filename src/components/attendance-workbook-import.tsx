@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useId, useMemo, useState } from 'react';
 import {
@@ -64,7 +65,7 @@ async function sendWorkbook<T>(file: File, fields: Record<string, string>): Prom
   const form = new FormData();
   form.append('file', file);
   for (const [key, value] of Object.entries(fields)) form.append(key, value);
-  const response = await fetch('/api/registro/attendance-workbook', {
+  const response = await fetch(yearUrl('/api/registro/attendance-workbook'), {
     method: 'POST',
     body: form,
     cache: 'no-store',
@@ -272,7 +273,7 @@ export function AttendanceWorkbookImportPanel({
       const form = new FormData();
       form.append('mode', 'revert');
       form.append('batchId', batchId);
-      const response = await fetch('/api/registro/attendance-workbook', {
+      const response = await fetch(yearUrl('/api/registro/attendance-workbook'), {
         method: 'POST',
         body: form,
         cache: 'no-store',

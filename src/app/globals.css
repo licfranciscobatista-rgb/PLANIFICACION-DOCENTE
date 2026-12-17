@@ -15467,3 +15467,42 @@ h2 {
   border-radius: 8px;
   margin-top: 12px;
 }
+
+/* Cierres escolares y documentos independientes de la lista diaria. */
+.cycle-row {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:12px;
+}
+.cycle-list .cycle-row + .cycle-row, .cycle-list p + .cycle-row {
+  border-top:1px solid var(--line);
+  padding-block:14px;
+}
+.cycle-row label {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cycle-row select {width:auto}
+.cycle-dialog {
+  color:var(--ink);background:var(--panel);
+  width:min(760px,94vw);max-height:90dvh;
+  padding:clamp(16px,4vw,32px);margin:auto;border-radius:20px;
+  border:1px solid var(--line);
+  box-shadow:0 18px 60px #0003;
+  overflow-wrap:anywhere;
+  overscroll-behavior:contain;
+}
+.cycle-dialog::backdrop {background:#071724aa}
+.cycle-dialog[open] {display:grid;gap:16px}
+.cycle-dialog :is(h2,p,ul) {margin:0}
+.cycle-dialog label {display:grid;gap:8px}
+.cycle-dialog .button {white-space:normal;height:auto;min-height:38px;justify-self:start}
+.cycle-dialog .cycle-row h2 {flex:1;min-width:0}
+.cycle-text {font-size:13px;line-height:1.55;max-height:40dvh;overflow:auto;white-space:pre-wrap;border:1px solid var(--line);padding:14px;border-radius:10px;margin:0}
+.cycle-hash {font:12px/1.6 monospace}
+.cycle-dialog [role=alert], .cycle-list [role=alert] {border-inline-start:4px solid #d97445;padding:10px}
+@media print {
+ body:has(> .cycle-dialog[open]) > :not(.cycle-dialog), .cycle-dialog .button {display:none!important}
+ body:has(.cycle-dialog[open]), .cycle-dialog[open], .cycle-dialog .cycle-text {position:static!important;display:block!important;max-height:none!important;overflow:visible!important;width:100%!important;height:auto!important;color:black!important;background:white!important;border:none!important;box-shadow:none!important;padding:0!important;}
+ .cycle-dialog::backdrop{background:transparent}
+ .cycle-dialog .cycle-text{margin:1em 0!important;font-size:10pt}
+}

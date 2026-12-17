@@ -1,3 +1,4 @@
+import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
     const id = params.get('id');
     const data =
       id === null
-        ? await listSupervision(db, actor.id)
+        ? await listSupervision(db, await yearOwner(db, actor.id, request.url), actor.id)
         : await readSupervision(db, actor.id, {
             id,
             courseId: params.get('courseId') ?? undefined,
@@ -82,13 +83,17 @@ export async function POST(request: NextRequest) {
     let data;
     switch (action.action) {
       case 'invite':
-        data = await inviteSupervisor(db, actor, action.email);
+        data = await inviteSupervisor(
+          db,
+          { ...actor, id: await yearOwner(db, actor.id, request.url) },
+          action.email,
+        );
         break;
       case 'claim':
         data = await claimSupervision(db, actor, action.code);
         break;
       case 'revoke':
-        data = await revokeSupervision(db, actor.id, action.id);
+        data = await revokeSupervision(db, await yearOwner(db, actor.id, request.url), action.id);
         break;
     }
     return NextResponse.json({ data }, { headers });

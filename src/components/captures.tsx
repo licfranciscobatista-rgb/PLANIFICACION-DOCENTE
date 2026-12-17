@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Check,
@@ -483,7 +484,7 @@ export function AttendanceSummaryPanel({
             </label>
             <a
               className="button primary"
-              href={`/api/registro?action=attendance-register-pdf&courseId=${encodeURIComponent(course.id)}`}
+              href={yearUrl(`/api/registro?action=attendance-register-pdf&courseId=${encodeURIComponent(course.id)}`)}
               download
             >
               Descargar registro PDF

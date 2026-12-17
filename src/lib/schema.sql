@@ -1,3 +1,4 @@
+SET LOCAL registro.migrating='yes';
 CREATE TABLE IF NOT EXISTS workspaces (
  owner_id text PRIMARY KEY CHECK (length(owner_id) BETWEEN 1 AND 200),
  created_at timestamptz NOT NULL DEFAULT now()
@@ -483,3 +484,127 @@ CREATE TABLE IF NOT EXISTS course_closing_archives (
   closed_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_course_closing_archives_owner ON course_closing_archives(owner_id, closed_at DESC);
+
+-- Legacy workspaces keep their identity. New years have a separate FK namespace.
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS school_year text NOT NULL DEFAULT '2026-2027';
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS teacher_owner text REFERENCES workspaces(owner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS teacher_year_unique ON workspaces(coalesce(teacher_owner,owner_id),school_year);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS school_year text NOT NULL DEFAULT '2026-2027';
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS closed_periods text[] NOT NULL DEFAULT '{}';
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS lifecycle_revision bigint NOT NULL DEFAULT 0;
+CREATE OR REPLACE FUNCTION assign_course_year() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ SELECT school_year INTO NEW.school_year FROM workspaces WHERE owner_id=NEW.owner_id;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS assign_course_year ON courses;
+CREATE TRIGGER assign_course_year BEFORE INSERT ON courses FOR EACH ROW EXECUTE FUNCTION assign_course_year();
+
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS school_year text NOT NULL DEFAULT '2026-2027';
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS archive_type text NOT NULL DEFAULT 'legacy';
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS source_revision bigint;
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS summary_json jsonb;
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS previous_archive_id uuid REFERENCES course_closing_archives(id);
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS created_by text;
+ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS integrity_signature text;
+-- Preserve independent historical custody if a teacher's workspace is removed.
+ALTER TABLE course_closing_archives DROP CONSTRAINT IF EXISTS course_closing_archives_owner_id_fkey;
+CREATE UNIQUE INDEX IF NOT EXISTS closing_version_unique ON course_closing_archives(owner_id,course_id,period,version) WHERE archive_type <> 'legacy';
+CREATE OR REPLACE FUNCTION keep_closing_document() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ RAISE EXCEPTION 'ARCHIVE_IMMUTABLE' USING ERRCODE='P0001';
+END $$;
+DROP TRIGGER IF EXISTS prevent_archive_change ON course_closing_archives;
+CREATE TRIGGER prevent_archive_change BEFORE UPDATE OR DELETE OR TRUNCATE ON course_closing_archives
+ FOR EACH STATEMENT EXECUTE FUNCTION keep_closing_document();
+
+CREATE INDEX IF NOT EXISTS attendance_by_course ON attendance(owner_id,course_id);
+CREATE INDEX IF NOT EXISTS grades_by_course ON grades(owner_id,course_id);
+CREATE INDEX IF NOT EXISTS quick_scores_by_course ON quick_grade_scores(owner_id,course_id);
+CREATE INDEX IF NOT EXISTS family_by_course ON family_messages(owner_id,course_id);
+CREATE INDEX IF NOT EXISTS resources_by_course ON teaching_resources(owner_id,course_id);
+
+-- Guard every write path, including imports and writes originating from quick capture.
+CREATE OR REPLACE FUNCTION guard_academic_record() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+ r jsonb; old_r jsonb; cid uuid; own text; p text; dt date; frozen boolean; locks text[];
+BEGIN
+ IF current_setting('registro.migrating',true)='yes' THEN RETURN NULL; END IF;
+ IF TG_OP <> 'INSERT' THEN old_r := to_jsonb(OLD); END IF;
+ IF TG_OP='DELETE' THEN r:=old_r; ELSE r:=to_jsonb(NEW); END IF;
+ own:=r->>'owner_id'; cid:=(r->>'course_id')::uuid; p:=coalesce(r->>'period',r->>'assessment_period');
+ IF TG_TABLE_NAME IN ('activity_criteria','grade_criterion_ratings','grades') THEN
+   SELECT course_id,period INTO cid,p FROM activities WHERE owner_id=own AND id=(r->>'activity_id')::uuid;
+ ELSIF TG_TABLE_NAME IN ('quick_grade_scores','quick_grade_columns') THEN
+   SELECT course_id,period INTO cid,p FROM quick_grade_batches WHERE owner_id=own AND id=(r->>'batch_id')::uuid;
+ ELSIF TG_TABLE_NAME='attendance' THEN
+   SELECT session_date INTO dt FROM class_sessions WHERE owner_id=own AND id=(r->>'session_id')::uuid;
+ ELSIF TG_TABLE_NAME IN ('class_sessions','scheduled_sessions') THEN
+   dt:=(r->>'session_date')::date;
+ END IF;
+ IF cid IS NULL THEN RETURN NULL; END IF;
+ IF current_setting('registro.purging',true)=cid::text THEN RETURN NULL; END IF;
+ IF TG_OP='UPDATE' AND (old_r->>'course_id' IS DISTINCT FROM r->>'course_id' OR old_r->>'owner_id' IS DISTINCT FROM own) THEN
+   RAISE EXCEPTION 'COURSE_LOCKED';
+ END IF;
+ SELECT archived,closed_periods INTO frozen,locks FROM courses WHERE id=cid AND owner_id=own FOR SHARE;
+ IF NOT FOUND OR frozen THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+ IF cardinality(locks)=0 THEN RETURN NULL; END IF;
+ IF 'ANUAL'=ANY(locks) OR p=ANY(locks) OR coalesce(old_r->>'period',old_r->>'assessment_period')=ANY(locks) THEN
+    RAISE EXCEPTION 'PERIOD_LOCKED';
+ END IF;
+ IF dt IS NOT NULL AND EXISTS(SELECT 1 FROM evaluation_plans e WHERE e.owner_id=own AND e.period=ANY(locks)
+   AND (dt BETWEEN (config->>'startDate')::date AND (config->>'endDate')::date
+        OR (old_r->>'session_date')::date BETWEEN (config->>'startDate')::date AND (config->>'endDate')::date))
+ THEN RAISE EXCEPTION 'PERIOD_LOCKED'; END IF;
+ IF TG_TABLE_NAME='student_recoveries' THEN
+   FOREACH p IN ARRAY locks LOOP
+     IF (old_r->('r'||lower(p))) IS DISTINCT FROM (CASE WHEN TG_OP='DELETE' THEN NULL ELSE r->('r'||lower(p)) END)
+       AND coalesce(old_r->>('r'||lower(p)),r->>('r'||lower(p))) IS NOT NULL THEN RAISE EXCEPTION 'PERIOD_LOCKED'; END IF;
+   END LOOP;
+ END IF;
+ RETURN NULL;
+END $$;
+DO $$
+DECLARE t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['students','class_sessions','scheduled_sessions','attendance','activities','grades','activity_criteria','grade_criterion_ratings','quick_grade_batches','quick_grade_columns','quick_grade_scores','period_scores','course_period_parts','course_sequence_plans','specific_competencies','student_followups','student_recoveries','family_messages','teaching_resources','daily_assessment_windows']
+ LOOP
+   EXECUTE format('DROP TRIGGER IF EXISTS course_guard ON %I',t);
+   EXECUTE format('CREATE TRIGGER course_guard AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION guard_academic_record()',t);
+ END LOOP;
+END $$;
+
+CREATE OR REPLACE FUNCTION guard_course_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='DELETE' THEN
+   IF current_setting('registro.purging',true) IS DISTINCT FROM OLD.id::text THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+   RETURN OLD;
+ END IF;
+ IF (OLD.archived OR 'ANUAL'=ANY(OLD.closed_periods)) AND
+   (to_jsonb(NEW)-ARRAY['archived','archived_at','lifecycle_revision','closed_periods']) IS DISTINCT FROM
+   (to_jsonb(OLD)-ARRAY['archived','archived_at','lifecycle_revision','closed_periods']) THEN
+    RAISE EXCEPTION 'COURSE_LOCKED';
+ END IF;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS guard_course_identity ON courses;
+CREATE TRIGGER guard_course_identity BEFORE UPDATE OR DELETE ON courses FOR EACH ROW EXECUTE FUNCTION guard_course_identity();
+
+-- The date range is shared by all courses. Moving its boundaries must not
+-- make attendance covered by an existing closure editable.
+CREATE OR REPLACE FUNCTION guard_closed_dates() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF current_setting('registro.migrating',true)='yes' THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' AND (OLD.config->>'startDate',OLD.config->>'endDate',OLD.period)
+    IS NOT DISTINCT FROM (NEW.config->>'startDate',NEW.config->>'endDate',NEW.period) THEN RETURN NEW; END IF;
+ IF EXISTS (SELECT 1 FROM courses WHERE owner_id=OLD.owner_id AND OLD.period=ANY(closed_periods))
+ THEN RAISE EXCEPTION 'PERIOD_LOCKED'; END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS guard_closed_dates ON evaluation_plans;
+CREATE TRIGGER guard_closed_dates BEFORE UPDATE OF config,period OR DELETE ON evaluation_plans FOR EACH ROW EXECUTE FUNCTION guard_closed_dates();
+
+SET LOCAL registro.migrating='no';

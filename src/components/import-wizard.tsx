@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useState } from 'react';
 import {
@@ -95,8 +96,8 @@ export default function ImportWizard({
         <div>
           <h1>Importación de datos</h1>
           <p className="muted">
-            Carga listas y registros desde Excel en tres pasos. Siempre verás una revisión antes
-            de guardar.
+            Carga listas y registros desde Excel en tres pasos. Siempre verás una revisión antes de
+            guardar.
           </p>
         </div>
       </div>
@@ -141,7 +142,9 @@ export default function ImportWizard({
           {step === 1 && (
             <div className="import-step-body">
               <h2>{selected.label}</h2>
-              {kind === 'roster' && <RosterWorkbookImportPanel courses={courses} onChange={onChange} />}
+              {kind === 'roster' && (
+                <RosterWorkbookImportPanel courses={courses} onChange={onChange} />
+              )}
               {kind === 'attendance' && course && (
                 <>
                   <label className="import-course">
@@ -226,7 +229,7 @@ export default function ImportWizard({
           </section>
           <section className="panel calendar-side-card" aria-labelledby="import-export">
             <h2 id="import-export">Exportación rápida</h2>
-            <a className="button secondary" href="/api/registro?action=export" download>
+            <a className="button secondary" href={yearUrl('/api/registro?action=export')} download>
               <Download size={16} aria-hidden="true" /> Respaldo completo
             </a>
             <button type="button" className="button secondary" onClick={onOpenExports}>

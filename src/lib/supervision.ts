@@ -86,7 +86,7 @@ export async function revokeSupervision(db: DBAdapter, ownerId: string, id: unkn
   return {};
 }
 
-export async function listSupervision(db: DBAdapter, actorId: string) {
+export async function listSupervision(db: DBAdapter, actorId: string, viewerId = actorId) {
   const outgoing = await db.query<{
     id: string;
     email: string;
@@ -101,7 +101,7 @@ export async function listSupervision(db: DBAdapter, actorId: string) {
   const incoming = await db.query<{ id: string; label: string; expiresAt: string }>(
     `SELECT id,owner_label AS label,access_expires_at::text AS "expiresAt" FROM supervision_access
      WHERE viewer_id=$1 AND revoked_at IS NULL AND access_expires_at>now() ORDER BY owner_label`,
-    [actorId],
+    [viewerId],
   );
   return { outgoing: outgoing.rows, incoming: incoming.rows };
 }
@@ -123,7 +123,7 @@ export async function readSupervision(db: DBAdapter, actorId: string, input: unk
     const ownerId = access.owner_id;
     const courses = (
       await tx.query<{ id: string; code: string; name: string }>(
-        'SELECT id,code,name FROM courses WHERE owner_id=$1 ORDER BY code',
+        'SELECT id,code,name FROM courses WHERE owner_id=$1 AND NOT archived ORDER BY code',
         [ownerId],
       )
     ).rows;

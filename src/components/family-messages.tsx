@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useMemo, useState } from 'react';
 import { Copy, FileText, Mail, MessageCircle, Plus, Send, Trash2 } from 'lucide-react';
@@ -237,7 +238,9 @@ export default function FamilyMessagesPanel({
                       <span
                         className={
                           'screen-chip ' +
-                          (message.status === 'enviado' ? 'screen-chip-success' : 'screen-chip-soft')
+                          (message.status === 'enviado'
+                            ? 'screen-chip-success'
+                            : 'screen-chip-soft')
                         }
                       >
                         {message.status === 'enviado' ? 'Enviado' : 'Borrador'}
@@ -249,7 +252,7 @@ export default function FamilyMessagesPanel({
                     <strong>{message.subject}</strong>
                     <small>
                       {message.studentId
-                        ? nameOf.get(message.studentId) ?? 'Estudiante'
+                        ? (nameOf.get(message.studentId) ?? 'Estudiante')
                         : 'Todas las familias del curso'}
                       {message.channel ? `, por ${message.channel}` : ''}
                     </small>
@@ -355,12 +358,14 @@ export default function FamilyMessagesPanel({
             {student && (
               <a
                 className="button secondary"
-                href={`/api/registro?${new URLSearchParams({
-                  action: 'student-family-pdf',
-                  courseId: draft.courseId,
-                  studentId: student.id,
-                  period: activePeriod,
-                }).toString()}`}
+                href={yearUrl(
+                  `/api/registro?${new URLSearchParams({
+                    action: 'student-family-pdf',
+                    courseId: draft.courseId,
+                    studentId: student.id,
+                    period: activePeriod,
+                  }).toString()}`,
+                )}
                 download
               >
                 <FileText size={16} aria-hidden="true" /> Informe para la familia

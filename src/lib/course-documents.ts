@@ -1,0 +1,372 @@
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import type { DBAdapter } from './db';
+import { payloadHash } from './engine';
+import {
+  AppError,
+  type ClosingMetadata,
+  type CourseClosingArchive,
+  type TeacherProfile,
+} from './model';
+import type { CourseAnnualRecoverySummary } from './recovery';
+import { formatReportTimestamp } from './school-clock';
+
+const fields = `id, course_id AS "courseId",course_code AS "courseCode",course_name AS "courseName",period,education_level AS "educationLevel",student_count AS "studentCount",sha256,closed_at AS "closedAt",school_year AS "schoolYear",archive_type AS "archiveType",version,previous_archive_id AS "previousArchiveId",source_revision::text AS "sourceRevision",created_by AS "createdBy", integrity_signature AS "integritySignature"`;
+export async function closingIndex(tx: DBAdapter, owner: string) {
+  return (
+    await tx.query<ClosingMetadata>(
+      `SELECT ${fields} FROM course_closing_archives WHERE owner_id=$1 ORDER BY closed_at DESC,id`,
+      [owner],
+    )
+  ).rows;
+}
+const hash = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+function signature(a: CourseClosingArchive, owner: string, withKey = true) {
+  const key = withKey && process.env.COURSE_ARCHIVE_SIGNING_KEY;
+  const { integritySignature, markdownContent, ...metadata } = a;
+  void integritySignature;
+  void markdownContent;
+  const digest = payloadHash({ owner, ...metadata, closedAt: new Date(a.closedAt).toISOString() });
+  return key
+    ? 'hmac:' + createHmac('sha256', key).update(digest).digest('hex')
+    : 'sha256:' + digest;
+}
+export async function documents(tx: DBAdapter, owner: string, id?: string) {
+  const rows = (
+    await tx.query<CourseClosingArchive>(
+      `SELECT ${fields},markdown_content AS "markdownContent",summary_json AS summary FROM course_closing_archives WHERE owner_id=$1 ${id ? 'AND id=$2' : ''} ORDER BY closed_at DESC,id`,
+      id ? [owner, id] : [owner],
+    )
+  ).rows;
+  if (id && !rows.length) throw new AppError(404, 'No se encontró el documento.');
+  for (const a of rows) {
+    const unsigned = a.integritySignature?.startsWith('sha256:');
+    if (
+      hash(a.markdownContent) !== a.sha256 ||
+      (a.archiveType !== 'legacy' && signature(a, owner, !unsigned) !== a.integritySignature)
+    )
+      throw new AppError(
+        409,
+        'El acta ' +
+          a.id +
+          ' no supera la verificación de integridad. Se conserva el original para revisión.',
+      );
+  }
+  return rows;
+}
+export type LockedCourse = {
+  id: string;
+  code: string;
+  name: string;
+  education_level: string | null;
+  grade_level: string;
+  section: string;
+  subject: string;
+  shift: string;
+  school_year: string;
+  archived: boolean;
+  closed_periods: string[];
+  lifecycle_revision: string;
+  archived_at: string | null;
+};
+export async function lockCourse(tx: DBAdapter, owner: string, id: string) {
+  const row = (
+    await tx.query<LockedCourse>('SELECT * FROM courses WHERE owner_id=$1 AND id=$2 FOR UPDATE', [
+      owner,
+      id,
+    ])
+  ).rows[0];
+  if (!row) throw new AppError(404, 'Curso no encontrado.');
+  return row;
+}
+export async function impact(tx: DBAdapter, owner: string, id: string) {
+  const row = (
+    await tx.query<Record<string, number>>(
+      `SELECT
+ (SELECT count(*)::int FROM students WHERE owner_id=$1 AND course_id=$2) AS estudiantes,
+ (SELECT count(*)::int FROM activities WHERE owner_id=$1 AND course_id=$2) AS actividades,
+ (SELECT count(*)::int FROM specific_competencies WHERE owner_id=$1 AND course_id=$2) AS competencias,
+ (SELECT count(*)::int FROM quick_grade_scores WHERE owner_id=$1 AND course_id=$2) AS notas_rapidas,
+ (SELECT count(*)::int FROM period_scores WHERE owner_id=$1 AND course_id=$2) AS notas_periodo,
+ (SELECT count(*)::int FROM teacher_timetables t CROSS JOIN LATERAL jsonb_array_elements(t.entries) e WHERE t.owner_id=$1 AND e->>'courseId'=($2::uuid)::text) AS bloques,
+ (SELECT count(*)::int FROM class_sessions WHERE owner_id=$1 AND course_id=$2) AS clases,
+ (SELECT count(*)::int FROM attendance WHERE owner_id=$1 AND course_id=$2) AS asistencias,
+ (SELECT count(*)::int FROM grades WHERE owner_id=$1 AND course_id=$2) AS calificaciones,
+ (SELECT count(*)::int FROM quick_grade_batches WHERE owner_id=$1 AND course_id=$2) AS matrices,
+ (SELECT count(*)::int FROM student_recoveries WHERE owner_id=$1 AND course_id=$2) AS recuperaciones,
+ (SELECT count(*)::int FROM student_followups WHERE owner_id=$1 AND course_id=$2) AS seguimientos,
+ (SELECT count(*)::int FROM family_messages WHERE owner_id=$1 AND course_id=$2) AS mensajes,
+ (SELECT count(*)::int FROM teaching_resources WHERE owner_id=$1 AND course_id=$2) AS recursos,
+ (SELECT count(*)::int FROM course_sequence_plans WHERE owner_id=$1 AND course_id=$2) AS planes,
+ (SELECT count(*)::int FROM scheduled_sessions WHERE owner_id=$1 AND course_id=$2) AS sesiones,
+ (SELECT count(*)::int FROM daily_assessment_windows WHERE owner_id=$1 AND course_id=$2) AS ventanas,
+ (SELECT count(*)::int FROM course_period_parts WHERE owner_id=$1 AND course_id=$2) AS partes`,
+      [owner, id],
+    )
+  ).rows[0];
+  return row;
+}
+export function retentionMessage(c: LockedCourse, counts: Record<string, number>) {
+  if (!Object.values(counts).some(Boolean)) return '';
+  if (!c.archived || !c.archived_at) return 'Archiva primero el curso para proteger sus datos.';
+  const days = process.env.COURSE_RETENTION_DAYS;
+  if (!days || !/^\d{1,5}$/.test(days))
+    return 'La conservación de cursos con datos es indefinida hasta que la institución configure un plazo.';
+  const until = new Date(new Date(c.archived_at).getTime() + Number(days) * 86400000);
+  return Date.now() < until.getTime()
+    ? 'Conservación obligatoria hasta ' + formatReportTimestamp(until)
+    : '';
+}
+function cell(v: unknown) {
+  return String(v ?? '—')
+    .replace(/[\r\n|]/g, ' ')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+export async function assemble(
+  tx: DBAdapter,
+  owner: string,
+  c: LockedCourse,
+  teacher: TeacherProfile,
+  recovery: CourseAnnualRecoverySummary,
+  period: string,
+  reason: string,
+) {
+  const slice = period.startsWith('P');
+  const type = slice ? 'period' : period === 'ANUAL' ? 'annual' : 'backup';
+  const plans = (
+    await tx.query<{ period: string; config: { startDate: string; endDate: string } }>(
+      'SELECT period,config FROM evaluation_plans WHERE owner_id=$1 AND ($2::text IS NULL OR period=$2) ORDER BY period',
+      [owner, slice ? period : null],
+    )
+  ).rows;
+  if (slice && !plans.length)
+    throw new AppError(409, 'Configura las fechas del período antes de cerrar.');
+  const from = slice ? plans[0].config.startDate : null,
+    to = slice ? plans[0].config.endDate : null;
+  const attendance = (
+    await tx.query<{ student_id: string; status: string; n: number }>(
+      `SELECT a.student_id,a.status,count(*)::int AS n FROM attendance a JOIN class_sessions s ON s.id=a.session_id AND s.owner_id=a.owner_id WHERE a.owner_id=$1 AND a.course_id=$2 AND ($3::date IS NULL OR s.session_date BETWEEN $3 AND $4) GROUP BY a.student_id,a.status`,
+      [owner, c.id, from, to],
+    )
+  ).rows;
+  const participants = (
+    await tx.query<{ id: string; external_id: string }>(
+      'SELECT id,external_id FROM students WHERE owner_id=$1 AND course_id=$2',
+      [owner, c.id],
+    )
+  ).rows;
+  const activities = (
+    await tx.query(
+      'SELECT id,title,period,indicator,competency,max_points,scoring_mode FROM activities WHERE owner_id=$1 AND course_id=$2 AND ($3::text IS NULL OR period=$3) AND active_for_grading ORDER BY period,activity_date,id',
+      [owner, c.id, slice ? period : null],
+    )
+  ).rows;
+  const rows = recovery.rows.map((r) => {
+    const periods = r.periods.filter((p) => !slice || p.period === period);
+    return {
+      student: r.student,
+      matricula: participants.find((s) => s.id === r.student.id)?.external_id,
+      periods,
+      marks: Object.fromEntries(
+        attendance
+          .filter((a) => a.student_id === r.student.id)
+          .map((a) => [a.status || 'pendiente', a.n]),
+      ),
+      ...(!slice
+        ? {
+            final: r.finalLabel,
+            status: r.statusLabel,
+            provisional: r.annualProvisional,
+            completivo: r.completivoFinal,
+            extraordinario: r.extraordinarioFinal,
+            attendance: r.attendancePercent,
+          }
+        : {}),
+    };
+  });
+  const pending = rows.filter(
+    (r) =>
+      r.student.active &&
+      (r.periods.some((p) => p.effective === null || p.inProgress) || (!slice && r.provisional)),
+  );
+  const latest = (
+    await tx.query<{ id: string; version: number }>(
+      `SELECT id,version FROM course_closing_archives WHERE owner_id=$1 AND course_id=$2 AND period=$3 ORDER BY version DESC,closed_at DESC LIMIT 1`,
+      [owner, c.id, period],
+    )
+  ).rows[0];
+  const actor = String(
+    (
+      await tx.query(
+        'SELECT coalesce(teacher_owner,owner_id) AS actor FROM workspaces WHERE owner_id=$1',
+        [owner],
+      )
+    ).rows[0].actor,
+  );
+  const id = randomUUID(),
+    now = new Date(),
+    version = (latest?.version ?? 0) + 1;
+  const title =
+    type === 'backup'
+      ? 'Respaldo preventivo · sin certificación'
+      : slice
+        ? 'Cierre de período ' + period
+        : 'Cierre anual';
+  const lines = [
+    '# ' + title + ' · ' + cell(c.code) + ' — ' + cell(c.name),
+    '',
+    'Documento interno de apoyo al Registro de Grado.',
+    '',
+    '- Identificador: ' + id + ' · Versión ' + version,
+    '- Año escolar: ' + c.school_year + ' · Emitido: ' + formatReportTimestamp(now),
+    '- Centro: ' + cell(teacher.schoolName) + ' · Código: ' + cell(teacher.schoolCode),
+    '- Regional / Distrito: ' + cell(teacher.regional) + ' / ' + cell(teacher.district),
+    '- Docente: ' + cell(teacher.fullName) + ' · Responsable: ' + actor,
+    '- Nivel: ' +
+      cell(c.education_level) +
+      ' · Grado: ' +
+      cell(c.grade_level) +
+      ' · Sección: ' +
+      cell(c.section),
+    '- Asignatura: ' + cell(c.subject) + ' · Jornada: ' + cell(c.shift),
+    '- Cortes: ' +
+      plans
+        .map((p) => p.period + ' (' + p.config.startDate + ' a ' + p.config.endDate + ')')
+        .join(', '),
+    '- Escala: ' +
+      (recovery.qualitativeOnly
+        ? 'Cualitativa'
+        : recovery.scaleType + ' · Mínimo ' + recovery.passingScore),
+    '- Matrícula: ' + rows.length + ' · Pendientes: ' + pending.length,
+    '- Versión anterior: ' +
+      (latest?.id ?? '—') +
+      ' · Motivo: ' +
+      cell(reason || 'Emisión inicial'),
+    '',
+    '## Resultados por estudiante',
+    '',
+    '| N.º | Matrícula | Estudiante | Evaluación y recuperación | Marcas por bloque P/A/T/E/R |' +
+      (slice ? '' : ' CF | Situación | Completivo | Extraordinario | Asistencia |'),
+    '| --- | --- | --- | --- | --- |' + (slice ? '' : ' --- | --- | --- | --- | --- |'),
+  ];
+  for (const r of rows) {
+    const grades = r.periods
+      .map(
+        (p) => p.period + ' ' + p.label + (p.recovery === null ? '' : ' (RP ' + p.recovery + ')'),
+      )
+      .join(' · ');
+    lines.push(
+      '| ' +
+        [
+          r.student.number,
+          r.matricula || r.student.id,
+          r.student.name + (r.student.active ? '' : ' (inactivo)'),
+          grades,
+          ['P', 'A', 'T', 'E', 'R'].map((k) => r.marks[k] ?? 0).join('/'),
+          ...(slice
+            ? []
+            : [
+                r.final,
+                r.status,
+                r.completivo,
+                r.extraordinario,
+                r.attendance == null ? '—' : r.attendance + '%',
+              ]),
+        ]
+          .map(cell)
+          .join(' | ') +
+        ' |',
+    );
+  }
+  lines.push('', '## Competencias');
+  for (const r of rows)
+    for (const p of r.periods)
+      if (p.competencies.length)
+        lines.push(
+          '- ' +
+            r.student.number +
+            ' · ' +
+            p.period +
+            ' · ' +
+            p.competencies
+              .map((v) => cell(v.label) + ' ' + (v.effective ?? 'Pendiente'))
+              .join(', '),
+        );
+  lines.push(
+    '',
+    '## Evidencias e indicadores',
+    ...activities.map(
+      (a) =>
+        '- ' + [a.period, a.title, a.indicator, a.competency, a.max_points].map(cell).join(' · '),
+    ),
+    '',
+    'Revisión de coordinación: __________________    Fecha: __________',
+  );
+  const markdownContent = lines.join('\n');
+  const a: CourseClosingArchive = {
+    id,
+    courseId: c.id,
+    courseCode: c.code,
+    courseName: c.name,
+    schoolYear: c.school_year,
+    period,
+    educationLevel: c.education_level,
+    studentCount: rows.length,
+    archiveType: type,
+    previousArchiveId: latest?.id ?? null,
+    version,
+    createdBy: actor,
+    sourceRevision: String(c.lifecycle_revision),
+    closedAt: now.toISOString(),
+    sha256: hash(markdownContent),
+    integritySignature: null,
+    markdownContent,
+    summary: JSON.parse(
+      JSON.stringify({
+        format: 1,
+        plans,
+        rows,
+        activities,
+        reason,
+        teacher,
+        grade: c.grade_level,
+        section: c.section,
+        subject: c.subject,
+        shift: c.shift,
+      }),
+    ),
+  };
+  a.integritySignature = signature(a, owner);
+  return {
+    document: a,
+    pending: pending.length,
+    active: rows.filter((r) => r.student.active).length,
+  };
+}
+export async function storeDocument(tx: DBAdapter, owner: string, a: CourseClosingArchive) {
+  await tx.query(
+    `INSERT INTO course_closing_archives(id,owner_id,course_id,course_code,course_name,period,education_level,student_count,markdown_content,sha256,closed_at,school_year,archive_type,version,source_revision,summary_json,previous_archive_id,created_by,integrity_signature)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19)`,
+    [
+      a.id,
+      owner,
+      a.courseId,
+      a.courseCode,
+      a.courseName,
+      a.period,
+      a.educationLevel,
+      a.studentCount,
+      a.markdownContent,
+      a.sha256,
+      a.closedAt,
+      a.schoolYear,
+      a.archiveType,
+      a.version,
+      a.sourceRevision,
+      JSON.stringify(a.summary),
+      a.previousArchiveId,
+      a.createdBy,
+      a.integritySignature,
+    ],
+  );
+}

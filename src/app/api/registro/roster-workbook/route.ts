@@ -1,3 +1,4 @@
+import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessError, demoMode, requireOwner } from '@/lib/auth';
 import { getDatabase } from '@/lib/db';
@@ -34,7 +35,7 @@ function serviceOptions() {
 
 export async function POST(request: NextRequest) {
   try {
-    const owner = await requireOwner();
+    const owner = await yearOwner(await getDatabase(), await requireOwner(), request.url);
     const origin = request.headers.get('origin');
     const expected = new URL(process.env.APP_URL || request.url).origin;
     if (!origin || origin !== expected)

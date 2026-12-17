@@ -23,11 +23,11 @@ export async function apiGet<T>(
     action,
     ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])),
   });
-  return result<T>(await fetch('/api/registro?' + query, { cache: 'no-store', signal }));
+  return result<T>(await fetch(yearUrl('/api/registro?' + query), { cache: 'no-store', signal }));
 }
 export async function apiPost<T>(action: string, input: unknown) {
   return result<T>(
-    await fetch('/api/registro', {
+    await fetch(yearUrl('/api/registro'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, input }),
@@ -95,4 +95,14 @@ export function formatDate(date: string) {
 }
 export function errorText(e: unknown) {
   return e instanceof Error ? e.message : 'No se pudo conectar. El borrador sigue disponible.';
+}
+
+// Keep the chosen school year local to this tab, including downloads and imports.
+export function yearUrl(path: string) {
+  const year =
+    typeof window === 'undefined'
+      ? null
+      : new URLSearchParams(window.location.search).get('schoolYear');
+  if (!year) return path;
+  return path + (path.includes('?') ? '&' : '?') + 'schoolYear=' + encodeURIComponent(year);
 }

@@ -89,9 +89,12 @@ export interface Course {
   shift?: import('./minerd').SchoolShiftKey | null;
   evaluationProfile?: import('./evaluation-profile').EvaluationProfileConfig | null;
   archived?: boolean;
+  schoolYear?: string;
+  closedPeriods?: string[];
   archivedAt?: string | null;
   students: Student[];
 }
+export type ClosingMetadata = Omit<CourseClosingArchive, 'markdownContent' | 'summary'>;
 export interface CourseClosingArchive {
   id: string;
   courseId: string | null;
@@ -100,6 +103,14 @@ export interface CourseClosingArchive {
   period: string;
   educationLevel: string | null;
   studentCount: number;
+  schoolYear: string;
+  archiveType: 'legacy' | 'period' | 'annual' | 'backup';
+  version: number;
+  previousArchiveId: string | null;
+  sourceRevision: string | null;
+  createdBy: string | null;
+  integritySignature: string | null;
+  summary?: unknown;
   markdownContent: string;
   sha256: string;
   closedAt: string;
@@ -651,7 +662,8 @@ export interface Bootstrap {
   isAdmin?: boolean;
   courses: Course[];
   archivedCourses?: Course[];
-  closingArchives?: CourseClosingArchive[];
+  closingArchives?: ClosingMetadata[];
+  schoolYears?: string[];
   activities: Activity[];
   plan: EvaluationPlan;
   plans: EvaluationPlan[];

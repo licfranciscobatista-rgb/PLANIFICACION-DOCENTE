@@ -1,4 +1,5 @@
 'use client';
+import { yearUrl } from '@/lib/client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
@@ -27,7 +28,7 @@ async function sendRosterWorkbook(file: File, mode: 'preview' | 'import') {
   const form = new FormData();
   form.append('file', file);
   form.append('mode', mode);
-  const response = await fetch('/api/registro/roster-workbook', {
+  const response = await fetch(yearUrl('/api/registro/roster-workbook'), {
     method: 'POST',
     body: form,
     cache: 'no-store',
