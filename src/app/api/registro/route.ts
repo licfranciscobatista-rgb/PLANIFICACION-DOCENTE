@@ -118,6 +118,9 @@ export async function GET(req: NextRequest) {
           Number(q.get('block') || 1),
         );
         break;
+      case 'attendance-alerts':
+        data = await service.attendanceAlerts(owner);
+        break;
       case 'register-summary':
         data = await service.registerSummary(owner, q.get('courseId') || '');
         break;

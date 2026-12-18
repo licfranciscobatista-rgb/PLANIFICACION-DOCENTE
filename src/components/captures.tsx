@@ -39,6 +39,12 @@ import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
 import { activityDateLabel, activityMethodLabel } from '@/lib/activity-labels';
 import { quickCaptureEnabled } from '@/lib/evaluation-profile';
 import { getEducationLevelSpec } from '@/lib/minerd';
+import {
+  ATTENDANCE_MINIMUM,
+  attendanceAlertCounts,
+  attendanceAlerts,
+  attendanceLevel,
+} from '@/lib/attendance-alerts';
 import { scaleLabel } from '@/lib/profile-grade';
 import {
   lpiCodeFromScore,
@@ -409,6 +415,13 @@ export function AttendanceSummaryPanel({
     return `${day}/${month}/${year}`;
   };
   const monthDay = (value: string) => value.split('-')[2] ?? '';
+  const yearPercent = new Map(
+    (data?.rows ?? []).map((row) => [row.student.id, row.attendancePercent] as const),
+  );
+  const riskAlerts = data
+    ? attendanceAlerts([{ courseId: course.id, courseCode: course.code, rows: data.rows }])
+    : [];
+  const riskCounts = attendanceAlertCounts(riskAlerts);
   if (!data)
     return (
       <>
@@ -490,6 +503,31 @@ export function AttendanceSummaryPanel({
               Descargar registro PDF
             </a>
           </div>
+          {riskAlerts.length > 0 && (
+            <div
+              className={`attendance-risk-banner no-print attendance-risk-${riskCounts.critica ? 'critica' : 'seguimiento'}`}
+              role="status"
+            >
+              <p>
+                {riskCounts.critica > 0 && (
+                  <strong>
+                    {riskCounts.critica}{' '}
+                    {riskCounts.critica === 1 ? 'estudiante tiene' : 'estudiantes tienen'} menos
+                    de {ATTENDANCE_MINIMUM} % de asistencia en el año, el mínimo para aprobar.
+                  </strong>
+                )}{' '}
+                {riskCounts.seguimiento > 0 &&
+                  `${riskCounts.seguimiento} ${riskCounts.seguimiento === 1 ? 'está' : 'están'} entre ${ATTENDANCE_MINIMUM} % y 85 %, en seguimiento.`}
+              </p>
+              <ul>
+                {riskAlerts.map((alert) => (
+                  <li key={alert.studentId} className={`attendance-level-${alert.level}`}>
+                    {String(alert.number).padStart(2, '0')} {alert.name}, {alert.percent} %
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {selectedMonth ? (
             <>
               <div className="table-wrap monthly-register-table-wrap">
@@ -507,6 +545,9 @@ export function AttendanceSummaryPanel({
                       </th>
                       <th rowSpan={2}>T</th>
                       <th rowSpan={2}>%</th>
+                      <th rowSpan={2} className="no-print" title="Asistencia acumulada del año">
+                        Año
+                      </th>
                     </tr>
                     <tr>
                       {selectedMonth.slots.map((slot, index) => (
@@ -543,11 +584,30 @@ export function AttendanceSummaryPanel({
                         <td>
                           {row.attendancePercent === null ? '—' : row.attendancePercent + '%'}
                         </td>
+                        {(() => {
+                          const percent = yearPercent.get(row.student.id) ?? null;
+                          const level = attendanceLevel(percent);
+                          return (
+                            <td
+                              className={
+                                'no-print attendance-year-cell' +
+                                (level ? ' attendance-level-' + level : '')
+                              }
+                            >
+                              {percent === null ? 'Pend.' : percent + '%'}
+                            </td>
+                          );
+                        })()}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              <p className="monthly-register-legend no-print">
+                Año = asistencia acumulada desde el inicio del año escolar. En rojo, menos de{' '}
+                {ATTENDANCE_MINIMUM} %, el mínimo MINERD para aprobar; en amarillo, de{' '}
+                {ATTENDANCE_MINIMUM} % a menos de 85 %. Esta columna no sale en el registro impreso.
+              </p>
               <p className="monthly-register-legend">
                 P = presente, A = ausencia, T = tardanza, E = excusa, R = retiro voluntario
                 desde esa fecha. Si un estudiante asistió a un bloque y faltó a otro el mismo día,

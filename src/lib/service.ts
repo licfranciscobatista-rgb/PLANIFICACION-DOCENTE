@@ -141,6 +141,7 @@ import {
   type EvaluationProfile,
 } from './evaluation-profile';
 import { defaultTeacherProfile, normalizeTeacherBlockTimes, profileFields } from './teacher-config';
+import { attendanceAlerts, type AttendanceAlert } from './attendance-alerts';
 
 type Row = Record<string, unknown>;
 const uid = z.string().uuid();
@@ -4111,6 +4112,21 @@ export class RegistroService {
     await this.requireCourse(ownerId, courseId);
     return this.attendanceView(ownerId, courseId, date, block, this.db);
   }
+  /** Estudiantes con asistencia acumulada bajo 85 % en los cursos activos. */
+  async attendanceAlerts(ownerId: string): Promise<AttendanceAlert[]> {
+    await this.ensureOwner(ownerId);
+    const courses = await this.db.query(
+      'SELECT id,code FROM courses WHERE owner_id=$1 AND NOT archived ORDER BY code',
+      [ownerId],
+    );
+    const sources = [];
+    for (const course of courses.rows) {
+      const summary = await this.registerSummary(ownerId, str(course.id));
+      sources.push({ courseId: str(course.id), courseCode: str(course.code), rows: summary.rows });
+    }
+    return attendanceAlerts(sources);
+  }
+
   async registerSummary(ownerId: string, courseId: string): Promise<CourseRegisterSummary> {
     await this.ensureOwner(ownerId);
     const c = await this.requireCourse(ownerId, courseId);

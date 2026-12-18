@@ -81,6 +81,7 @@ import ActivityBoard from './activity-board';
 import ObservationsPanel from './observations';
 import FamilyMessagesPanel from './family-messages';
 import AccountsAdmin from './accounts-admin';
+import AttendanceRiskPanel from './attendance-risk';
 import ResourceLibrary from './resource-library';
 import ImportWizard from './import-wizard';
 import ParticipationCards from './participation-cards';
@@ -2078,6 +2079,7 @@ function Home({
         </section>
       )}
       <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
+      <AttendanceRiskPanel onOpenCourse={(id) => go('attendance-summary', id)} />
       <OnboardingChecklist data={data} go={go} scheduleConfigured={scheduleConfigured} />
       <div className="metrics home-metrics">
         <button
