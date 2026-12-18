@@ -11,7 +11,10 @@ import {
 
 const VISIBLE = 6;
 
-/** Aviso en Inicio con los estudiantes cerca o por debajo del 80 % de asistencia. */
+/**
+ * Aviso en Inicio con los estudiantes que faltaron mucho en el último mes con clases.
+ * No juzga el curso completo: el 80 % del año se decide al cierre.
+ */
 export default function AttendanceRiskPanel({
   onOpenCourse,
 }: {
@@ -22,6 +25,8 @@ export default function AttendanceRiskPanel({
   if (!alerts.length) return null;
   const counts = attendanceAlertCounts(alerts);
   const courses = [...new Map(alerts.map((alert) => [alert.courseId, alert.courseCode])).entries()];
+  const monthLabels = [...new Set(alerts.map((alert) => alert.monthLabel))];
+  const oneMonth = monthLabels.length === 1 ? monthLabels[0] : null;
   return (
     <section
       className={`panel attendance-risk-panel attendance-risk-${counts.critica ? 'critica' : 'seguimiento'}`}
@@ -30,12 +35,15 @@ export default function AttendanceRiskPanel({
       <div className="attendance-risk-heading">
         <TriangleAlert size={18} aria-hidden="true" />
         <div>
-          <h2 id="attendance-risk-title">Asistencia en riesgo</h2>
+          <h2 id="attendance-risk-title">
+            Asistencia baja{oneMonth ? ` en ${oneMonth}` : ' este mes'}
+          </h2>
           <p>
             {counts.critica > 0 &&
-              `${counts.critica} ${counts.critica === 1 ? 'estudiante' : 'estudiantes'} bajo ${ATTENDANCE_MINIMUM} %, el mínimo para aprobar. `}
+              `${counts.critica} ${counts.critica === 1 ? 'estudiante' : 'estudiantes'} bajo ${ATTENDANCE_MINIMUM} %. `}
             {counts.seguimiento > 0 &&
-              `${counts.seguimiento} en seguimiento, entre ${ATTENDANCE_MINIMUM} % y 85 %.`}
+              `${counts.seguimiento} entre ${ATTENDANCE_MINIMUM} % y 85 %. `}
+            Es la asistencia del mes, no la nota del curso: el 80 % del año se decide al cierre.
           </p>
         </div>
       </div>
@@ -46,12 +54,13 @@ export default function AttendanceRiskPanel({
               type="button"
               className={`attendance-risk-item attendance-level-${alert.level}`}
               onClick={() => onOpenCourse(alert.courseId)}
-              aria-label={`${alert.name}, ${alert.courseCode}: ${alert.percent} % de asistencia, ${attendanceLevelLabel(alert.level)}, ${alert.missed} faltas. Abrir el registro mensual.`}
+              aria-label={`${alert.name}, ${alert.courseCode}: ${alert.percent} % de asistencia en ${alert.monthLabel}, ${attendanceLevelLabel(alert.level)}, ${alert.missed} faltas. Abrir el registro mensual.`}
             >
               <strong>{alert.percent} %</strong>
               <span>{alert.name}</span>
               <small>
                 {alert.courseCode}, {alert.missed} {alert.missed === 1 ? 'falta' : 'faltas'}
+                {oneMonth ? '' : ` en ${alert.monthLabel}`}
               </small>
             </button>
           </li>

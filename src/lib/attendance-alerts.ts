@@ -27,6 +27,8 @@ export interface AttendanceCounts {
   pending: number;
   /** Clases impartidas antes de un retiro (las marcas R no cuentan). */
   sessions: number;
+  /** Clases marcadas necesarias para dar un nivel; por defecto ATTENDANCE_MIN_CLASSES. */
+  minimum?: number;
 }
 
 export interface AttendanceStanding {
@@ -54,13 +56,16 @@ export function attendanceStanding(counts: AttendanceCounts): AttendanceStanding
     marked,
     pending: counts.pending,
     missed: counts.absent + counts.excused + lateAbsences,
-    level: marked >= ATTENDANCE_MIN_CLASSES ? attendanceLevel(percent) : null,
+    level: marked >= (counts.minimum ?? ATTENDANCE_MIN_CLASSES) ? attendanceLevel(percent) : null,
   };
 }
 
 export interface AttendanceAlert {
   courseId: string;
   courseCode: string;
+  /** Mes juzgado, AAAA-MM, y su nombre para mostrar. */
+  monthKey: string;
+  monthLabel: string;
   studentId: string;
   number: number;
   name: string;
@@ -71,40 +76,101 @@ export interface AttendanceAlert {
   level: Exclude<AttendanceLevel, 'bien'>;
 }
 
+/** Un mes necesita al menos una semana de clases marcadas para que el porcentaje diga algo. */
+export const ATTENDANCE_MIN_MONTH_DAYS = 4;
+
+export interface MonthAttendanceRow {
+  student: { id: string; number: number; name: string; active?: boolean };
+  present: number;
+  absent: number;
+  late: number;
+  excused: number;
+  withdrawn: number;
+  pending: number;
+}
+
+export interface MonthAttendance {
+  key: string;
+  label: string;
+  /** Días con clase impartida en el mes. */
+  taught: number;
+  rows: MonthAttendanceRow[];
+}
+
+/**
+ * Asistencia de un mes, por día trabajado como el registro oficial. Solo juzga
+ * ese mes: el 80 % del curso se decide al cierre del año, con todas sus clases.
+ */
+export function monthStanding(month: Pick<MonthAttendance, 'taught'>, row: MonthAttendanceRow) {
+  return attendanceStanding({
+    present: row.present,
+    absent: row.absent,
+    late: row.late,
+    excused: row.excused,
+    pending: row.pending,
+    sessions: Math.max(0, month.taught - row.withdrawn),
+    minimum: ATTENDANCE_MIN_MONTH_DAYS,
+  });
+}
+
+/** El mes más reciente, hasta hoy, con días suficientes; si ninguno llega, el último con clases. */
+export function monthToJudge<T extends MonthAttendance>(months: T[], today: string): T | null {
+  const past = months
+    .filter((month) => month.taught > 0 && month.key <= today.slice(0, 7))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  return (
+    [...past].reverse().find((month) => month.taught >= ATTENDANCE_MIN_MONTH_DAYS) ??
+    past.at(-1) ??
+    null
+  );
+}
+
+export function monthAlerts(
+  course: { courseId: string; courseCode: string },
+  month: MonthAttendance,
+): AttendanceAlert[] {
+  const alerts: AttendanceAlert[] = [];
+  for (const row of month.rows) {
+    if (row.student.active === false) continue;
+    const standing = monthStanding(month, row);
+    if (standing.level !== 'critica' && standing.level !== 'seguimiento') continue;
+    alerts.push({
+      ...course,
+      monthKey: month.key,
+      monthLabel: month.label,
+      studentId: row.student.id,
+      number: row.student.number,
+      name: row.student.name,
+      percent: standing.percent!,
+      marked: standing.marked,
+      pending: standing.pending,
+      missed: standing.missed,
+      level: standing.level,
+    });
+  }
+  return alerts;
+}
+
 export interface AttendanceAlertSource {
   courseId: string;
   courseCode: string;
-  rows: (AttendanceCounts & {
-    student: { id: string; number: number; name: string; active?: boolean };
-  })[];
+  months: MonthAttendance[];
 }
 
-/** Estudiantes activos con asistencia acumulada bajo 85 %, los más bajos primero. */
-export function attendanceAlerts(sources: AttendanceAlertSource[]): AttendanceAlert[] {
-  const alerts: AttendanceAlert[] = [];
-  for (const source of sources) {
-    for (const row of source.rows) {
-      if (row.student.active === false) continue;
-      const standing = attendanceStanding(row);
-      if (standing.level !== 'critica' && standing.level !== 'seguimiento') continue;
-      alerts.push({
-        courseId: source.courseId,
-        courseCode: source.courseCode,
-        studentId: row.student.id,
-        number: row.student.number,
-        name: row.student.name,
-        percent: standing.percent!,
-        marked: standing.marked,
-        pending: standing.pending,
-        missed: standing.missed,
-        level: standing.level,
-      });
-    }
-  }
-  return alerts.sort(
-    (a, b) =>
-      a.percent - b.percent || a.courseCode.localeCompare(b.courseCode) || a.number - b.number,
-  );
+/** Estudiantes activos bajo 85 % en el último mes con clases de cada curso, los más bajos primero. */
+export function attendanceAlerts(
+  sources: AttendanceAlertSource[],
+  today: string,
+): AttendanceAlert[] {
+  return sources
+    .flatMap((source) => {
+      const month = monthToJudge(source.months, today);
+      return month ? monthAlerts(source, month) : [];
+    })
+    .sort(
+      (a, b) =>
+        a.percent - b.percent || a.courseCode.localeCompare(b.courseCode) || a.number - b.number,
+    );
 }
 
 export function attendanceAlertCounts(alerts: AttendanceAlert[]) {
@@ -116,7 +182,7 @@ export function attendanceAlertCounts(alerts: AttendanceAlert[]) {
 
 export const attendanceLevelLabel = (level: AttendanceLevel) =>
   level === 'critica'
-    ? `bajo el mínimo de ${ATTENDANCE_MINIMUM} %`
+    ? `bajo ${ATTENDANCE_MINIMUM} %`
     : level === 'seguimiento'
       ? 'en seguimiento'
       : 'al día';

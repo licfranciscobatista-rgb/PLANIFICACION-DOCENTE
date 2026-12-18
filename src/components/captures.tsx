@@ -41,11 +41,12 @@ import { quickCaptureEnabled } from '@/lib/evaluation-profile';
 import { getEducationLevelSpec } from '@/lib/minerd';
 import {
   ATTENDANCE_MINIMUM,
-  ATTENDANCE_MIN_CLASSES,
+  ATTENDANCE_MIN_MONTH_DAYS,
   attendanceAlertCounts,
-  attendanceAlerts,
   attendanceLevelLabel,
   attendanceStanding,
+  monthAlerts,
+  monthStanding,
 } from '@/lib/attendance-alerts';
 import { scaleLabel } from '@/lib/profile-grade';
 import {
@@ -420,8 +421,9 @@ export function AttendanceSummaryPanel({
   const yearStanding = new Map(
     (data?.rows ?? []).map((row) => [row.student.id, attendanceStanding(row)] as const),
   );
-  const riskAlerts = data
-    ? attendanceAlerts([{ courseId: course.id, courseCode: course.code, rows: data.rows }])
+  // La alerta juzga el mes elegido, no el curso: el 80 % del año se decide al cierre.
+  const riskAlerts = selectedMonth
+    ? monthAlerts({ courseId: course.id, courseCode: course.code }, selectedMonth)
     : [];
   const riskCounts = attendanceAlertCounts(riskAlerts);
   if (!data)
@@ -514,12 +516,16 @@ export function AttendanceSummaryPanel({
                 {riskCounts.critica > 0 && (
                   <strong>
                     {riskCounts.critica}{' '}
-                    {riskCounts.critica === 1 ? 'estudiante tiene' : 'estudiantes tienen'} menos
-                    de {ATTENDANCE_MINIMUM} % de asistencia en el año, el mínimo para aprobar.
+                    {riskCounts.critica === 1 ? 'estudiante tuvo' : 'estudiantes tuvieron'} menos
+                    de {ATTENDANCE_MINIMUM} % de asistencia en {selectedMonth?.label}.
                   </strong>
                 )}{' '}
                 {riskCounts.seguimiento > 0 &&
-                  `${riskCounts.seguimiento} ${riskCounts.seguimiento === 1 ? 'está' : 'están'} entre ${ATTENDANCE_MINIMUM} % y 85 %, en seguimiento.`}
+                  `${riskCounts.seguimiento} ${riskCounts.seguimiento === 1 ? 'quedó' : 'quedaron'} entre ${ATTENDANCE_MINIMUM} % y 85 %, en seguimiento.`}
+              </p>
+              <p className="attendance-risk-note">
+                Es la asistencia de este mes. El 80 % que exige el MINERD se decide al cerrar el
+                año, con todas las clases.
               </p>
               <ul>
                 {riskAlerts.map((alert) => (
@@ -548,8 +554,12 @@ export function AttendanceSummaryPanel({
                       </th>
                       <th rowSpan={2}>T</th>
                       <th rowSpan={2}>%</th>
-                      <th rowSpan={2} className="no-print" title="Asistencia acumulada del año">
-                        Año
+                      <th
+                        rowSpan={2}
+                        className="no-print"
+                        title="Asistencia de las clases impartidas hasta hoy"
+                      >
+                        Hasta hoy
                       </th>
                     </tr>
                     <tr>
@@ -584,25 +594,34 @@ export function AttendanceSummaryPanel({
                         <td>
                           {row.pending === 0 ? <strong>{row.totalAttendance}</strong> : 'Pend.'}
                         </td>
-                        <td>
-                          {row.attendancePercent === null ? '—' : row.attendancePercent + '%'}
-                        </td>
                         {(() => {
-                          const standing = yearStanding.get(row.student.id);
-                          const level = standing?.level ?? null;
-                          const notes = [
-                            standing ? `${standing.marked} clases con marca` : '',
-                            standing?.pending ? `${standing.pending} sin marcar, fuera de la cuenta` : '',
-                            level ? attendanceLevelLabel(level) : '',
-                          ].filter(Boolean);
+                          const standing = monthStanding(selectedMonth, row);
                           return (
                             <td
                               className={
-                                'no-print attendance-year-cell' +
-                                (level ? ' attendance-level-' + level : '')
+                                'attendance-month-cell' +
+                                (standing.level ? ' attendance-level-' + standing.level : '')
                               }
-                              title={notes.join('; ')}
+                              title={
+                                standing.level
+                                  ? `${standing.percent} % de los días marcados del mes, ${attendanceLevelLabel(standing.level)}`
+                                  : undefined
+                              }
                             >
+                              {row.attendancePercent === null ? '—' : row.attendancePercent + '%'}
+                            </td>
+                          );
+                        })()}
+                        {(() => {
+                          const standing = yearStanding.get(row.student.id);
+                          const notes = [
+                            standing ? `${standing.marked} clases impartidas con marca` : '',
+                            standing?.pending
+                              ? `${standing.pending} sin marcar, fuera de la cuenta`
+                              : '',
+                          ].filter(Boolean);
+                          return (
+                            <td className="no-print attendance-year-cell" title={notes.join('; ')}>
                               {standing?.percent === null || !standing ? '—' : standing.percent + '%'}
                               {standing?.pending ? '*' : ''}
                             </td>
@@ -614,11 +633,12 @@ export function AttendanceSummaryPanel({
                 </table>
               </div>
               <p className="monthly-register-legend no-print">
-                Año = asistencia acumulada desde el inicio del año escolar, por clase. En rojo,
-                menos de {ATTENDANCE_MINIMUM} %, el mínimo MINERD para aprobar; en amarillo, de{' '}
-                {ATTENDANCE_MINIMUM} % a menos de 85 %. El color aparece desde{' '}
-                {ATTENDANCE_MIN_CLASSES} clases marcadas. * = tiene clases sin marcar, que no
-                cuentan. Esta columna no sale en el registro impreso.
+                En pantalla, el % del mes se marca en rojo si queda bajo {ATTENDANCE_MINIMUM} % y
+                en amarillo de {ATTENDANCE_MINIMUM} % a menos de 85 %, desde{' '}
+                {ATTENDANCE_MIN_MONTH_DAYS} días marcados. Es una alerta del mes, no la nota del
+                curso: el 80 % del MINERD se decide al cerrar el año. «Hasta hoy» suma solo las
+                clases ya impartidas; * = tiene clases sin marcar, que no cuentan. Los colores y
+                esa columna no salen en el registro impreso.
               </p>
               <p className="monthly-register-legend">
                 P = presente, A = ausencia, T = tardanza, E = excusa, R = retiro voluntario

@@ -281,9 +281,9 @@ html[data-theme='dark'] .audit-detail{background:var(--chip-bg);border-color:var
 .attendance-risk-banner li{padding:3px 10px;border-radius:999px;background:var(--panel);color:var(--ink);font-size:13px;border:1px solid var(--line)}
 .attendance-level-critica{color:var(--status-danger-text)}
 .attendance-level-seguimiento{color:var(--status-warning-text)}
-td.attendance-year-cell{font-weight:600}
-td.attendance-year-cell.attendance-level-critica{background:var(--status-danger-bg)}
-td.attendance-year-cell.attendance-level-seguimiento{background:var(--status-warning-bg)}
+td.attendance-year-cell{color:var(--muted)}
+@media screen{td.attendance-month-cell.attendance-level-critica{background:var(--status-danger-bg);font-weight:600}td.attendance-month-cell.attendance-level-seguimiento{background:var(--status-warning-bg);font-weight:600}}
+.attendance-risk-banner p.attendance-risk-note{margin:8px 0 0;font-size:13px;color:var(--ink)}
 .attendance-risk-panel{margin-block:14px;padding:16px 18px;border-left:4px solid var(--status-warning-text)}
 .attendance-risk-panel.attendance-risk-critica{border-left-color:var(--status-danger-text)}
 .attendance-risk-heading{display:flex;gap:10px;align-items:flex-start}

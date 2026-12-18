@@ -10,6 +10,7 @@ import {
   attendanceAlerts,
   attendanceLevel,
   attendanceStanding,
+  monthToJudge,
 } from '../src/lib/attendance-alerts';
 
 const counts = (over: Partial<Parameters<typeof attendanceStanding>[0]>) => ({
@@ -47,19 +48,57 @@ test('no alarma con menos de diez clases marcadas', () => {
   assert.equal(early.level, null);
 });
 
+const monthRow = (id: string, number: number, present: number, absent: number, active = true) => ({
+  student: { id, number, name: `Estudiante ${number}`, active },
+  present,
+  absent,
+  late: 0,
+  excused: 0,
+  withdrawn: 0,
+  pending: 0,
+});
+
+test('juzga el último mes con clases, no el curso completo', () => {
+  const months = [
+    { key: '2027-01', label: 'enero 2027', taught: 20, rows: [monthRow('a', 1, 10, 10)] },
+    { key: '2027-02', label: 'febrero 2027', taught: 20, rows: [monthRow('a', 1, 20, 0)] },
+    // Marzo apenas empieza: con dos días no se juzga y se mira febrero.
+    { key: '2027-03', label: 'marzo 2027', taught: 2, rows: [monthRow('a', 1, 0, 2)] },
+    // Meses programados sin clases todavía no cuentan.
+    { key: '2027-08', label: 'agosto 2027', taught: 0, rows: [monthRow('a', 1, 0, 0)] },
+  ];
+  assert.equal(monthToJudge(months, '2027-03-02')?.key, '2027-02');
+  assert.equal(monthToJudge(months, '2027-01-31')?.key, '2027-01');
+  assert.deepEqual(
+    attendanceAlerts([{ courseId: 'c1', courseCode: '4A', months }], '2027-03-02'),
+    [],
+  );
+  const january = attendanceAlerts([{ courseId: 'c1', courseCode: '4A', months }], '2027-01-31');
+  assert.deepEqual(
+    january.map((alert) => [alert.monthLabel, alert.percent, alert.level]),
+    [['enero 2027', 50, 'critica']],
+  );
+});
+
 test('lista solo estudiantes activos en riesgo, del más bajo al más alto', () => {
-  const row = (id: string, number: number, present: number, active = true) => ({
-    student: { id, number, name: `Estudiante ${number}`, active },
-    ...counts({ present, absent: 20 - present, sessions: 20 }),
-  });
-  const alerts = attendanceAlerts([
-    {
-      courseId: 'c1',
-      courseCode: '4A',
-      rows: [row('a', 1, 16.4), row('b', 2, 19), row('d', 4, 8, false)],
-    },
-    { courseId: 'c2', courseCode: '4B', rows: [row('e', 7, 12)] },
-  ]);
+  const month = (key: string, rows: ReturnType<typeof monthRow>[]) => [
+    { key, label: key, taught: 20, rows },
+  ];
+  const alerts = attendanceAlerts(
+    [
+      {
+        courseId: 'c1',
+        courseCode: '4A',
+        months: month('2026-11', [
+          monthRow('a', 1, 16.4, 3.6),
+          monthRow('b', 2, 19, 1),
+          monthRow('d', 4, 8, 12, false),
+        ]),
+      },
+      { courseId: 'c2', courseCode: '4B', months: month('2026-11', [monthRow('e', 7, 12, 8)]) },
+    ],
+    '2026-12-20',
+  );
   assert.deepEqual(
     alerts.map((alert) => [alert.courseCode, alert.studentId, alert.level]),
     [
@@ -85,7 +124,7 @@ after(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-test('Inicio avisa del estudiante con faltas aunque tenga una clase sin marcar', async () => {
+test('Inicio avisa del mes con faltas aunque haya un día sin marcar', async () => {
   const owner = 'attendance-alerts-teacher';
   const [course] = (await service.bootstrap(owner)).courses;
   const [first, second] = course!.students;
@@ -113,6 +152,7 @@ test('Inicio avisa del estudiante con faltas aunque tenga una clase sin marcar',
   }
   const alerts = await service.attendanceAlerts(owner);
   const byStudent = new Map(alerts.map((alert) => [alert.studentId, alert]));
+  assert.equal(byStudent.get(first!.id)?.monthLabel?.startsWith('octubre'), true);
   assert.equal(byStudent.get(first!.id)?.percent, 66.7);
   assert.equal(byStudent.get(first!.id)?.missed, 4);
   // Antes quedaba fuera de la alerta por la marca en blanco del primer día.

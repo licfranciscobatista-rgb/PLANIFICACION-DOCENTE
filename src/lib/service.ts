@@ -4112,7 +4112,7 @@ export class RegistroService {
     await this.requireCourse(ownerId, courseId);
     return this.attendanceView(ownerId, courseId, date, block, this.db);
   }
-  /** Estudiantes con asistencia acumulada bajo 85 % en los cursos activos. */
+  /** Estudiantes bajo 85 % de asistencia en el último mes con clases de cada curso activo. */
   async attendanceAlerts(ownerId: string): Promise<AttendanceAlert[]> {
     await this.ensureOwner(ownerId);
     const courses = await this.db.query(
@@ -4124,10 +4124,10 @@ export class RegistroService {
       courses.rows.map(async (course) => ({
         courseId: str(course.id),
         courseCode: str(course.code),
-        rows: (await this.registerSummary(ownerId, str(course.id))).rows,
+        months: (await this.registerSummary(ownerId, str(course.id))).months,
       })),
     );
-    return attendanceAlerts(sources);
+    return attendanceAlerts(sources, this.today());
   }
 
   async registerSummary(ownerId: string, courseId: string): Promise<CourseRegisterSummary> {
