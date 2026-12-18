@@ -292,9 +292,10 @@ td.attendance-year-cell.attendance-level-seguimiento{background:var(--status-war
 .attendance-risk-heading h2{margin:0;font-size:17px}
 .attendance-risk-heading p{margin:4px 0 0;color:var(--muted);font-size:14px}
 .attendance-risk-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:8px;margin:12px 0 0;padding:0;list-style:none}
-.attendance-risk-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.attendance-risk-item{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:10px;row-gap:2px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .attendance-risk-item span{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.attendance-risk-item small{color:var(--muted)}
+.attendance-risk-item strong{grid-row:span 2}
+.attendance-risk-item small{grid-column:2;color:var(--muted)}
 .attendance-risk-item:hover{border-color:var(--teal)}
 .attendance-risk-item:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .attendance-risk-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}

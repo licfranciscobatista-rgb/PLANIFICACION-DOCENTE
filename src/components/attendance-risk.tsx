@@ -5,6 +5,7 @@ import { useRemote } from '@/lib/client';
 import {
   ATTENDANCE_MINIMUM,
   attendanceAlertCounts,
+  attendanceLevelLabel,
   type AttendanceAlert,
 } from '@/lib/attendance-alerts';
 
@@ -45,10 +46,13 @@ export default function AttendanceRiskPanel({
               type="button"
               className={`attendance-risk-item attendance-level-${alert.level}`}
               onClick={() => onOpenCourse(alert.courseId)}
+              aria-label={`${alert.name}, ${alert.courseCode}: ${alert.percent} % de asistencia, ${attendanceLevelLabel(alert.level)}, ${alert.missed} faltas. Abrir el registro mensual.`}
             >
               <strong>{alert.percent} %</strong>
               <span>{alert.name}</span>
-              <small>{alert.courseCode}</small>
+              <small>
+                {alert.courseCode}, {alert.missed} {alert.missed === 1 ? 'falta' : 'faltas'}
+              </small>
             </button>
           </li>
         ))}

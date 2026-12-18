@@ -4119,11 +4119,14 @@ export class RegistroService {
       'SELECT id,code FROM courses WHERE owner_id=$1 AND NOT archived ORDER BY code',
       [ownerId],
     );
-    const sources = [];
-    for (const course of courses.rows) {
-      const summary = await this.registerSummary(ownerId, str(course.id));
-      sources.push({ courseId: str(course.id), courseCode: str(course.code), rows: summary.rows });
-    }
+    // Los cursos se leen a la vez: con la base en la nube, uno tras otro suma la espera de cada uno.
+    const sources = await Promise.all(
+      courses.rows.map(async (course) => ({
+        courseId: str(course.id),
+        courseCode: str(course.code),
+        rows: (await this.registerSummary(ownerId, str(course.id))).rows,
+      })),
+    );
     return attendanceAlerts(sources);
   }
 

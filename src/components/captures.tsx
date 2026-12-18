@@ -41,9 +41,11 @@ import { quickCaptureEnabled } from '@/lib/evaluation-profile';
 import { getEducationLevelSpec } from '@/lib/minerd';
 import {
   ATTENDANCE_MINIMUM,
+  ATTENDANCE_MIN_CLASSES,
   attendanceAlertCounts,
   attendanceAlerts,
-  attendanceLevel,
+  attendanceLevelLabel,
+  attendanceStanding,
 } from '@/lib/attendance-alerts';
 import { scaleLabel } from '@/lib/profile-grade';
 import {
@@ -415,8 +417,8 @@ export function AttendanceSummaryPanel({
     return `${day}/${month}/${year}`;
   };
   const monthDay = (value: string) => value.split('-')[2] ?? '';
-  const yearPercent = new Map(
-    (data?.rows ?? []).map((row) => [row.student.id, row.attendancePercent] as const),
+  const yearStanding = new Map(
+    (data?.rows ?? []).map((row) => [row.student.id, attendanceStanding(row)] as const),
   );
   const riskAlerts = data
     ? attendanceAlerts([{ courseId: course.id, courseCode: course.code, rows: data.rows }])
@@ -522,7 +524,8 @@ export function AttendanceSummaryPanel({
               <ul>
                 {riskAlerts.map((alert) => (
                   <li key={alert.studentId} className={`attendance-level-${alert.level}`}>
-                    {String(alert.number).padStart(2, '0')} {alert.name}, {alert.percent} %
+                    {String(alert.number).padStart(2, '0')} {alert.name}, {alert.percent} %,{' '}
+                    {alert.missed} {alert.missed === 1 ? 'falta' : 'faltas'}
                   </li>
                 ))}
               </ul>
@@ -585,16 +588,23 @@ export function AttendanceSummaryPanel({
                           {row.attendancePercent === null ? '—' : row.attendancePercent + '%'}
                         </td>
                         {(() => {
-                          const percent = yearPercent.get(row.student.id) ?? null;
-                          const level = attendanceLevel(percent);
+                          const standing = yearStanding.get(row.student.id);
+                          const level = standing?.level ?? null;
+                          const notes = [
+                            standing ? `${standing.marked} clases con marca` : '',
+                            standing?.pending ? `${standing.pending} sin marcar, fuera de la cuenta` : '',
+                            level ? attendanceLevelLabel(level) : '',
+                          ].filter(Boolean);
                           return (
                             <td
                               className={
                                 'no-print attendance-year-cell' +
                                 (level ? ' attendance-level-' + level : '')
                               }
+                              title={notes.join('; ')}
                             >
-                              {percent === null ? 'Pend.' : percent + '%'}
+                              {standing?.percent === null || !standing ? '—' : standing.percent + '%'}
+                              {standing?.pending ? '*' : ''}
                             </td>
                           );
                         })()}
@@ -604,9 +614,11 @@ export function AttendanceSummaryPanel({
                 </table>
               </div>
               <p className="monthly-register-legend no-print">
-                Año = asistencia acumulada desde el inicio del año escolar. En rojo, menos de{' '}
-                {ATTENDANCE_MINIMUM} %, el mínimo MINERD para aprobar; en amarillo, de{' '}
-                {ATTENDANCE_MINIMUM} % a menos de 85 %. Esta columna no sale en el registro impreso.
+                Año = asistencia acumulada desde el inicio del año escolar, por clase. En rojo,
+                menos de {ATTENDANCE_MINIMUM} %, el mínimo MINERD para aprobar; en amarillo, de{' '}
+                {ATTENDANCE_MINIMUM} % a menos de 85 %. El color aparece desde{' '}
+                {ATTENDANCE_MIN_CLASSES} clases marcadas. * = tiene clases sin marcar, que no
+                cuentan. Esta columna no sale en el registro impreso.
               </p>
               <p className="monthly-register-legend">
                 P = presente, A = ausencia, T = tardanza, E = excusa, R = retiro voluntario
