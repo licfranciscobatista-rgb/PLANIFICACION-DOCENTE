@@ -15540,3 +15540,9 @@ h2 {
  .cycle-dialog::backdrop{background:transparent}
  .cycle-dialog .cycle-text{margin:1em 0!important;font-size:10pt}
 }
+.account-id-note {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

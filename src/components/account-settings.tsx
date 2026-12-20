@@ -7,7 +7,13 @@ import Link from 'next/link';
 
 const authClient = createAuthClient();
 
-export default function AccountSettings({ email }: { email: string }) {
+export default function AccountSettings({
+  email,
+  accountId = '',
+}: {
+  email: string;
+  accountId?: string;
+}) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -72,6 +78,11 @@ export default function AccountSettings({ email }: { email: string }) {
           </p>
         </div>
         <div className="account-email-value">{email || 'No disponible en esta sesión'}</div>
+        {accountId && (
+          <p className="muted account-id-note">
+            ID de la cuenta: <code>{accountId}</code>
+          </p>
+        )}
       </section>
 
       <section className="panel account-password-card" aria-labelledby="account-supervision-title">

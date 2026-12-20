@@ -1,4 +1,4 @@
-import JSZip from 'jszip';
+import { openWorkbookArchive } from './workbook-archive';
 import { DOMParser } from '@xmldom/xmldom';
 import type { AttendanceMark } from './model';
 
@@ -156,21 +156,12 @@ async function readWorkbook(
 ): Promise<{ sheets: SheetXml[]; date1904: boolean }> {
   if (!input.byteLength) throw new Error('Selecciona un libro de Excel que no esté vacío.');
   if (input.byteLength > maxWorkbookBytes) throw new Error('El libro supera el límite de 25 MB.');
-  let archive: JSZip;
-  try {
-    archive = await JSZip.loadAsync(input);
-  } catch {
-    throw new Error('No pude abrir el libro. Usa un archivo .xlsx o .xlsm sin contraseña.');
-  }
-  const workbookFile = archive.file('xl/workbook.xml');
-  const relationshipsFile = archive.file('xl/_rels/workbook.xml.rels');
-  if (!workbookFile || !relationshipsFile)
+  const archive = await openWorkbookArchive(input);
+  const workbookText = await archive.text('xl/workbook.xml');
+  const relationshipsText = await archive.text('xl/_rels/workbook.xml.rels');
+  if (workbookText === null || relationshipsText === null)
     throw new Error('El archivo no contiene una estructura de libro Excel compatible.');
-  const [workbookText, relationshipsText, sharedStringsText] = await Promise.all([
-    workbookFile.async('text'),
-    relationshipsFile.async('text'),
-    archive.file('xl/sharedStrings.xml')?.async('text') ?? Promise.resolve(''),
-  ]);
+  const sharedStringsText = (await archive.text('xl/sharedStrings.xml')) ?? '';
   const workbook = xml(workbookText, 'workbook.xml');
   const relationships = xml(relationshipsText, 'workbook.xml.rels');
   const sharedDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
@@ -203,9 +194,9 @@ async function readWorkbook(
     const target = relationshipId ? targets.get(relationshipId) : null;
     if (!name || !target) continue;
     const path = normalizeTarget(target);
-    const sheetFile = archive.file(path);
-    if (!sheetFile) continue;
-    const doc = xml(await sheetFile.async('text'), path);
+    const sheetText = await archive.text(path);
+    if (sheetText === null) continue;
+    const doc = xml(sheetText, path);
     const rows = new Map<number, Map<number, string>>();
     for (const row of descendants(doc, 'row')) {
       const rowNumber = Number(row.getAttribute('r'));

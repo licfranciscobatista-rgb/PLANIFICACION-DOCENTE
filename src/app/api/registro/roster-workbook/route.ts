@@ -5,6 +5,7 @@ import { getDatabase } from '@/lib/db';
 import { AppError } from '@/lib/model';
 import { parseRosterWorkbook } from '@/lib/roster-import';
 import { RegistroService } from '@/lib/service';
+import { readLimitedFormData } from '@/lib/limited-form';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,7 +41,11 @@ export async function POST(request: NextRequest) {
     const expected = new URL(process.env.APP_URL || request.url).origin;
     if (!origin || origin !== expected)
       throw new AccessError(403, 'Origen de la solicitud no permitido.');
-    const form = await request.formData();
+    const form = await readLimitedFormData(
+      request,
+      maxWorkbookBytes,
+      'El libro supera el límite de 25 MB.',
+    );
     const file = form.get('file');
     const mode = form.get('mode');
     if (!(file instanceof File))

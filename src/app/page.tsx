@@ -5,10 +5,12 @@ export const dynamic = 'force-dynamic';
 export default async function Page() {
   let teacherName = 'Docente';
   let teacherEmail = '';
+  let accountId = '';
   try {
     const identity = await requireOwnerIdentity();
     teacherName = identity.name || identity.email || teacherName;
     teacherEmail = identity.email;
+    accountId = identity.id;
   } catch (e) {
     if (e instanceof AccessError && e.status === 401) redirect('/auth/sign-in');
     return (
@@ -23,5 +25,12 @@ export default async function Page() {
       </main>
     );
   }
-  return <RegistroApp demo={demoMode} teacherName={teacherName} teacherEmail={teacherEmail} />;
+  return (
+    <RegistroApp
+      demo={demoMode}
+      teacherName={teacherName}
+      teacherEmail={teacherEmail}
+      accountId={accountId}
+    />
+  );
 }

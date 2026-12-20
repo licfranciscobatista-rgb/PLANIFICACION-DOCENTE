@@ -1,6 +1,12 @@
 import { yearOwner, schoolYears, startSchoolYear } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
-import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
+import {
+  AccessError,
+  demoMode,
+  isAdminIdentity,
+  requireOwnerIdentity,
+  type OwnerIdentity,
+} from '@/lib/auth';
 import { getDatabase } from '@/lib/db';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
@@ -42,17 +48,9 @@ function serviceOptions() {
     ...(demoNote ? { demoNote } : {}),
   };
 }
-/** Administradores del registro: correos en ADMIN_EMAILS, separados por comas. */
-function isAdmin(email: string) {
-  if (demoMode || !email) return false;
-  const admins = (process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  return admins.includes(email.trim().toLowerCase());
-}
-function requireAdmin(email: string) {
-  if (!isAdmin(email)) throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
+function requireAdmin(identity: OwnerIdentity) {
+  if (!isAdminIdentity(identity))
+    throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
 }
 function fail(e: unknown) {
   if (e instanceof Error && /COURSE_LOCKED|PERIOD_LOCKED/.test(e.message))
@@ -102,12 +100,12 @@ export async function GET(req: NextRequest) {
           ...boot,
           schoolYears: await schoolYears(await getDatabase(), identity.id),
           account: await service.accountPlan(owner),
-          isAdmin: isAdmin(identity.email),
+          isAdmin: isAdminIdentity(identity),
         };
         break;
       }
       case 'admin-accounts':
-        requireAdmin(identity.email);
+        requireAdmin(identity);
         data = await service.listAccounts();
         break;
       case 'attendance':
@@ -540,13 +538,13 @@ export async function POST(req: NextRequest) {
         break;
       case 'find-accounts': {
         // La búsqueda va en el cuerpo para que el correo no quede en la dirección ni en los registros.
-        requireAdmin(identity.email);
+        requireAdmin(identity);
         const input = body.input as { query?: unknown } | null;
         data = await service.listAccounts(typeof input?.query === 'string' ? input.query : '');
         break;
       }
       case 'set-account-plan':
-        requireAdmin(identity.email);
+        requireAdmin(identity);
         data = await service.setAccountPlan(body.input);
         break;
       case 'delete-teaching-resource': {

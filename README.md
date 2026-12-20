@@ -64,6 +64,8 @@ Render solicita las variables privadas al crear el servicio:
 - `DATABASE_URL`: conexión agrupada/pooler de Neon para la aplicación.
 - `MIGRATION_DATABASE_URL`: conexión directa de Neon, sin `-pooler`, para aplicar el esquema antes de cada despliegue.
 - `APP_URL`: URL HTTPS exacta asignada al servicio Render.
+- `ADMIN_USER_IDS`: IDs de las cuentas administradoras, separados por comas. Cada docente ve su ID en **Cuenta del docente**. `ADMIN_EMAILS` solo se acepta si el correo está verificado: como el registro admite cuentas sin verificar, cualquiera podría crear una con el correo del administrador.
+
 Render genera `NEON_AUTH_COOKIE_SECRET`. `NEON_AUTH_BASE_URL` y `APP_TIMEZONE` ya están en `render.yaml`. `DEMO_MODE` queda desactivado en producción. La app y Neon permiten registrar cuentas sin un código de verificación; cada sesión mantiene su espacio separado.
 
 La URL directa de Neon da acceso de escritura a la base: se copia desde Neon a los campos privados de Render y no se pega en el código ni en el chat. El despliegue se completa cuando el código esté en un repositorio remoto, se haya escogido el workspace de Render y el docente revise y aplique el plan.

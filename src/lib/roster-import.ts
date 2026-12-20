@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import JSZip from 'jszip';
+import { openWorkbookArchive } from './workbook-archive';
 import { DOMParser } from '@xmldom/xmldom';
 import type { RosterRow } from './model';
 
@@ -104,22 +104,12 @@ export async function parseRosterWorkbook(
     throw new Error('No pude determinar los códigos de los cursos que deben recibir la nómina.');
   }
 
-  let archive: JSZip;
-  try {
-    archive = await JSZip.loadAsync(input);
-  } catch {
-    throw new Error('No pude abrir el libro. Usa un archivo .xlsx o .xlsm sin contraseña.');
-  }
-
-  const workbookFile = archive.file('xl/workbook.xml');
-  const relationshipsFile = archive.file('xl/_rels/workbook.xml.rels');
-  if (!workbookFile || !relationshipsFile)
+  const archive = await openWorkbookArchive(input);
+  const workbookText = await archive.text('xl/workbook.xml');
+  const relationshipsText = await archive.text('xl/_rels/workbook.xml.rels');
+  if (workbookText === null || relationshipsText === null)
     throw new Error('El archivo no contiene una estructura de libro Excel compatible.');
-  const [workbookText, relationshipsText, sharedStringsText] = await Promise.all([
-    workbookFile.async('text'),
-    relationshipsFile.async('text'),
-    archive.file('xl/sharedStrings.xml')?.async('text') ?? Promise.resolve(''),
-  ]);
+  const sharedStringsText = (await archive.text('xl/sharedStrings.xml')) ?? '';
   const workbook = xml(workbookText, 'workbook.xml');
   const relationships = xml(relationshipsText, 'workbook.xml.rels');
   const sharedStringsDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
@@ -160,9 +150,10 @@ export async function parseRosterWorkbook(
     const target = relationshipId ? targets.get(relationshipId) : null;
     if (!target) throw new Error(`No pude localizar la pestaña «${code}» dentro del libro.`);
     const path = normalizeTarget(target);
-    const file = archive.file(path);
-    if (!file) throw new Error(`El archivo anuncia una pestaña «${code}» que no está incluida.`);
-    const sheetDoc = xml(await file.async('text'), path);
+    const sheetText = await archive.text(path);
+    if (sheetText === null)
+      throw new Error(`El archivo anuncia una pestaña «${code}» que no está incluida.`);
+    const sheetDoc = xml(sheetText, path);
     const rows = new Map<number, Map<number, string>>();
     for (const row of descendants(sheetDoc, 'row')) {
       const rowNumber = Number(row.getAttribute('r'));

@@ -165,11 +165,13 @@ export default function RegistroApp({
   demo,
   teacherName = 'Docente de prueba',
   teacherEmail = '',
+  accountId = '',
   initialView = 'home',
 }: {
   demo: boolean;
   teacherName?: string;
   teacherEmail?: string;
+  accountId?: string;
   initialView?: View;
 }) {
   const boot = useRemote<Bootstrap>('bootstrap');
@@ -1166,7 +1168,7 @@ export default function RegistroApp({
             )}
             {view === 'account' && !demo ? (
               <div className="view-transition">
-                <AccountSettings email={teacherEmail} />
+                <AccountSettings email={teacherEmail} accountId={accountId} />
               </div>
             ) : boot.loading ? (
               <div className="skeleton-page" role="status" aria-label="Cargando el registro">

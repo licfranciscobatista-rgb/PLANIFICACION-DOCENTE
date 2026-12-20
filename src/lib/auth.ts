@@ -28,13 +28,52 @@ export function ownerIdFromSession(session: { user?: { id?: string } } | null | 
   return session.user.id;
 }
 
-export async function requireOwnerIdentity() {
-  if (demoMode) return { id: 'local-demo', name: 'Docente de prueba', email: '' };
+export interface OwnerIdentity {
+  id: string;
+  name: string;
+  email: string;
+  /** El correo solo es prueba de identidad si el servicio de acceso lo verificó. */
+  emailVerified: boolean;
+}
+
+export async function requireOwnerIdentity(): Promise<OwnerIdentity> {
+  if (demoMode)
+    return { id: 'local-demo', name: 'Docente de prueba', email: '', emailVerified: false };
   if (!authConfigured)
     throw new AccessError(503, 'Falta configurar el acceso privado del docente.');
   const { data: session } = await auth.getSession();
   const id = ownerIdFromSession(session);
-  return { id, name: session?.user?.name?.trim() ?? '', email: session?.user?.email ?? '' };
+  return {
+    id,
+    name: session?.user?.name?.trim() ?? '',
+    email: session?.user?.email ?? '',
+    emailVerified: session?.user?.emailVerified === true,
+  };
+}
+
+const listFromEnv = (value: string | undefined) =>
+  (value || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+/**
+ * Administradores del registro. La vía segura es el ID de la cuenta en ADMIN_USER_IDS.
+ * ADMIN_EMAILS solo cuenta si el correo está verificado: el registro admite cuentas sin
+ * verificar, y cualquiera podría crear una con el correo del administrador.
+ */
+export function isAdminIdentity(
+  identity: Pick<OwnerIdentity, 'id' | 'email' | 'emailVerified'>,
+  env: Record<string, string | undefined> = process.env,
+  demo = demoMode,
+) {
+  if (demo || !identity.id) return false;
+  if (listFromEnv(env.ADMIN_USER_IDS).includes(identity.id)) return true;
+  if (!identity.emailVerified || !identity.email) return false;
+  const email = identity.email.trim().toLowerCase();
+  return listFromEnv(env.ADMIN_EMAILS)
+    .map((item) => item.toLowerCase())
+    .includes(email);
 }
 
 export async function requireOwner() {
