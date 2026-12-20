@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap');
-
 :root {
   --bg: #f6f9f8;
   --panel: #ffffff;
@@ -80,7 +78,7 @@ body {
   overflow-x: clip;
   color: var(--ink);
   background: var(--bg);
-  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+  font-family: var(--font-dm-sans), 'Segoe UI', sans-serif;
   font-size: 14px;
   line-height: 1.55;
 }
@@ -139,7 +137,7 @@ p {
 h1,
 h2,
 h3 {
-  font-family: 'Manrope', 'Segoe UI', sans-serif;
+  font-family: var(--font-manrope), 'Segoe UI', sans-serif;
   letter-spacing: -0.04em;
   line-height: 1.22;
 }
@@ -197,7 +195,7 @@ small {
   align-items: center;
   padding: 0 13px;
   color: #fff;
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 19px;
   font-weight: 800;
   line-height: 1.2;
@@ -706,7 +704,7 @@ small {
 }
 .hero-date strong {
   display: block;
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 68px;
   font-weight: 500;
   line-height: 1.25;
@@ -738,7 +736,7 @@ small {
   color: #86a4a7;
 }
 .metric > strong {
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   display: block;
   font-size: 29px;
   line-height: 1.2;
@@ -753,7 +751,7 @@ small {
   margin-top: 8px;
 }
 .metric strong.small-value {
-  font-family: 'DM Sans', sans-serif;
+  font-family: var(--font-dm-sans), sans-serif;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0;
@@ -830,7 +828,7 @@ small {
   width: 48px;
   height: 48px;
   border-radius: 13px;
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-weight: 750;
   font-size: 19px;
 }
@@ -2413,7 +2411,7 @@ body:has(.modal-backdrop) {
   gap: 11px;
   color: #fff;
   font:
-    800 18px/1.2 Manrope,
+    800 18px/1.2 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   letter-spacing: -0.04em;
@@ -2615,7 +2613,7 @@ body:has(.modal-backdrop) {
   background: #e7f5f1;
   color: #0b8279;
   font:
-    750 13px Manrope,
+    750 13px var(--font-manrope),
     sans-serif;
 }
 .course-prototype-card-heading h2,
@@ -2783,7 +2781,7 @@ body:has(.modal-backdrop) {
 }
 .course-prototype-summary > div strong {
   font:
-    750 19px Manrope,
+    750 19px var(--font-manrope),
     sans-serif;
   color: var(--ink);
 }
@@ -3865,7 +3863,7 @@ body:has(.modal-backdrop) {
   background: #f3f6f8;
   color: #172d38;
   padding: 34px 22px 50px;
-  font-family: Manrope, 'Segoe UI', sans-serif;
+  font-family: var(--font-manrope), 'Segoe UI', sans-serif;
 }
 .activity-flow-wrap {
   width: min(1200px, 100%);
@@ -4045,7 +4043,7 @@ body:has(.modal-backdrop) {
   background: #fff;
   color: #172d38;
   font:
-    500 12px/1.45 Manrope,
+    500 12px/1.45 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4098,7 +4096,7 @@ body:has(.modal-backdrop) {
   gap: 8px;
   border-radius: 8px;
   font:
-    700 10px/1.3 Manrope,
+    700 10px/1.3 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   cursor: pointer;
@@ -4202,7 +4200,7 @@ body:has(.modal-backdrop) {
   background: #fff;
   color: #172d38;
   font:
-    500 10px/1.4 Manrope,
+    500 10px/1.4 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4303,7 +4301,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    700 11px Manrope,
+    700 11px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4342,7 +4340,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4355,7 +4353,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4392,7 +4390,7 @@ body:has(.modal-backdrop) {
   resize: vertical;
   color: #677980;
   font:
-    500 9px/1.5 Manrope,
+    500 9px/1.5 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4430,7 +4428,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4451,7 +4449,7 @@ body:has(.modal-backdrop) {
   resize: vertical;
   color: #334c53;
   font:
-    500 9px/1.5 Manrope,
+    500 9px/1.5 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4523,7 +4521,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #19313a;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
 }
@@ -9388,7 +9386,7 @@ body:has(.modal-backdrop) {
 }
 .course-center-overview strong {
   color: var(--ink);
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 17px;
 }
 .course-planning-matrix,
@@ -9713,7 +9711,7 @@ body:has(.modal-backdrop) {
   background: var(--bg);
 }
 .course-workspace-summary article strong {
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 22px;
   color: var(--ink);
 }
@@ -12225,7 +12223,7 @@ a.button {
   color: var(--teal-dark);
 }
 .student-period-card-grade {
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 18px;
   font-weight: 750;
   line-height: 1.25;
