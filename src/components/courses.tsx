@@ -472,7 +472,7 @@ export default function CoursesPanel({
                     {course.students.length ? 'Lista cargada' : 'Lista pendiente'}
                   </span>
                   {course.isInactive && (
-                    <span className="pill-badge">
+                    <span className="pill-badge warning">
                       Inactivo · {course.inactiveDays ?? 20} días sin clases
                     </span>
                   )}

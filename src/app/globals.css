@@ -1,6 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap');
-
 :root {
+  /* Alias de nombres usados en estilos más nuevos; siguen el tema y el acento activos. */
+  --border: var(--line);
+  --surface: var(--panel);
+  --surface-soft: var(--bg);
+  --surface-alt: var(--bg);
+  --ink-soft: var(--muted);
+  --accent: var(--teal);
   --bg: #f6f9f8;
   --panel: #ffffff;
   --ink: #111e1b;
@@ -80,7 +85,7 @@ body {
   overflow-x: clip;
   color: var(--ink);
   background: var(--bg);
-  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+  font-family: var(--font-dm-sans), 'Segoe UI', sans-serif;
   font-size: 14px;
   line-height: 1.55;
 }
@@ -139,7 +144,7 @@ p {
 h1,
 h2,
 h3 {
-  font-family: 'Manrope', 'Segoe UI', sans-serif;
+  font-family: var(--font-manrope), 'Segoe UI', sans-serif;
   letter-spacing: -0.04em;
   line-height: 1.22;
 }
@@ -197,7 +202,7 @@ small {
   align-items: center;
   padding: 0 13px;
   color: #fff;
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 19px;
   font-weight: 800;
   line-height: 1.2;
@@ -706,7 +711,7 @@ small {
 }
 .hero-date strong {
   display: block;
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 68px;
   font-weight: 500;
   line-height: 1.25;
@@ -738,7 +743,7 @@ small {
   color: #86a4a7;
 }
 .metric > strong {
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   display: block;
   font-size: 29px;
   line-height: 1.2;
@@ -753,7 +758,7 @@ small {
   margin-top: 8px;
 }
 .metric strong.small-value {
-  font-family: 'DM Sans', sans-serif;
+  font-family: var(--font-dm-sans), sans-serif;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0;
@@ -830,7 +835,7 @@ small {
   width: 48px;
   height: 48px;
   border-radius: 13px;
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-weight: 750;
   font-size: 19px;
 }
@@ -2222,8 +2227,8 @@ body:has(.modal-backdrop) {
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  background: #e9f4ef;
-  border: 1px solid #d5e8dd;
+  background: var(--teal-pale);
+  border: 1px solid var(--line);
   border-radius: 14px;
   padding: 21px 24px;
   margin-bottom: 20px;
@@ -2233,7 +2238,7 @@ body:has(.modal-backdrop) {
 }
 .plan-actions p {
   font-size: 12px;
-  color: #45675a;
+  color: var(--muted);
 }
 .plan-actions p + p {
   margin-top: 7px;
@@ -2413,7 +2418,7 @@ body:has(.modal-backdrop) {
   gap: 11px;
   color: #fff;
   font:
-    800 18px/1.2 Manrope,
+    800 18px/1.2 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   letter-spacing: -0.04em;
@@ -2615,7 +2620,7 @@ body:has(.modal-backdrop) {
   background: #e7f5f1;
   color: #0b8279;
   font:
-    750 13px Manrope,
+    750 13px var(--font-manrope),
     sans-serif;
 }
 .course-prototype-card-heading h2,
@@ -2783,7 +2788,7 @@ body:has(.modal-backdrop) {
 }
 .course-prototype-summary > div strong {
   font:
-    750 19px Manrope,
+    750 19px var(--font-manrope),
     sans-serif;
   color: var(--ink);
 }
@@ -3865,7 +3870,7 @@ body:has(.modal-backdrop) {
   background: #f3f6f8;
   color: #172d38;
   padding: 34px 22px 50px;
-  font-family: Manrope, 'Segoe UI', sans-serif;
+  font-family: var(--font-manrope), 'Segoe UI', sans-serif;
 }
 .activity-flow-wrap {
   width: min(1200px, 100%);
@@ -4045,7 +4050,7 @@ body:has(.modal-backdrop) {
   background: #fff;
   color: #172d38;
   font:
-    500 12px/1.45 Manrope,
+    500 12px/1.45 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4098,7 +4103,7 @@ body:has(.modal-backdrop) {
   gap: 8px;
   border-radius: 8px;
   font:
-    700 10px/1.3 Manrope,
+    700 10px/1.3 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   cursor: pointer;
@@ -4202,7 +4207,7 @@ body:has(.modal-backdrop) {
   background: #fff;
   color: #172d38;
   font:
-    500 10px/1.4 Manrope,
+    500 10px/1.4 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4303,7 +4308,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    700 11px Manrope,
+    700 11px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4342,7 +4347,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4355,7 +4360,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4392,7 +4397,7 @@ body:has(.modal-backdrop) {
   resize: vertical;
   color: #677980;
   font:
-    500 9px/1.5 Manrope,
+    500 9px/1.5 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4430,7 +4435,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #213a43;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4451,7 +4456,7 @@ body:has(.modal-backdrop) {
   resize: vertical;
   color: #334c53;
   font:
-    500 9px/1.5 Manrope,
+    500 9px/1.5 var(--font-manrope),
     'Segoe UI',
     sans-serif;
   outline: none;
@@ -4523,7 +4528,7 @@ body:has(.modal-backdrop) {
   background: white;
   color: #19313a;
   font:
-    500 10px Manrope,
+    500 10px var(--font-manrope),
     'Segoe UI',
     sans-serif;
 }
@@ -9388,7 +9393,7 @@ body:has(.modal-backdrop) {
 }
 .course-center-overview strong {
   color: var(--ink);
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 17px;
 }
 .course-planning-matrix,
@@ -9713,7 +9718,7 @@ body:has(.modal-backdrop) {
   background: var(--bg);
 }
 .course-workspace-summary article strong {
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 22px;
   color: var(--ink);
 }
@@ -11802,8 +11807,8 @@ body:has(.modal-backdrop) {
   cursor: pointer;
 }
 .segmented-mini button.active {
-  background: var(--teal);
-  color: #fff;
+  background: var(--action-primary);
+  color: var(--action-on-primary);
 }
 
 /* Mapa visual de asistencia */
@@ -12225,7 +12230,7 @@ a.button {
   color: var(--teal-dark);
 }
 .student-period-card-grade {
-  font-family: Manrope, sans-serif;
+  font-family: var(--font-manrope), sans-serif;
   font-size: 18px;
   font-weight: 750;
   line-height: 1.25;
@@ -13777,9 +13782,9 @@ a.button {
   flex: none;
 }
 .home-onboarding-item.done .home-onboarding-check {
-  background: var(--teal);
-  border-color: var(--teal);
-  color: #fff;
+  background: var(--action-primary);
+  border-color: var(--action-primary);
+  color: var(--action-on-primary);
 }
 /* Formulario rápido de añadir estudiante en Lista general */
 .quick-student-panel {
@@ -13970,8 +13975,8 @@ h2 {
     color 0.14s ease;
 }
 .mode-switch-tabs button.active {
-  background: var(--teal);
-  color: #fff;
+  background: var(--action-primary);
+  color: var(--action-on-primary);
 }
 .period-tabs-bar {
   display: grid;
@@ -15327,20 +15332,20 @@ h2 {
 
 .button.danger-ghost {
   background: transparent;
-  border: 1px solid #fecaca;
+  border: 1px solid var(--line);
   color: #b91c1c;
 }
 
 .button.danger-ghost:hover {
-  background: #fef2f2;
+  background: var(--status-danger-bg);
 }
 
 .course-delete-confirm {
   margin-top: 16px;
   padding: 14px 16px;
-  border: 1px solid #fecaca;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #fef2f2;
+  background: var(--status-danger-bg);
 }
 
 .course-delete-confirm-head {
@@ -15371,7 +15376,7 @@ h2 {
   padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--panel);
 }
 
 .course-archived-details summary {
@@ -15444,25 +15449,25 @@ h2 {
   padding: 14px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: #f8fafc;
+  background: var(--bg);
   font-size: 0.84rem;
   line-height: 1.5;
   white-space: pre-wrap;
 }
 
 .inline-note.success-note {
-  color: #166534;
-  background: #f0fdf4;
-  border: 1px solid #bbf7d0;
+  color: var(--status-success-text);
+  background: var(--status-success-bg);
+  border: 1px solid var(--line);
   padding: 8px 12px;
   border-radius: 8px;
   margin-top: 12px;
 }
 
 .inline-note.error-note {
-  color: #991b1b;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  color: var(--status-danger-text);
+  background: var(--status-danger-bg);
+  border: 1px solid var(--line);
   padding: 8px 12px;
   border-radius: 8px;
   margin-top: 12px;
@@ -15492,7 +15497,7 @@ h2 {
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #f8fafc;
+  background: var(--bg);
 }
 
 .recycle-student-grid {
@@ -15539,6 +15544,140 @@ h2 {
  body:has(.cycle-dialog[open]), .cycle-dialog[open], .cycle-dialog .cycle-text {position:static!important;display:block!important;max-height:none!important;overflow:visible!important;width:100%!important;height:auto!important;color:black!important;background:white!important;border:none!important;box-shadow:none!important;padding:0!important;}
  .cycle-dialog::backdrop{background:transparent}
  .cycle-dialog .cycle-text{margin:1em 0!important;font-size:10pt}
+}
+
+/* Ajustes avanzados de cursos: encabezados, formulario de reciclaje y tarjetas. */
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.panel-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 5px;
+  font-size: 16px;
+}
+.panel-head h2 svg {
+  flex: none;
+  color: var(--teal);
+}
+.panel-head p {
+  margin: 0;
+  max-width: 75ch;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.panel-head .button {
+  flex: none;
+}
+.recycle-form {
+  padding: 20px 24px 22px;
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 14px 16px;
+}
+.field-grid > label:first-child {
+  grid-column: 1 / -1;
+}
+.recycle-form textarea {
+  margin-bottom: 0;
+}
+.recycle-checklist-box > label {
+  margin-top: 12px;
+}
+.courses-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  padding: 20px 24px 22px;
+}
+.courses-overview-grid .course-overview-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.course-overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.courses-overview-grid .course-overview-card h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.course-code-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--teal-pale);
+  color: var(--teal);
+  font-family: var(--font-manrope), sans-serif;
+  font-size: 12px;
+  font-weight: 750;
+}
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+.pill-badge.success {
+  background: var(--status-success-bg);
+  color: var(--status-success-text);
+}
+.pill-badge.warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+}
+.muted-copy {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.panel > .empty-state.compact {
+  margin: 18px 24px;
+}
+@media (max-width: 800px) {
+  .panel-head {
+    flex-direction: column;
+    padding: 16px;
+  }
+  .recycle-form,
+  .courses-overview-grid {
+    padding: 16px;
+  }
+  .panel > .empty-state.compact {
+    margin: 16px;
+  }
+}
+
+/* Nota bajo el nombre de una fila de tabla. */
+.cell-note {
+  display: block;
+  margin-top: 2px;
+}
+
+/* Leyendas de gráficos: el texto sigue el tema; el color de la serie queda en su marca. */
+.recharts-legend-item-text {
+  color: var(--ink) !important;
 }
 .account-id-note {
   grid-column: 1 / -1;

@@ -188,7 +188,7 @@ export default function CoursesAdvancedPanel({
               <article key={course.id} className="course-overview-card">
                 <div className="course-overview-head">
                   <span className="course-code-badge">{course.code}</span>
-                  <span className="pill-badge">
+                  <span className="pill-badge warning">
                     <ShieldAlert size={13} /> Inactivo · {course.inactiveDays ?? 20} días
                   </span>
                 </div>
@@ -390,9 +390,9 @@ export default function CoursesAdvancedPanel({
                 <div className="course-overview-head">
                   <span className="course-code-badge">{course.code}</span>
                   {course.isInactive ? (
-                    <span className="pill-badge">Inactivo · {course.inactiveDays}d</span>
+                    <span className="pill-badge warning">Inactivo · {course.inactiveDays}d</span>
                   ) : (
-                    <span className="pill-badge">Activo</span>
+                    <span className="pill-badge success">Activo</span>
                   )}
                 </div>
                 <h3>{course.name}</h3>
