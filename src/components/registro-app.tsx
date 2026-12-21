@@ -3511,7 +3511,7 @@ function PlanPanel({
                     <tr>
                       <td>
                         <strong>{c.label}</strong>
-                        {c.group && <small className="muted">Se resume en: {c.group}</small>}
+                        {c.group && <small className="muted cell-note">Se resume en: {c.group}</small>}
                       </td>
                       <td>
                         <input
@@ -3764,7 +3764,7 @@ function PlanPanel({
                     <tr key={c.key}>
                       <td>
                         <strong>{c.label}</strong>
-                        {c.group && <small className="muted">Se resume en: {c.group}</small>}
+                        {c.group && <small className="muted cell-note">Se resume en: {c.group}</small>}
                       </td>
                       <td>
                         {c.weight} puntos
