@@ -15484,7 +15484,8 @@ h2 {
   background: var(--surface);
 }
 
-.checkbox-inline {
+.checkbox-inline,
+.cycle-dialog label.checkbox-inline {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
