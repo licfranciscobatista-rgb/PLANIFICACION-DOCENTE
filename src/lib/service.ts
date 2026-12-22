@@ -1270,6 +1270,15 @@ export class RegistroService {
     });
   }
 
+  async plansForOwner(ownerId: string): Promise<EvaluationPlan[]> {
+    const rows = (
+      await this.db.query('SELECT config FROM evaluation_plans WHERE owner_id=$1 ORDER BY period', [
+        ownerId,
+      ])
+    ).rows;
+    return rows.map((row) => normalizedPlan(json(row.config, plan())));
+  }
+
   async bootstrap(ownerId: string): Promise<Bootstrap> {
     await this.ensureOwner(ownerId);
     const [

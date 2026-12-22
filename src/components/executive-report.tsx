@@ -89,6 +89,13 @@ export default function ExecutiveReportPanel({
       period,
     }).toString()}`,
   );
+  const zipUrl = yearUrl(
+    `/api/registro?${new URLSearchParams({
+      action: 'course-family-pdfs-zip',
+      courseId: course.id,
+      period,
+    }).toString()}`,
+  );
 
   return (
     <section className="executive-report" aria-labelledby="executive-report-title">
@@ -112,6 +119,9 @@ export default function ExecutiveReportPanel({
           </button>
           <a className="button primary" href={pdfUrl} download>
             <Download size={16} /> Descargar PDF oficial
+          </a>
+          <a className="button secondary" href={zipUrl} download>
+            <Download size={16} /> Boletines del curso (.zip)
           </a>
           <button
             type="button"
