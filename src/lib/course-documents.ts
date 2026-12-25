@@ -298,7 +298,11 @@ export async function assemble(
     '## Evidencias e indicadores',
     ...activities.map(
       (a) =>
-        '- ' + [a.period, a.title, a.indicator, a.competency, a.max_points].map(cell).join(' · '),
+        '- ' +
+        [a.period, a.title, a.indicator || null, a.competency || null, a.max_points]
+          .filter((item) => item !== null && item !== '')
+          .map(cell)
+          .join(' · '),
     ),
     '',
     'Revisión de coordinación: __________________    Fecha: __________',

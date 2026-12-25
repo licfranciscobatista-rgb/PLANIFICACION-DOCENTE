@@ -15484,12 +15484,34 @@ h2 {
   background: var(--surface);
 }
 
-.checkbox-inline {
+.checkbox-inline,
+.cycle-dialog label.checkbox-inline {
   display: flex;
-  align-items: center;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-start;
   gap: 8px;
   font-size: 0.9rem;
+  line-height: 1.35;
   cursor: pointer;
+}
+
+.checkbox-inline input[type='checkbox'] {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  flex: 0 0 auto;
+}
+
+.course-overview-head {
+  gap: 8px;
+}
+
+.panel-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .recycle-checklist-box {
