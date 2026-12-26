@@ -154,7 +154,7 @@ raisedFrom(row)                          // nota exacta de quien fue elevado al 
 - **Entrega de un curso:** se mueve completo en una transacción; nada se duplica. El acta parcial es obligatoria, el código vence en 14 días, sirve una vez y solo para la cuenta con ese correo. Las observaciones privadas se quedan con quien entrega, salvo que decida compartirlas. Quien recibe sigue con las reglas heredadas hasta que elija las suyas.
 - **Mismo estudiante en varios cursos:** misma matrícula y nombre compatible. Las matrículas que inventa la aplicación no cuentan como prueba.
 - **Asistencia y alerta temprana:** secciones 4.3 y 4.4 de FLUJO-ACTUAL.
-- **Nota final a un paso del mínimo:** el docente pidió que el programa solo avise y que la decisión sea suya. La regla completa está en la sección 4.6 de FLUJO-ACTUAL y sus pruebas, en `tests/near-passing.test.ts`. Quien siga no debe agregar un redondeo automático ni una recomendación.
+- **Nota final a un paso del mínimo:** el docente pidió que el programa solo avise y que la decisión sea suya. La regla completa está en la sección 4.6 de FLUJO-ACTUAL y sus pruebas, en `tests/near-passing.test.ts`. Quien siga no debe agregar un redondeo automático ni una recomendación. En P1 a P4 decidió que basta con el aviso al cerrar, sin botón para elevar.
 
 ### 3.4 Variables de entorno
 
@@ -206,9 +206,8 @@ Otras medidas: aviso de notas a un paso del mínimo, 1 consulta mientras dura el
 ## 5. Pendientes, riesgos y próximos pasos
 
 ### 5.1 Decisiones del centro
-1. **¿Elevar también la nota de un período?** Hoy, al cerrar P1 a P4 se avisa quién quedó a un paso, y la nota se sube con la recuperación o en la actividad. Un botón ahí necesita definir a cuál competencia se suma, porque la nota final promedia competencias.
-2. **Plantilla de SIGERD.** La hoja `Carga` del libro de Excel trae enteros y nombres claros, pero no pude comprobar las columnas de la plantilla vigente. Hace falta un archivo de muestra; el orden está en `src/lib/gradebook-workbook.ts`.
-3. **Clave de firma de las actas.** Sin `COURSE_ARCHIVE_SIGNING_KEY` las actas llevan solo su huella. Conviene decidirlo antes de emitir actas reales y guardar una copia de la clave.
+1. **Plantilla de SIGERD.** La hoja `Carga` del libro de Excel trae enteros y nombres claros, pero no pude comprobar las columnas de la plantilla vigente. Hace falta un archivo de muestra; el orden está en `src/lib/gradebook-workbook.ts`.
+2. **Clave de firma de las actas.** Sin `COURSE_ARCHIVE_SIGNING_KEY` las actas llevan solo su huella. Conviene decidirlo antes de emitir actas reales y guardar una copia de la clave.
 
 ### 5.2 Por hacer, en orden
 1. **Capturas de referencia.** Las de `tests/ui/capturas` son de Windows con Edge y anteriores a estas pantallas. Regenerarlas en Windows, mirando cada diferencia (`npm run test:ui:actualizar`).
