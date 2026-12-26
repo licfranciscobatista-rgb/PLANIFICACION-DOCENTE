@@ -64,6 +64,21 @@ export const PANTALLAS: Pantalla[] = [
   },
 ];
 
+/** Las demás opciones del menú. Se revisa su accesibilidad, pero no tienen captura de referencia. */
+export const PANTALLAS_SIN_CAPTURA: Pantalla[] = [
+  { archivo: 'cursos-avanzados', grupo: 'Cursos', boton: 'Ajustes avanzados' },
+  { archivo: 'calendario', grupo: 'Planificación por período', boton: 'Calendario' },
+  { archivo: 'recursos', grupo: 'Planificación por período', boton: 'Biblioteca de recursos' },
+  { archivo: 'tablero', grupo: 'Actividades', boton: 'Tablero y entregas' },
+  { archivo: 'tarjetas', grupo: 'Asistencia', boton: 'Participación en tarjetas' },
+  { archivo: 'recuperacion', grupo: 'Calificaciones', boton: 'Recuperación y cierre anual' },
+  { archivo: 'direccion', boton: /^Reporte (final )?a Dirección$/ },
+  { archivo: 'estadisticas', boton: 'Estadísticas' },
+  { archivo: 'observaciones', boton: 'Observaciones' },
+  { archivo: 'familias', boton: 'Comunicación con familias' },
+  { archivo: 'importacion', boton: 'Importación de datos' },
+];
+
 export async function irAPantalla(page: Page, pantalla: Pantalla): Promise<boolean> {
   if (!(await ir(page, pantalla.grupo, pantalla.boton))) return false;
   if (pantalla.despues) {

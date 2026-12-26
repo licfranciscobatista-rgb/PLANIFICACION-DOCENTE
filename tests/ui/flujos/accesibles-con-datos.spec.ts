@@ -36,6 +36,18 @@ test.beforeAll(async ({ browser, baseURL }) => {
       description: `Descriptor de ${label}`,
     })),
   });
+  await api(page, 'attendance', {
+    requestId: crypto.randomUUID(),
+    courseId: vigente.id,
+    date: '2026-11-17',
+    block: 1,
+    revision: 0,
+    lessonType: 'teoria',
+    rows: vigente.students.map((student, index) => ({
+      studentId: student.id,
+      status: ['P', 'A'][index],
+    })),
+  });
   await prepararSecuencia(page, true, true);
   await api(page, 'activity', {
     courseId: vigente.id,
@@ -176,6 +188,14 @@ const CASOS: { nombre: string; abrirlo: (page: Page) => Promise<unknown> }[] = [
       await expect(page.getByRole('button', { name: /^Confirmar con/ })).toBeVisible();
     },
   },
+  ...['Registro oficial mensual', 'Resumen semanal'].map((opcion) => ({
+    nombre: `panel · ${opcion.toLowerCase()} con una clase impartida`,
+    abrirlo: async (page: Page) => {
+      await ir(page, 'Asistencia', opcion);
+      await elegirCurso(page, vigente.code);
+      await expect(page.getByRole('cell', { name: 'P', exact: true }).first()).toBeVisible();
+    },
+  })),
   {
     nombre: 'panel · uso de los indicadores',
     abrirlo: (page) => planificacion(page, 'Indicadores de logro'),

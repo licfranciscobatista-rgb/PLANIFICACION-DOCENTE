@@ -107,6 +107,23 @@ export async function infracciones(page: Page, impactos?: string[]) {
     );
 }
 
+/** Los textos largos que quedan en una columna tan estrecha que se parten las palabras. */
+export async function estrujados(page: Page) {
+  return page.locator('.app-main').evaluate((contenido) =>
+    [...contenido.querySelectorAll('*')]
+      .filter((element) => element.checkVisibility())
+      .filter((element) =>
+        [...element.childNodes].some(
+          (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim().length > 45,
+        ),
+      )
+      .map((element) => ({ element, ancho: Math.round(element.getBoundingClientRect().width) }))
+      // Con 1 px son los textos reservados a los lectores de pantalla.
+      .filter(({ ancho }) => ancho > 1 && ancho < 90)
+      .map(({ element, ancho }) => `${ancho} px: ${element.textContent!.trim().slice(0, 60)}…`),
+  );
+}
+
 /** Llama a la API desde la página, con su misma sesión y origen. */
 export async function api<T>(
   page: Page,
