@@ -36,13 +36,16 @@ import {
   attendanceEvents,
   dailyDimensionPercentages,
   filterFollowupsForAudience,
+  hasEvidence,
   isGeneratedStudentId,
   neighbours,
   numericPeriodScore,
   periodGrade,
   studentRiskAssessment,
 } from '@/lib/student-profile';
+import { otherEnrolments } from '@/lib/student-identity';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import StudentOtherCourses from './student-other-courses';
 import type { PeriodEvolutionPoint } from './student-profile-charts';
 
 const StudentProfileCharts = dynamic(() => import('./student-profile-charts'), {
@@ -84,22 +87,27 @@ type ProfileAudience = 'docente' | 'padres' | 'direccion';
 
 export default function StudentProfilePanel({
   course,
+  courses,
   studentId,
   plans,
   activePeriod,
   teacherProfile,
   onBack,
   onSelectStudent,
+  onOpenInCourse,
   onOpenReport,
   onOpenExecutiveReport,
 }: {
   course: Course;
+  /** Todas las listas del docente, para reconocer al mismo estudiante en otras materias. */
+  courses: Course[];
   studentId: string;
   plans: EvaluationPlan[];
   activePeriod?: string;
   teacherProfile?: TeacherProfile;
   onBack: () => void;
   onSelectStudent: (studentId: string) => void;
+  onOpenInCourse: (courseId: string, studentId: string) => void;
   onOpenReport: () => void;
   onOpenExecutiveReport?: () => void;
 }) {
@@ -119,12 +127,14 @@ export default function StudentProfilePanel({
     <StudentProfileContent
       key={`${course.id}:${student.id}`}
       course={course}
+      courses={courses}
       student={student}
       plans={plans}
       activePeriod={activePeriod}
       teacherProfile={teacherProfile}
       onBack={onBack}
       onSelectStudent={onSelectStudent}
+      onOpenInCourse={onOpenInCourse}
       onOpenReport={onOpenReport}
       onOpenExecutiveReport={onOpenExecutiveReport}
     />
@@ -133,22 +143,26 @@ export default function StudentProfilePanel({
 
 function StudentProfileContent({
   course,
+  courses,
   student,
   plans,
   activePeriod,
   teacherProfile,
   onBack,
   onSelectStudent,
+  onOpenInCourse,
   onOpenReport,
   onOpenExecutiveReport,
 }: {
   course: Course;
+  courses: Course[];
   student: Course['students'][number];
   plans: EvaluationPlan[];
   activePeriod?: string;
   teacherProfile?: TeacherProfile;
   onBack: () => void;
   onSelectStudent: (studentId: string) => void;
+  onOpenInCourse: (courseId: string, studentId: string) => void;
   onOpenReport: () => void;
   onOpenExecutiveReport?: () => void;
 }) {
@@ -168,8 +182,12 @@ function StudentProfileContent({
       : orderedPlans[0]?.period;
     return initial ? [initial] : [];
   });
-  const [profileSection, setProfileSection] = useState<'progress' | 'attendance' | 'observations'>(
-    'progress',
+  const [profileSection, setProfileSection] = useState<
+    'progress' | 'attendance' | 'observations' | 'courses'
+  >('progress');
+  const elsewhere = useMemo(
+    () => otherEnrolments(courses, course.id, student).length,
+    [courses, course.id, student],
   );
 
   const reportParams = useMemo(() => {
@@ -268,13 +286,7 @@ function StudentProfileContent({
         previousPeriodScore,
       })
     : null;
-  const hasAssessmentEvidence = Boolean(
-    report &&
-    (report.attendance.percent !== null ||
-      report.grades.some((item) => item.score !== null) ||
-      report.competencies.some((item) => item.graded > 0) ||
-      report.categories.some((item) => item.graded > 0)),
-  );
+  const hasAssessmentEvidence = Boolean(report && hasEvidence(report));
   const categoryLabels = new Map<string, string>([
     ...(report?.plan.categories ?? []).map((category) => [category.key, category.label] as const),
     ['extra', 'Puntos extra'] as const,
@@ -580,6 +592,18 @@ function StudentProfileContent({
             >
               Observaciones <span>{visibleFollowups.length}</span>
             </button>
+            {courses.length > 1 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileSection === 'courses'}
+                className={profileSection === 'courses' ? 'active' : ''}
+                onClick={() => setProfileSection('courses')}
+              >
+                {audience === 'docente' ? 'Otros cursos' : 'Otras materias'}{' '}
+                <span>{elsewhere}</span>
+              </button>
+            )}
           </div>
 
           {profileSection === 'progress' && (
@@ -682,6 +706,15 @@ function StudentProfileContent({
               followups={visibleFollowups}
               loading={followupsRemote.loading}
               error={followupsRemote.error}
+            />
+          )}
+          {profileSection === 'courses' && (
+            <StudentOtherCourses
+              courseId={course.id}
+              student={student}
+              period={report.plan.period}
+              audience={audience}
+              onOpen={onOpenInCourse}
             />
           )}
           {/* Bloque de firmas para Padres o Dirección */}

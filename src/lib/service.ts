@@ -67,6 +67,7 @@ import {
   RecyclableCourse,
   CourseExecutiveReport,
   CourseFamilyReports,
+  StudentAcrossCourses,
   CourseRegisterSummary,
   CourseSequencePlanView,
   ClassLessonType,
@@ -129,10 +130,12 @@ import { comparablePeriodScore, profileChangesGrade, profileGrade } from './prof
 import {
   closedPeriodScore,
   computeCourseBenchmark,
+  hasEvidence,
   numericPeriodScore,
   periodGrade,
   studentRiskAssessment,
 } from './student-profile';
+import { otherEnrolments } from './student-identity';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import type { SpecificCompetency } from './model';
 import {
@@ -8270,6 +8273,106 @@ export class RegistroService {
       passingScore: courseProfile.scale.passingScore,
       reports,
     };
+  }
+
+  /** Un estudiante en todas las listas del docente: notas por período, asistencia y bitácora. */
+  async studentAcrossCourses(
+    ownerId: string,
+    courseId: string,
+    studentId: string,
+    requestedPeriod?: string,
+  ): Promise<StudentAcrossCourses> {
+    await this.ensureOwner(ownerId);
+    await this.requireCourse(ownerId, courseId);
+    const rows = (
+      await this.db.query(
+        `SELECT s.id,s.course_id,s.external_id,s.number,s.name,s.active,c.code,c.name AS course_name,c.subject,c.archived
+         FROM students s JOIN courses c ON c.id=s.course_id AND c.owner_id=s.owner_id
+         WHERE s.owner_id=$1 ORDER BY c.code,s.number,s.id`,
+        [ownerId],
+      )
+    ).rows;
+    const courses = new Map<
+      string,
+      StudentAcrossCourses['courses'][number]['course'] & { students: Student[] }
+    >();
+    for (const row of rows) {
+      const id = str(row.course_id);
+      if (!courses.has(id))
+        courses.set(id, {
+          id,
+          code: str(row.code),
+          name: str(row.course_name),
+          subject: str(row.subject),
+          archived: Boolean(row.archived),
+          students: [],
+        });
+      courses.get(id)!.students.push(student(row));
+    }
+    const course = courses.get(courseId);
+    const person = course?.students.find((item) => item.id === studentId);
+    if (!course || !person)
+      throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
+    const period = requestedPeriod || (await this.currentPlan(ownerId)).period;
+    const result: StudentAcrossCourses['courses'] = [];
+    for (const item of [
+      { course, student: person, matchedBy: 'actual' as const },
+      ...otherEnrolments([...courses.values()], courseId, person),
+    ]) {
+      const [plans, config] = await Promise.all([
+        this.coursePlans(ownerId, item.course.id),
+        this.courseEvaluationProfileConfig(ownerId, item.course.id),
+      ]);
+      const useProfileGrade = profileChangesGrade(config);
+      const reader = this.forStudents([item.student]);
+      const periods: StudentAcrossCourses['courses'][number]['periods'] = [];
+      let selected: { report: StudentReport; previous: number | null } | null = null;
+      for (const plan of plans) {
+        const report = await reader.report(ownerId, item.course.id, item.student.id, plan.period);
+        const { value, inProgress } = periodGrade(report, useProfileGrade);
+        if (plan.period === period)
+          selected = { report, previous: periods[periods.length - 1]?.score ?? null };
+        periods.push({
+          period: plan.period,
+          value,
+          score: numericPeriodScore(report, useProfileGrade),
+          inProgress,
+        });
+      }
+      const risk =
+        selected && hasEvidence(selected.report)
+          ? studentRiskAssessment(selected.report, {
+              passingScore: config.scale.passingScore,
+              useProfileGrade,
+              previousPeriodScore: selected.previous,
+            })
+          : null;
+      const { students: _, ...details } = item.course;
+      result.push({
+        course: details,
+        student: {
+          id: item.student.id,
+          number: item.student.number,
+          name: item.student.name,
+          active: item.student.active,
+        },
+        matchedBy: item.matchedBy,
+        passingScore: config.scale.passingScore,
+        periods,
+        attendance: selected?.report.attendance ?? {
+          present: 0,
+          absent: 0,
+          late: 0,
+          excused: 0,
+          pending: 0,
+          sessions: 0,
+          percent: null,
+        },
+        risk: risk && { level: risk.level, reasons: risk.reasons },
+        followups: await reader.studentFollowups(ownerId, item.course.id, item.student.id),
+      });
+    }
+    return { period, courses: result };
   }
 
   async competencySummary(ownerId: string, courseId: string) {

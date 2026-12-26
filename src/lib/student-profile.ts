@@ -7,6 +7,7 @@ import type {
   StudentReport,
   StudentRiskLevel,
 } from './model';
+import { hasOwnNumber } from './student-identity';
 
 // Datos derivados del informe por estudiante para la ficha de perfil.
 // No se calcula ninguna nota nueva: se reutiliza lo que ya entrega el informe.
@@ -55,16 +56,8 @@ export const RISK_LEVEL_META: Record<
   },
 };
 
-/**
- * Identificador que la app crea al importar una lista desde Excel cuando la hoja no trae
- * matrícula (ver `stableStudentId` en roster-import). Sirve para conservar la identidad del
- * estudiante, pero no es un dato que el docente necesite ver.
- */
-const GENERATED_STUDENT_ID = /^workbook-.+-[0-9a-f]{24}$/i;
-
-export function isGeneratedStudentId(externalId: string): boolean {
-  return GENERATED_STUDENT_ID.test(externalId.trim());
-}
+/** Un identificador creado por la app conserva la identidad, pero el docente no necesita verlo. */
+export const isGeneratedStudentId = (externalId: string) => !hasOwnNumber({ externalId });
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number) => numberFormat.format(value);
@@ -214,6 +207,13 @@ export function pendingActivities(grades: StudentReport['grades']): GradedActivi
     .filter((grade) => grade.score === null && grade.included)
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
 }
+
+/** Si el período tiene algún dato. Uno vacío no se interpreta como buen ni mal rendimiento. */
+export const hasEvidence = (report: StudentReport) =>
+  report.attendance.percent !== null ||
+  report.grades.some((item) => item.score !== null) ||
+  report.competencies.some((item) => item.graded > 0) ||
+  report.categories.some((item) => item.graded > 0);
 
 /** Porcentaje de actividades incluidas que ya cuentan con calificación (0–100). */
 export function completionPercent(report: StudentReport): number | null {

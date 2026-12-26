@@ -180,6 +180,14 @@ export async function GET(req: NextRequest) {
           q.get('studentId') || '',
         );
         break;
+      case 'student-across-courses':
+        data = await service.studentAcrossCourses(
+          owner,
+          q.get('courseId') || '',
+          q.get('studentId') || '',
+          q.get('period') || undefined,
+        );
+        break;
       case 'all-followups':
         data = await service.allFollowups(owner, q.get('courseId') || undefined);
         break;

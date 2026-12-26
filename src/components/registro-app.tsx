@@ -1423,12 +1423,14 @@ export default function RegistroApp({
                 {view === 'student-profile' && course && (
                   <StudentProfilePanel
                     course={course}
+                    courses={[...data.courses, ...(data.archivedCourses ?? [])]}
                     studentId={profileStudentId}
                     plans={data.plans}
                     activePeriod={data.plan.period}
                     teacherProfile={data.teacherProfile}
                     onBack={() => go(profileReturnView)}
                     onSelectStudent={setProfileStudentId}
+                    onOpenInCourse={openStudentProfile}
                     onOpenReport={() => {
                       go('reports', course.id);
                       setReportStudentId(profileStudentId);
