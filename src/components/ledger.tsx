@@ -299,7 +299,11 @@ export default function TeacherLedgerPanel({
           : 'El resumen convierte las categorías a los puntos del período. Las categorías agrupadas se suman en una columna y conservan el desglose. Los puntos extra se agregan aparte; abajo están las actividades, criterios y competencias.'}
       </div>
       {selectedCourse !== 'all' && /^P[1-4]$/.test(selectedPeriod) && (
-        <DailyWindowControl courseId={selectedCourse} period={selectedPeriod} onSaved={remote.reload} />
+        <DailyWindowControl
+          courseId={selectedCourse}
+          period={selectedPeriod}
+          onSaved={remote.reload}
+        />
       )}
       <section className="panel ledger-panel">
         <div className="table-toolbar ledger-toolbar">
@@ -670,7 +674,9 @@ export default function TeacherLedgerPanel({
                           {categoryGroups.map((category) => (
                             <th key={category.key}>
                               {category.label}
-                              <small>{fmt.format(category.weight)} {pluralWord(category.weight, 'punto')}</small>
+                              <small>
+                                {fmt.format(category.weight)} {pluralWord(category.weight, 'punto')}
+                              </small>
                             </th>
                           ))}
                           <th>

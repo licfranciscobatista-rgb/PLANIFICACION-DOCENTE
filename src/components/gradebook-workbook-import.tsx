@@ -10,10 +10,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { errorText, uploadForm, yearUrl } from '@/lib/client';
-import type {
-  GradebookImportApplyResult,
-  GradebookImportPreview,
-} from '@/lib/gradebook-import';
+import type { GradebookImportApplyResult, GradebookImportPreview } from '@/lib/gradebook-import';
 import type { Course } from '@/lib/model';
 import { plural } from './plural';
 
@@ -56,10 +53,7 @@ export function GradebookWorkbookImportPanel({
       form.set('courseId', course.id);
       form.set('mode', 'preview');
       if (nextAllowClear) form.set('allowClear', 'true');
-      const data = await uploadForm<GradebookImportPreview>(
-        '/api/registro/gradebook-import',
-        form,
-      );
+      const data = await uploadForm<GradebookImportPreview>('/api/registro/gradebook-import', form);
       setPreview(data);
     } catch (cause) {
       setPreview(null);
@@ -96,8 +90,7 @@ export function GradebookWorkbookImportPanel({
   const downloadHref = yearUrl(
     `/api/registro/gradebook-workbook?${new URLSearchParams({ courseId: course.id })}`,
   );
-  const totalChanges =
-    (preview?.gradeChanges.length ?? 0) + (preview?.recoveryChanges.length ?? 0);
+  const totalChanges = (preview?.gradeChanges.length ?? 0) + (preview?.recoveryChanges.length ?? 0);
 
   return (
     <div className="panel" style={{ marginTop: 12 }}>
@@ -189,7 +182,9 @@ export function GradebookWorkbookImportPanel({
               {plural(preview.summary.recoveryChanges, 'recuperación', 'recuperaciones')}).
             </p>
             {preview.summary.blockedIssues === 0 && totalChanges === 0 && (
-              <p>El archivo coincide con las calificaciones actuales; no hay cambios por aplicar.</p>
+              <p>
+                El archivo coincide con las calificaciones actuales; no hay cambios por aplicar.
+              </p>
             )}
           </div>
 

@@ -119,13 +119,7 @@ function nextSuggestedYear(baseYear: string | null | undefined): string {
   return `${next}-${next + 1}`;
 }
 
-function BackupCheck({
-  close,
-  onRestored,
-}: {
-  close: () => void;
-  onRestored?: () => void;
-}) {
+function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: () => void }) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [report, setReport] = useState<BackupVerificationReport | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<'new-year' | 'current-empty'>('new-year');

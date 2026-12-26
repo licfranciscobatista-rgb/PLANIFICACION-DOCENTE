@@ -186,7 +186,11 @@ test('las descargas en Excel, PDF y .zip solo entregan lo propio', async () => {
       body: foreignImportForm,
     }),
   );
-  assert.equal(foreignImportRes.status, 404, 'gradebook-import no debe revelar ni tocar curso ajeno');
+  assert.equal(
+    foreignImportRes.status,
+    404,
+    'gradebook-import no debe revelar ni tocar curso ajeno',
+  );
 
   const badOriginRestoreForm = new FormData();
   badOriginRestoreForm.set('file', new File([new Uint8Array(zip)], 'respaldo.zip'));

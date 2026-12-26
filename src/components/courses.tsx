@@ -1,7 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { ListChecks, LoaderCircle, Pencil, Plus, SlidersHorizontal, UsersRound } from 'lucide-react';
+import {
+  ListChecks,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  UsersRound,
+} from 'lucide-react';
 import { PERIOD_START } from '@/lib/model';
 import type { Course, ClosingMetadata, TeacherProfile } from '@/lib/model';
 import {

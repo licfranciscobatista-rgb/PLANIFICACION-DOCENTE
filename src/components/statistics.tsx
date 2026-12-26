@@ -27,12 +27,7 @@ import {
 } from 'recharts';
 import { apiGet, errorText } from '@/lib/client';
 import { activityDateLabel } from '@/lib/activity-labels';
-import type {
-  Activity,
-  Course,
-  CourseExecutiveReport,
-  CourseRegisterSummary,
-} from '@/lib/model';
+import type { Activity, Course, CourseExecutiveReport, CourseRegisterSummary } from '@/lib/model';
 import { RISK_LEVEL_META } from '@/lib/student-profile';
 import { plural, pluralWord } from './plural';
 
@@ -58,7 +53,20 @@ function weightedAverage(items: { value: number | null; weight: number }[]) {
   return valid.reduce((sum, item) => sum + (item.value as number) * item.weight, 0) / total;
 }
 
-const MONTH_LABELS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MONTH_LABELS = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+];
 
 export default function StatisticsPanel({
   courses,
@@ -149,8 +157,7 @@ export default function StatisticsPanel({
       0,
     );
     const expected = selected.reduce(
-      (sum, report) =>
-        sum + report.students.reduce((inner, row) => inner + row.totalActivities, 0),
+      (sum, report) => sum + report.students.reduce((inner, row) => inner + row.totalActivities, 0),
       0,
     );
     return {
@@ -243,7 +250,10 @@ export default function StatisticsPanel({
   }, [selectedRegisters]);
 
   const competencies = useMemo(() => {
-    const map = new Map<string, { label: string; items: { value: number | null; weight: number }[] }>();
+    const map = new Map<
+      string,
+      { label: string; items: { value: number | null; weight: number }[] }
+    >();
     for (const report of selected)
       for (const item of report.competencyAverages) {
         const entry = map.get(item.key) ?? { label: item.label, items: [] };
@@ -367,8 +377,8 @@ export default function StatisticsPanel({
               <span>Aprobación</span>
               <strong>{fmt(kpis.passingRate, '%')}</strong>
               <small>
-                {kpis.passing} {pluralWord(kpis.passing, 'aprueba', 'aprueban')}, {kpis.failing} bajo mínimo,{' '}
-                {plural(kpis.pending, 'pendiente')}
+                {kpis.passing} {pluralWord(kpis.passing, 'aprueba', 'aprueban')}, {kpis.failing}{' '}
+                bajo mínimo, {plural(kpis.pending, 'pendiente')}
               </small>
             </article>
             <article className="screen-kpi">
@@ -393,7 +403,9 @@ export default function StatisticsPanel({
             {courseId === 'all' && reports.length > 1 && (
               <section className="panel stats-card stats-card-wide" aria-labelledby="stats-course">
                 <h2 id="stats-course">Rendimiento por curso</h2>
-                <p className="muted">Promedio, aprobación y asistencia de cada curso en {period}.</p>
+                <p className="muted">
+                  Promedio, aprobación y asistencia de cada curso en {period}.
+                </p>
                 <ResponsiveContainer width="100%" height={250}>
                   <BarChart data={byCourse} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -510,7 +522,8 @@ export default function StatisticsPanel({
                       <li key={row.key}>
                         <span
                           style={{
-                            background: ATTENDANCE_COLORS[row.key as keyof typeof ATTENDANCE_COLORS],
+                            background:
+                              ATTENDANCE_COLORS[row.key as keyof typeof ATTENDANCE_COLORS],
                           }}
                           aria-hidden="true"
                         />
@@ -534,7 +547,12 @@ export default function StatisticsPanel({
                     <XAxis dataKey="name" tickLine={false} />
                     <YAxis domain={[0, 100]} tickLine={false} />
                     <Tooltip formatter={(value) => fmt(Number(value), '%')} />
-                    <Bar dataKey="asistencia" name="Asistencia" fill="#12765f" radius={[6, 6, 0, 0]} />
+                    <Bar
+                      dataKey="asistencia"
+                      name="Asistencia"
+                      fill="#12765f"
+                      radius={[6, 6, 0, 0]}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -619,9 +637,7 @@ export default function StatisticsPanel({
                             {item.course.code}, ahora {fmt(item.last)}
                           </small>
                         </span>
-                        <span className="screen-chip screen-chip-success">
-                          +{fmt(item.delta)}
-                        </span>
+                        <span className="screen-chip screen-chip-success">+{fmt(item.delta)}</span>
                       </button>
                     </li>
                   ))}
