@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AttendanceImportPreview, AttendanceImportReceipt, Course } from '@/lib/model';
 import { useRemote } from '@/lib/client';
+import { plural, pluralWord } from './plural';
 
 type Candidate = {
   name: string;
@@ -238,7 +239,7 @@ export function AttendanceWorkbookImportPanel({
         requestId: crypto.randomUUID(),
       });
       setSuccess(
-        `Se importaron ${result.receipt.imported} marcas en ${result.receipt.sessions} sesiones. ${result.receipt.unchanged} ya coincidían; ${result.receipt.conflictsKept} conflictos se dejaron intactos.`,
+        `${pluralWord(result.receipt.imported, 'Se importó', 'Se importaron')} ${plural(result.receipt.imported, 'marca')} en ${plural(result.receipt.sessions, 'sesión', 'sesiones')}. ${result.receipt.unchanged} ya ${pluralWord(result.receipt.unchanged, 'coincidía', 'coincidían')}; ${plural(result.receipt.conflictsKept, 'conflicto se dejó intacto', 'conflictos se dejaron intactos')}.`,
       );
       setPreview(null);
       setInspection(null);
@@ -286,7 +287,7 @@ export function AttendanceWorkbookImportPanel({
       setSuccess(
         result.data?.alreadyReverted
           ? 'Este lote ya había sido deshecho.'
-          : `Se deshizo el lote y se restauraron ${result.data?.reverted ?? 0} registros anteriores.`,
+          : `Se deshizo el lote y ${plural(result.data?.reverted ?? 0, 'registro anterior quedó restaurado', 'registros anteriores quedaron restaurados')}.`,
       );
       onChange();
       imports.reload();
@@ -391,8 +392,8 @@ export function AttendanceWorkbookImportPanel({
                     {candidate.name}
                     {candidate.state !== 'visible' ? ', oculta' : ''}
                     {candidate.format === 'attendance_matrix'
-                      ? `, matriz, ${candidate.rowCount} estudiantes, ${candidate.sessionCount ?? 0} clases`
-                      : `, ${candidate.rowCount} filas`}
+                      ? `, matriz, ${plural(candidate.rowCount, 'estudiante')}, ${plural(candidate.sessionCount ?? 0, 'clase')}`
+                      : `, ${plural(candidate.rowCount, 'fila')}`}
                   </option>
                 ))}
               </select>
@@ -448,7 +449,7 @@ export function AttendanceWorkbookImportPanel({
         {selectedCandidate && (
           <p className="muted roster-workbook-note">
             {selectedCandidate.format === 'attendance_matrix'
-              ? `Matriz detectada: ${selectedCandidate.rowCount} estudiantes, ${selectedCandidate.sessionCount ?? 0} clases. Curso ${selectedCandidate.courseCode ?? 'por asignar'}; fecha y bloque se leen de los encabezados sobre cada columna.`
+              ? `Matriz detectada: ${plural(selectedCandidate.rowCount, 'estudiante')}, ${plural(selectedCandidate.sessionCount ?? 0, 'clase')}. Curso ${selectedCandidate.courseCode ?? 'por asignar'}; fecha y bloque se leen de los encabezados sobre cada columna.`
               : `Encabezado detectado en fila ${selectedCandidate.headerRow}: ${selectedCandidate.columns.map((column) => `${column.letter}, ${column.header}`).join(' / ')}. ${hasCourseColumn ? 'La app usará el código de curso escrito en cada fila; los códigos desconocidos se bloquearán.' : 'La hoja no trae curso; se asignará explícitamente al curso seleccionado.'} ${hasBlockColumn ? 'Se usará el bloque de cada fila; cualquier fila sin bloque queda pendiente, salvo que elijas un respaldo.' : 'El bloque necesita confirmación explícita.'}`}{' '}
             Las celdas vacías no se convierten en ausencias.
           </p>
@@ -472,8 +473,8 @@ export function AttendanceWorkbookImportPanel({
               <div>
                 <h3>Vista previa, {preview.fileName}</h3>
                 <p className="muted">
-                  Pestaña {preview.fileSummary.sourceSheet}, {preview.fileSummary.sourceRows} filas
-                  analizadas
+                  Pestaña {preview.fileSummary.sourceSheet},{' '}
+                  {plural(preview.fileSummary.sourceRows, 'fila analizada', 'filas analizadas')}
                 </p>
               </div>
               <span
@@ -504,29 +505,41 @@ export function AttendanceWorkbookImportPanel({
               <div className="metric">
                 <span>Sesiones</span>
                 <strong>{summaries?.sessions ?? 0}</strong>
-                <small>{preview.fileSummary.blankRows} filas vacías quedan pendientes</small>
+                <small>
+                  {plural(
+                    preview.fileSummary.blankRows,
+                    'fila vacía queda pendiente',
+                    'filas vacías quedan pendientes',
+                  )}
+                </small>
               </div>
             </div>
             {preview.fileSummary.otherCourseRows > 0 && (
               <div className="notice">
-                El libro también contiene {preview.fileSummary.otherCourseRows} filas de otros
-                cursos; se procesaron solo si su código coincide exactamente con un curso de la app.
+                El libro también contiene {plural(preview.fileSummary.otherCourseRows, 'fila')} de
+                otros cursos; solo se procesan si su código coincide exactamente con un curso de la
+                app.
               </div>
             )}
             {preview.fileSummary.incompleteSessions > 0 && (
               <div className="notice warning">
                 <AlertTriangle size={17} />
                 <span>
-                  {preview.fileSummary.incompleteSessions} sesiones no traen una marca para cada
-                  estudiante. Solo se importarán las marcas presentes; los demás estudiantes
-                  quedarán pendientes, no ausentes.
+                  {plural(
+                    preview.fileSummary.incompleteSessions,
+                    'sesión no trae',
+                    'sesiones no traen',
+                  )}{' '}
+                  una marca para cada estudiante. Solo se importarán las marcas presentes; los demás
+                  estudiantes quedarán pendientes, no ausentes.
                 </span>
               </div>
             )}
             {preview.fileSummary.duplicateRows > 0 && (
               <div className="notice">
-                {preview.fileSummary.duplicateRows} filas repetidas con la misma marca se contarán
-                una sola vez.
+                {plural(preview.fileSummary.duplicateRows, 'fila repetida', 'filas repetidas')} con
+                la misma marca: se{' '}
+                {pluralWord(preview.fileSummary.duplicateRows, 'cuenta', 'cuentan')} una sola vez.
               </div>
             )}
             {preview.fileSummary.conflictingDuplicates > 0 && (
@@ -541,8 +554,9 @@ export function AttendanceWorkbookImportPanel({
                 <div className="notice warning">
                   <AlertTriangle size={17} />
                   <span>
-                    {conflicts.length} marcas contradicen datos que ya están guardados. La app las
-                    dejará intactas a menos que autorices reemplazarlas.
+                    {plural(conflicts.length, 'marca contradice', 'marcas contradicen')} datos que
+                    ya están guardados. La app no {pluralWord(conflicts.length, 'la', 'las')}{' '}
+                    cambiará a menos que autorices el reemplazo.
                   </span>
                 </div>
                 <label className="checkbox-row">
@@ -601,9 +615,11 @@ export function AttendanceWorkbookImportPanel({
                   }}
                 />
                 <span>
-                  <strong>{withdrawalEntries.length} marcas R</strong> registran retiro y afectan el
-                  historial del estudiante desde esa fecha. Confirma solo si eso es lo que significa
-                  en este libro.
+                  <strong>{plural(withdrawalEntries.length, 'marca')} R</strong>{' '}
+                  {pluralWord(withdrawalEntries.length, 'registra', 'registran')} retiro y{' '}
+                  {pluralWord(withdrawalEntries.length, 'afecta', 'afectan')} el historial del
+                  estudiante desde esa fecha. Confirma solo si eso es lo que significa en este
+                  libro.
                 </span>
               </label>
             )}
@@ -656,7 +672,7 @@ export function AttendanceWorkbookImportPanel({
                   checked={confirmImport}
                   onChange={(event) => setConfirmImport(event.target.checked)}
                 />
-                Revisé los conteos y confirmo agregar {importable} marcas
+                Revisé los conteos y confirmo agregar {plural(importable, 'marca')}
                 {replaceConflicts ? ' (incluye los conflictos autorizados)' : ''}.
               </label>
             )}
@@ -694,7 +710,7 @@ export function AttendanceWorkbookImportPanel({
                   <strong>{batch.fileName}</strong>
                   <p className="muted">
                     {new Date(batch.createdAt).toLocaleString('es-DO')},{' '}
-                    {String(batch.summary.imported ?? 0)} marcas,{' '}
+                    {plural(Number(batch.summary.imported ?? 0), 'marca')},{' '}
                     {batch.status === 'reverted' ? 'deshecho' : 'aplicado'}
                   </p>
                 </div>

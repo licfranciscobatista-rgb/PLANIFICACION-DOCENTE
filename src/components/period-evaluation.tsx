@@ -11,6 +11,7 @@ import type {
   PeriodSheetView,
 } from '@/lib/model';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
+import { plural } from './plural';
 
 const fmt = (value: number | null | undefined) =>
   value == null ? '—' : new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 }).format(value);
@@ -904,7 +905,7 @@ function SheetEditor({
                             {dimension
                               ? `${fmt(rawEarned)} / ${fmt(rawPossible)} en esta captura`
                               : pending
-                                ? `${pending} pendiente(s)`
+                                ? plural(pending, 'pendiente')
                                 : complete
                                   ? ''
                                   : `Faltan ${fmt((category?.weight ?? 0) - rawPossible)} puntos por distribuir`}
@@ -912,7 +913,7 @@ function SheetEditor({
                         </td>
                         <td>
                           {pending
-                            ? `${pending} pendiente(s)`
+                            ? plural(pending, 'pendiente')
                             : complete
                               ? 'Completa'
                               : 'Completar máximo'}

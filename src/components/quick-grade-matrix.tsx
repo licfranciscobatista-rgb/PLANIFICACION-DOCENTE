@@ -6,6 +6,7 @@ import type { ActivityCategoryKey, Course } from '@/lib/model';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
 import { quickGradeHeaderChanged } from '@/lib/quick-grade-headers';
+import { plural } from './plural';
 
 type QuickColumn = {
   id: string;
@@ -365,7 +366,7 @@ export function QuickGradeMatrix({
         body,
       );
       setMessage(
-        `“${result.title}” quedó vinculado a ${categoryNames[result.category] ?? result.category} para ${result.savedRows} estudiantes. El puntaje de la parte no se cuenta dos veces.`,
+        `“${result.title}” quedó vinculado a ${categoryNames[result.category] ?? result.category} para ${plural(result.savedRows, 'estudiante')}. El puntaje de la parte no se cuenta dos veces.`,
       );
       setResolveColumn('');
       remote.reload();
@@ -1126,7 +1127,7 @@ export function QuickGradeMatrix({
                               <td>
                                 <strong>{fmt(total)}</strong>
                                 <small>
-                                  {completed}/{batch.columns.length} notas
+                                  {completed}/{plural(batch.columns.length, 'nota')}
                                 </small>
                               </td>
                             </tr>

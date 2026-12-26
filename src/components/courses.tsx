@@ -19,6 +19,7 @@ import {
 import { apiPost, errorText } from '@/lib/client';
 
 import { LifecycleActions } from './course-lifecycle';
+import { plural, pluralWord } from './plural';
 
 /** Nivel, asignatura y tanda en una sola línea, para identificar el curso. */
 function courseIdentity(course: Course) {
@@ -132,7 +133,7 @@ export default function CoursesPanel({
       });
       setSuccess(
         course.students.length
-          ? `${course.code} quedó creado con ${course.students.length} estudiantes copiados.`
+          ? `${course.code} quedó creado con ${plural(course.students.length, 'estudiante copiado', 'estudiantes copiados')}.`
           : `${course.code} quedó creado. Su lista aún está pendiente: ábrela con «Lista de estudiantes».`,
       );
       setCode('');
@@ -195,7 +196,7 @@ export default function CoursesPanel({
           <div className="metric">
             <span>Estudiantes en las listas</span>
             <strong>{totalStudents}</strong>
-            <small>{activeStudents} activos</small>
+            <small>{plural(activeStudents, 'activo')}</small>
           </div>
           <div className="metric">
             <span>Listas por completar</span>
@@ -387,7 +388,7 @@ export default function CoursesPanel({
                       .filter((item) => item.students.length > 0)
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.code}, {item.name} ({item.students.length} estudiantes)
+                          {item.code}, {item.name} ({plural(item.students.length, 'estudiante')})
                         </option>
                       ))}
                   </select>
@@ -434,7 +435,7 @@ export default function CoursesPanel({
             <h2>Tus cursos</h2>
             <p className="muted">Cada curso con sus datos y su lista de estudiantes.</p>
           </div>
-          <span className="pill">{courses.length} cursos</span>
+          <span className="pill">{plural(courses.length, 'curso')}</span>
         </div>
         {courses.length ? (
           <div className="course-manage-grid">
@@ -456,11 +457,11 @@ export default function CoursesPanel({
                   </div>
                   <div className="course-overview-stats">
                     <strong>{course.students.length}</strong>
-                    <span>estudiantes</span>
+                    <span>{pluralWord(course.students.length, 'estudiante')}</span>
                     <small>
-                      {active} activos
+                      {plural(active, 'activo')}
                       {course.students.length > active
-                        ? `, ${course.students.length - active} inactivos`
+                        ? `, ${plural(course.students.length - active, 'inactivo')}`
                         : ''}
                     </small>
                   </div>
@@ -473,7 +474,7 @@ export default function CoursesPanel({
                   </span>
                   {course.isInactive && (
                     <span className="pill-badge warning">
-                      Inactivo · {course.inactiveDays ?? 20} días sin clases
+                      Inactivo · {plural(course.inactiveDays ?? 20, 'día')} sin clases
                     </span>
                   )}
                   <div className="course-overview-actions">

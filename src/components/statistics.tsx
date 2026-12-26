@@ -34,6 +34,7 @@ import type {
   CourseRegisterSummary,
 } from '@/lib/model';
 import { RISK_LEVEL_META } from '@/lib/student-profile';
+import { plural, pluralWord } from './plural';
 
 const PERIODS = ['P1', 'P2', 'P3', 'P4'] as const;
 /** Colores de las marcas de asistencia, los mismos de la paleta de la app. */
@@ -366,7 +367,8 @@ export default function StatisticsPanel({
               <span>Aprobación</span>
               <strong>{fmt(kpis.passingRate, '%')}</strong>
               <small>
-                {kpis.passing} aprueban, {kpis.failing} bajo mínimo, {kpis.pending} pendientes
+                {kpis.passing} {pluralWord(kpis.passing, 'aprueba', 'aprueban')}, {kpis.failing} bajo mínimo,{' '}
+                {plural(kpis.pending, 'pendiente')}
               </small>
             </article>
             <article className="screen-kpi">
@@ -375,7 +377,7 @@ export default function StatisticsPanel({
               </span>
               <span>Asistencia promedio</span>
               <strong>{fmt(kpis.attendance, '%')}</strong>
-              <small>{kpis.active} estudiantes activos</small>
+              <small>{plural(kpis.active, 'estudiante activo', 'estudiantes activos')}</small>
             </article>
             <article className="screen-kpi">
               <span className="screen-kpi-icon screen-kpi-icon-warn" aria-hidden="true">

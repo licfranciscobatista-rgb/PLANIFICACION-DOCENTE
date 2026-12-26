@@ -18,6 +18,7 @@ import { downloadJson, useRemote } from '@/lib/client';
 import type { Course, CourseCompetencySummary, EvaluationPlan, StudentReport } from '@/lib/model';
 import { EVIDENCE_LABELS, PERIOD_GRADE_LABELS, profileChangesGrade } from '@/lib/profile-grade';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import { plural } from './plural';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number | null) =>
@@ -121,7 +122,9 @@ function CompetencySummary({
                           ? `${formatNumber(item.points)} / ${formatNumber(item.possible)}`
                           : '—'}
                         {item?.pending ? (
-                          <small className="cell-description">{item.pending} pendiente(s)</small>
+                          <small className="cell-description">
+                            {plural(item.pending, 'pendiente')}
+                          </small>
                         ) : null}
                       </td>
                     );
@@ -580,8 +583,12 @@ function StudentReportPanel({
                       : `${formatNumber(report.attendance.percent)} %`}
                   </strong>
                   <small>
-                    {report.attendance.sessions} sesiones, {report.attendance.pending} registros
-                    pendientes
+                    {plural(report.attendance.sessions, 'sesión', 'sesiones')},{' '}
+                    {plural(
+                      report.attendance.pending,
+                      'registro pendiente',
+                      'registros pendientes',
+                    )}
                   </small>
                 </div>
               </div>

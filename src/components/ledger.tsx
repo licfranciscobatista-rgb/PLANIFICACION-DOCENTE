@@ -20,6 +20,7 @@ import { useEvaluationProfile } from './evaluation-profile-context';
 import PartActivityAssign from './part-activity-assign';
 import PartGradePanel, { type PartSaveResult, type PartSelection } from './part-grade-panel';
 import DailyWindowControl from './daily-window';
+import { plural, pluralWord } from './plural';
 
 const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const dailyNames = {
@@ -373,7 +374,7 @@ export default function TeacherLedgerPanel({
               </select>
             </label>
           )}
-          <span className="pill">{rows.length} estudiantes</span>
+          <span className="pill">{plural(rows.length, 'estudiante')}</span>
         </div>
         {remote.loading && !remote.data && (
           <div className="loading-state">
@@ -451,7 +452,7 @@ export default function TeacherLedgerPanel({
                       setAssigning(null);
                       setLastSave(null);
                       setSaveNotice(
-                        `«${label}» quedó unida a «${result.title}» con ${result.savedRows} notas. Las correcciones desde el libro también se guardan en la actividad.`,
+                        `«${label}» quedó unida a «${result.title}» con ${plural(result.savedRows, 'nota')}. Las correcciones desde el libro también se guardan en la actividad.`,
                       );
                     }}
                   />
@@ -594,7 +595,7 @@ export default function TeacherLedgerPanel({
                           <th key={column.id}>
                             {column.label}
                             <small>
-                              {fmt.format(column.maxPoints)} puntos
+                              {fmt.format(column.maxPoints)} {pluralWord(column.maxPoints, 'punto')}
                               {column.date ? ', ' + column.date : ''}
                             </small>
                           </th>
@@ -669,7 +670,7 @@ export default function TeacherLedgerPanel({
                           {categoryGroups.map((category) => (
                             <th key={category.key}>
                               {category.label}
-                              <small>{fmt.format(category.weight)} puntos</small>
+                              <small>{fmt.format(category.weight)} {pluralWord(category.weight, 'punto')}</small>
                             </th>
                           ))}
                           <th>
@@ -744,7 +745,7 @@ export default function TeacherLedgerPanel({
                                   ) : (
                                     <small>
                                       {scores[0]
-                                        ? `${fmt.format(scores[0].rawEarned)} / ${fmt.format(scores[0].rawPossible)} bruto${pending ? `, ${pending} pendiente(s)` : ''}`
+                                        ? `${fmt.format(scores[0].rawEarned)} / ${fmt.format(scores[0].rawPossible)} bruto${pending ? `, ${plural(pending, 'pendiente')}` : ''}`
                                         : 'Sin evidencia'}
                                     </small>
                                   )}
@@ -964,7 +965,7 @@ export default function TeacherLedgerPanel({
                                     <small>/ {fmt.format(value.possible)}</small>
                                     {value.pending > 0 && (
                                       <small className="cell-description">
-                                        {value.pending} pendiente(s)
+                                        {plural(value.pending, 'pendiente')}
                                       </small>
                                     )}
                                   </td>

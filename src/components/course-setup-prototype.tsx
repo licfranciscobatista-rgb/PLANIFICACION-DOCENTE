@@ -19,6 +19,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { COMPETENCY_GROUPS, type ActivityCategoryKey, type CompetencyKey } from '@/lib/model';
+import { plural } from './plural';
 
 type Attendance = '' | 'P' | 'A' | 'T' | 'E' | 'R';
 type Period = 'P1' | 'P2' | 'P3' | 'P4';
@@ -601,7 +602,7 @@ export default function CourseSetupPrototype() {
     setScreen('periods');
     setError('');
     setNotice(
-      `Actividad “${title}” creada en ${activityPeriod} con ${rubricEnabled ? `${activityCriteria.length} criterio(s)` : 'puntuación por competencia'}. La fecha de uso y la calificación se registrarán aparte.`,
+      `Actividad “${title}” creada en ${activityPeriod} con ${rubricEnabled ? `${plural(activityCriteria.length, 'criterio')}` : 'puntuación por competencia'}. La fecha de uso y la calificación se registrarán aparte.`,
     );
   }
 
@@ -869,7 +870,7 @@ export default function CourseSetupPrototype() {
                   <h2>{course?.name ?? 'Todavía no hay un curso'}</h2>
                   <p>
                     {course
-                      ? `${course.students.length} estudiantes en la lista del curso.`
+                      ? `${plural(course.students.length, 'estudiante')} en la lista del curso.`
                       : 'Crea el curso y confirma la lista antes de comenzar.'}
                   </p>
                   <button
@@ -887,7 +888,7 @@ export default function CourseSetupPrototype() {
                   <p className="eyebrow">ACTIVIDADES</p>
                   <h2>
                     {activities.length
-                      ? `${activities.length} actividades preparadas`
+                      ? `${plural(activities.length, 'actividad preparada', 'actividades preparadas')}`
                       : 'Prepara antes de abrir períodos'}
                   </h2>
                   <p>
@@ -1033,7 +1034,7 @@ export default function CourseSetupPrototype() {
                     <h2 id="roster-confirm-title">Estudiantes</h2>
                   </div>
                   <span className="course-prototype-count">
-                    {draftCourse.students.length} estudiantes
+                    {plural(draftCourse.students.length, 'estudiante')}
                   </span>
                 </div>
                 <div className="course-prototype-roster-review">
@@ -1090,7 +1091,7 @@ export default function CourseSetupPrototype() {
                       <h2 id="general-student-list-title">Lista general</h2>
                     </div>
                     <span className="course-prototype-count">
-                      {course.students.length} estudiantes
+                      {plural(course.students.length, 'estudiante')}
                     </span>
                   </div>
                   <div className="course-prototype-course-list">
@@ -1185,8 +1186,11 @@ export default function CourseSetupPrototype() {
                           >
                             <strong>{period}</strong>
                             <small>
-                              {activities.filter((activity) => activity.period === period).length}{' '}
-                              actividades
+                              {plural(
+                                activities.filter((activity) => activity.period === period).length,
+                                'actividad',
+                                'actividades',
+                              )}
                             </small>
                           </button>
                         ))}
@@ -1764,7 +1768,7 @@ export default function CourseSetupPrototype() {
                                   {activity.rubric.length > 0 && (
                                     <details className="course-prototype-saved-rubric">
                                       <summary>
-                                        {activity.rubric.length} criterio(s) · ver rúbrica
+                                        {plural(activity.rubric.length, 'criterio')} · ver rúbrica
                                       </summary>
                                       {activity.rubric.map((criterion, index) => (
                                         <div
@@ -1814,7 +1818,7 @@ export default function CourseSetupPrototype() {
                                     <dt>Evaluación</dt>
                                     <dd>
                                       {activity.rubric.length
-                                        ? `${activity.rubric.length} criterios`
+                                        ? plural(activity.rubric.length, 'criterio')
                                         : 'Directa'}
                                     </dd>
                                   </div>
@@ -1893,8 +1897,8 @@ export default function CourseSetupPrototype() {
                       <span>
                         <strong>Asistencia</strong>
                         <small>
-                          {presentCount} presentes o tardanzas · {course.students.length}{' '}
-                          estudiantes en la lista
+                          {presentCount} presentes o tardanzas ·{' '}
+                          {plural(course.students.length, 'estudiante')} en la lista
                         </small>
                       </span>
                       <ArrowRight size={18} />
@@ -1924,7 +1928,7 @@ export default function CourseSetupPrototype() {
                         <h2 id="student-list-title">Lista del curso</h2>
                       </div>
                       <span className="course-prototype-count">
-                        {course.students.length} estudiantes
+                        {plural(course.students.length, 'estudiante')}
                       </span>
                     </div>
                     <form className="course-prototype-add-student" onSubmit={addStudent}>
@@ -1981,7 +1985,7 @@ export default function CourseSetupPrototype() {
                         <h2>Marca la asistencia</h2>
                       </div>
                       <span className="course-prototype-count">
-                        {course.students.length} estudiantes
+                        {plural(course.students.length, 'estudiante')}
                       </span>
                     </div>
                     <div className="course-prototype-test-table">
@@ -2038,7 +2042,7 @@ export default function CourseSetupPrototype() {
                         <h2>Valoración y observación</h2>
                       </div>
                       <span className="course-prototype-count">
-                        {course.students.length} estudiantes
+                        {plural(course.students.length, 'estudiante')}
                       </span>
                     </div>
                     <div className="course-prototype-test-table">
@@ -2099,7 +2103,10 @@ export default function CourseSetupPrototype() {
                 >
                   <ArrowLeft size={14} /> Volver al registro de {course.name}
                 </button>
-                <span>{course.students.length} estudiantes vinculados a ambas rutas.</span>
+                <span>
+                  {plural(course.students.length, 'estudiante vinculado', 'estudiantes vinculados')}{' '}
+                  a ambas rutas.
+                </span>
               </footer>
             </>
           )}
@@ -2328,7 +2335,8 @@ function ActivityGradeWorkspace({
             base de datos.
           </span>
           <span>
-            {completed} de {course.students.length} estudiantes evaluados
+            {completed} de{' '}
+            {plural(course.students.length, 'estudiante evaluado', 'estudiantes evaluados')}
           </span>
         </div>
       </section>
