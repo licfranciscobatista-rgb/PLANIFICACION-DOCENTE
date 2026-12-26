@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DBAdapter } from './db';
 import { AppError, COMPETENCY_GROUPS, type ActivityCategoryKey, type CompetencyKey } from './model';
 import { requireDate } from './engine';
+import { json, num, parse as parsed, str } from './values';
 
 const periodSchema = z.enum(['P1', 'P2', 'P3', 'P4']);
 const categorySchema = z.enum([
@@ -84,10 +85,6 @@ const resolveSchema = z.object({
   category: categorySchema.optional(),
   date: z.string().optional(),
 });
-const str = (v: unknown) => (v == null ? '' : String(v));
-const num = (v: unknown) => (v == null ? null : Number(v));
-const json = <T>(v: unknown, fallback: T): T =>
-  v == null ? fallback : typeof v === 'string' ? (JSON.parse(v) as T) : (v as T);
 const fallbackCompetency: Record<ActivityCategoryKey, CompetencyKey> = {
   exam: 'logico_matematica',
   participation: 'desarrollo_personal',
@@ -96,11 +93,6 @@ const fallbackCompetency: Record<ActivityCategoryKey, CompetencyKey> = {
   homework: 'logico_matematica',
   extra: 'logico_matematica',
 };
-function parsed<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new AppError(400, result.error.issues[0]!.message);
-  return result.data;
-}
 async function log(
   db: DBAdapter,
   owner: string,

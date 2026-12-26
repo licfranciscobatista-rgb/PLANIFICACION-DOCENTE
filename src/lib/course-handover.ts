@@ -17,6 +17,7 @@ import {
 } from './model';
 import { formatReportTimestamp } from './school-clock';
 import type { RegistroService } from './service';
+import { parse } from './values';
 
 /**
  * Entrega de un curso a otro docente. Quien entrega emite el acta y recibe un código; el curso queda
@@ -73,11 +74,6 @@ const acceptSchema = z.object({
   code: z.string().trim(),
   courseCode: z.string().trim().min(1).max(40).optional(),
 });
-function parse<T>(schema: z.ZodType<T>, input: unknown): T {
-  const result = schema.safeParse(input);
-  if (!result.success) throw new AppError(400, result.error.issues[0]!.message);
-  return result.data;
-}
 const hashCode = (code: string) => createHash('sha256').update(code).digest('hex');
 export interface Account {
   id: string;
@@ -120,7 +116,7 @@ export async function createHandover(
       throw new AppError(409, 'Este curso ya tiene una entrega en espera.');
     if (course.archived)
       throw new AppError(409, 'Restaura primero el curso archivado para poder entregarlo.');
-    const reader = service.readOnly(tx);
+    const reader = service.within(tx);
     const teacher = await reader.teacherProfile(owner);
     const results = await reader.annualRecovery(owner, course.id);
     const counts = await impact(tx, owner, course.id);
@@ -499,7 +495,7 @@ export async function acceptHandover(
     await tx.query('SET CONSTRAINTS ALL DEFERRED');
 
     // Las reglas con las que se calificó viajan con el curso: el plan de quien recibe puede ser otro.
-    const profile = await service.readOnly(tx).courseEvaluationProfileConfig(from, courseId);
+    const profile = await service.within(tx).courseEvaluationProfileConfig(from, courseId);
     const periods = await usedPeriods(tx, from, courseId);
     await tx.query(
       `INSERT INTO course_closed_rules(owner_id,course_id,period,plan,sheet,profile,inherited)

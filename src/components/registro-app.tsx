@@ -80,7 +80,7 @@ import ActivityBoard from './activity-board';
 import ObservationsPanel from './observations';
 import FamilyMessagesPanel from './family-messages';
 import AccountsAdmin from './accounts-admin';
-import AttendanceRiskPanel from './attendance-risk';
+import EarlyWarningPanel from './early-warning';
 import ResourceLibrary from './resource-library';
 import ImportWizard from './import-wizard';
 import ParticipationCards from './participation-cards';
@@ -1279,6 +1279,7 @@ export default function RegistroApp({
                     course={course}
                     go={go}
                     onGradeActivity={openActivityGrades}
+                    onOpenStudent={openStudentProfile}
                     onReload={refresh}
                   />
                 )}
@@ -1825,12 +1826,14 @@ function Home({
   course,
   go,
   onGradeActivity,
+  onOpenStudent,
   onReload,
 }: {
   data: Bootstrap;
   course: Course;
   go: (v: View, id?: string) => void;
   onGradeActivity: (activityId: string, courseId: string) => void;
+  onOpenStudent: (courseId: string, studentId: string) => void;
   onReload: () => Promise<void>;
 }) {
   const timetable = useRemote<TeacherTimetable>('teacher-timetable');
@@ -2097,7 +2100,12 @@ function Home({
         </section>
       )}
       <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
-      <AttendanceRiskPanel onOpenCourse={(id) => go('attendance-summary', id)} />
+      <EarlyWarningPanel
+        today={data.today}
+        onOpenStudent={onOpenStudent}
+        onOpenRegister={(id) => go('attendance-summary', id)}
+        onOpenObservations={() => go('observations')}
+      />
       <OnboardingChecklist data={data} go={go} scheduleConfigured={scheduleConfigured} />
       <div className="metrics home-metrics">
         <button

@@ -11,6 +11,7 @@ import {
   type PeriodSheetResult,
 } from './model';
 import { requireDate, round } from './engine';
+import { parse } from './values';
 
 const periodSchema = z.enum(['P1', 'P2', 'P3', 'P4']);
 const points = z
@@ -64,11 +65,6 @@ const gradesSchema = z.object({
     )
     .max(1000),
 });
-function parse<T>(schema: z.ZodType<T>, input: unknown): T {
-  const result = schema.safeParse(input);
-  if (!result.success) throw new AppError(400, result.error.issues[0].message);
-  return result.data;
-}
 export async function readPeriodSheet(
   db: DBAdapter,
   owner: string,

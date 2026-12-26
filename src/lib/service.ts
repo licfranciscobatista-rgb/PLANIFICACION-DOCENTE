@@ -142,7 +142,10 @@ import {
 } from './student-profile';
 import { otherEnrolments } from './student-identity';
 import { computeReteachingAnalytics } from './classroom-analytics';
+import { earlyWarnings, type EarlyWarning } from './early-warning';
 import type { EvidenceBooklet } from './evidence-booklet';
+import { registerIntervention, type InterventionReceipt } from './interventions';
+import { json, num, parse as parseInput, str, type Row } from './values';
 import { auditCourseMinerdCompliance, type MinerdComplianceIssue } from './minerd-compliance';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import type { SpecificCompetency } from './model';
@@ -159,7 +162,6 @@ import {
 import { defaultTeacherProfile, normalizeTeacherBlockTimes, profileFields } from './teacher-config';
 import { attendanceAlerts, type AttendanceAlert } from './attendance-alerts';
 
-type Row = Record<string, unknown>;
 const uid = z.string().uuid();
 const followupSaveSchema = z.object({
   id: z.string().uuid().optional(),
@@ -659,11 +661,8 @@ const evaluationProfileSaveSchema = z.object({
   version: z.number().int().min(0),
   config: evaluationProfileConfigSchema,
 });
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const r = schema.safeParse(value);
-  if (!r.success) throw new AppError(400, 'Datos inválidos: ' + r.error.issues[0].message);
-  return r.data;
-}
+const parse = <T>(schema: z.ZodType<T>, value: unknown) =>
+  parseInput(schema, value, 'Datos inválidos: ');
 function findLinkedSequenceActivity(
   sequence: SequencePlan | null | undefined,
   id: string | null | undefined,
@@ -756,19 +755,6 @@ function validateInstrumentCriteria(
     criteria.some((criterion) => criterion.levels.some((level) => !level.description?.trim()))
   )
     throw new AppError(400, 'Completa el descriptor de cada nivel de la rúbrica.');
-}
-function num(value: unknown) {
-  return value === null || value === undefined ? null : Number(value);
-}
-function str(value: unknown) {
-  return value === null || value === undefined ? '' : String(value);
-}
-function json<T>(value: unknown, fallback: T): T {
-  return value === null || value === undefined
-    ? fallback
-    : typeof value === 'string'
-      ? (JSON.parse(value) as T)
-      : (value as T);
 }
 function student(r: Row): Student {
   return {
@@ -982,11 +968,11 @@ export class RegistroService {
     private db: DBAdapter,
     private options: ServiceOptions = {},
   ) {}
-  private today() {
+  today() {
     return this.options.today?.() ?? todayInSchool();
   }
-  /** Este mismo servicio leyendo dentro de una transacción ya abierta. */
-  readOnly(tx: DBAdapter) {
+  /** Este mismo servicio dentro de una transacción ya abierta. */
+  within(tx: DBAdapter) {
     return new RegistroService(tx, { ...this.options, readOnly: true });
   }
   /** Este mismo servicio, de solo lectura, para recorrer la lista de un curso sin repetir consultas. */
@@ -1079,6 +1065,9 @@ export class RegistroService {
     );
     if (!r.rows.length) throw new AppError(409, 'Falta el plan evaluativo activo.');
     return normalizedPlan(json(r.rows[0].config, plan()));
+  }
+  async activePeriod(ownerId: string): Promise<string> {
+    return (await this.currentPlan(ownerId)).period;
   }
   private async planForPeriod(
     ownerId: string,
@@ -1332,7 +1321,8 @@ export class RegistroService {
       return { ...base, rubric };
     });
   }
-  private async operation<T extends SaveReceipt>(
+  /** Guarda una sola vez por `requestId`: repetir la solicitud devuelve el mismo comprobante. */
+  async operation<T extends SaveReceipt>(
     ownerId: string,
     requestId: string,
     payload: unknown,
@@ -2717,7 +2707,7 @@ export class RegistroService {
             previewHash: cached.sha256,
           };
       }
-      const reader = this.readOnly(tx);
+      const reader = this.within(tx);
       const teacher = await reader.teacherProfile(ownerId);
       const results = await reader.annualRecovery(ownerId, c.id);
       const bundle = await assemble(tx, ownerId, c, teacher, results, v.period, v.reason);
@@ -4281,6 +4271,23 @@ export class RegistroService {
     return this.attendanceView(ownerId, courseId, date, block, this.db);
   }
   /** Estudiantes bajo 85 % de asistencia en el último mes con clases de cada curso activo. */
+  /** Estudiantes que conviene atender ya, con los motivos y lo que se esté haciendo por ellos. */
+  async earlyWarnings(ownerId: string): Promise<EarlyWarning[]> {
+    await this.ensureOwner(ownerId);
+    return earlyWarnings({
+      db: this.db,
+      ownerId,
+      today: this.today(),
+      activePeriod: await this.activePeriod(ownerId),
+      passingScore: async (courseId) =>
+        (await this.courseEvaluationProfileConfig(ownerId, courseId)).scale.passingScore,
+    });
+  }
+  /** Citación o acuerdo con la familia, en la bitácora y, si es citación, con su mensaje. */
+  async registerIntervention(ownerId: string, input: unknown): Promise<InterventionReceipt> {
+    await this.ensureOwner(ownerId);
+    return registerIntervention(this, ownerId, input);
+  }
   async attendanceAlerts(ownerId: string): Promise<AttendanceAlert[]> {
     await this.ensureOwner(ownerId);
     const courses = await this.db.query(

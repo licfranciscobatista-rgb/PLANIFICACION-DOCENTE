@@ -104,6 +104,9 @@ export async function GET(req: NextRequest) {
           Number(q.get('block') || 1),
         );
         break;
+      case 'early-warnings':
+        data = await service.earlyWarnings(owner);
+        break;
       case 'attendance-alerts':
         data = await service.attendanceAlerts(owner);
         break;
@@ -522,6 +525,9 @@ export async function POST(req: NextRequest) {
         break;
       case 'save-student-followup':
         data = await service.saveStudentFollowup(owner, body.input);
+        break;
+      case 'register-intervention':
+        data = await service.registerIntervention(owner, body.input);
         break;
       case 'save-family-message':
         data = await service.saveFamilyMessage(owner, body.input);

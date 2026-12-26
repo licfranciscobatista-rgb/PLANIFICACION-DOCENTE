@@ -476,6 +476,16 @@ export function posts(db: DBAdapter, d: Dataset, me: Dataset): Record<string, ()
       title: 'Editada',
       notes: '',
     }),
+    'register-intervention': () => ({
+      requestId: randomUUID(),
+      courseId,
+      studentId: ana!.id,
+      kind: 'citacion',
+      date: '2026-11-25',
+      time: '08:00',
+      notes: 'Motivo',
+      message: 'Mensaje',
+    }),
     'save-family-message': () => ({
       id: d.message.id,
       courseId,
@@ -556,6 +566,11 @@ export function mixtures(db: DBAdapter, mine: Dataset, other: Dataset) {
         id: undefined,
         studentId: stranger!.id,
       }),
+    ],
+    [
+      'register-intervention',
+      'estudiante ajeno',
+      async () => ({ ...(await base('register-intervention')), studentId: stranger!.id }),
     ],
     [
       'save-family-message',
