@@ -74,7 +74,12 @@ export default function HistoryPanel({ onRestored }: { onRestored?: () => unknow
                   <td>
                     <details>
                       <summary>Ver cambio</summary>
-                      <pre className="audit-detail">
+                      <pre
+                        className="audit-detail"
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Detalle del cambio"
+                      >
                         {JSON.stringify({ antes: entry.before, despues: entry.after }, null, 2)}
                       </pre>
                     </details>
