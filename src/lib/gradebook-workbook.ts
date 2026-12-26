@@ -354,10 +354,13 @@ export async function buildGradebookWorkbook(
   };
 
   // 2. Pestañas P1, P2, P3, P4
-  const periodSheets: SheetSpec[] = RECOVERY_PERIODS.map((period) => {
-    const periodActs = activities
+  /** Las actividades de un período en el orden de sus columnas: `Act.1` es la primera. */
+  const columnsOf = (period: RecoveryPeriodKey) =>
+    activities
       .filter((a) => a.period === period && a.activeForGrading !== false)
       .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  const periodSheets: SheetSpec[] = RECOVERY_PERIODS.map((period) => {
+    const periodActs = columnsOf(period);
 
     const compHeaders = courseCompetencies.map((c) =>
       isTechnical && !c.code.startsWith('RA')
@@ -640,7 +643,10 @@ export async function buildGradebookWorkbook(
     ],
   };
 
-  // 4. Hoja oculta _meta para auditoría y futura reimportación sin pérdida de IDs
+  // 4. Hoja oculta _meta. Guarda qué actividad es cada columna y qué decía cada celda al descargar:
+  // al volver a subir el libro se sabe qué editó el docente y qué cambió mientras tanto en el registro.
+  const scoreOf = (activityId: string, studentId: string) =>
+    gradesByActivity[activityId]?.find((grade) => grade.studentId === studentId)?.score ?? null;
   const metaSheet: SheetSpec = {
     name: '_meta',
     hidden: true,
@@ -673,16 +679,33 @@ export async function buildGradebookWorkbook(
           ),
         },
       ],
+      ...RECOVERY_PERIODS.map((period): SheetCell[] => [
+        { value: `columns:${period}` },
+        { value: JSON.stringify(columnsOf(period).map((a) => a.id)) },
+      ]),
+      // Una fila por actividad: Excel no admite más de 32 767 caracteres en una celda, y un curso con
+      // libreta diaria pasa de 300 actividades.
+      ...activities.map((a): SheetCell[] => [
+        { value: `activity:${a.id}` },
+        {
+          value: JSON.stringify({
+            title: a.title,
+            scores: annualSummary.rows.map((row) => scoreOf(a.id, row.student.id)),
+          }),
+        },
+      ]),
       [
-        { value: 'activityIdsJson' },
+        { value: 'recoveries' },
         {
           value: JSON.stringify(
-            activities.map((a) => ({
-              id: a.id,
-              period: a.period,
-              title: a.title,
-              maxPoints: a.maxPoints,
-            })),
+            annualSummary.rows.map(({ recovery: r }) => [
+              r.rp1,
+              r.rp2,
+              r.rp3,
+              r.rp4,
+              r.completivoExam,
+              r.extraordinarioExam,
+            ]),
           ),
         },
       ],
@@ -1008,9 +1031,7 @@ export async function inspectGradebookWorkbook(
   }
 
   const studentIdsRaw = metaKv.get('studentIdsJson');
-  const activityIdsRaw = metaKv.get('activityIdsJson');
   const parsedStudents = studentIdsRaw ? (JSON.parse(studentIdsRaw) as { id: string }[]) : [];
-  const parsedActivities = activityIdsRaw ? (JSON.parse(activityIdsRaw) as { id: string }[]) : [];
   const eduKey = metaKv.get('educationLevel') ?? '';
   if (eduKey && !(eduKey in EDUCATION_LEVEL_SPECS)) {
     throw new Error(`Nivel educativo no reconocido en _meta: ${eduKey}`);
@@ -1026,7 +1047,7 @@ export async function inspectGradebookWorkbook(
       schoolYear: metaKv.get('schoolYear') ?? '',
       educationLevel: eduKey,
       studentIds: parsedStudents.map((s) => s.id),
-      activityIds: parsedActivities.map((a) => a.id),
+      activityIds: [...metaKv.keys()].flatMap((key) => /^activity:(.+)$/.exec(key)?.[1] ?? []),
     },
   };
 }

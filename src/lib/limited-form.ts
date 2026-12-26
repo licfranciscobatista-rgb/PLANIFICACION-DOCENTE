@@ -10,7 +10,7 @@ export async function readLimitedFormData(request: Request, maxBytes: number, me
   const limit = maxBytes + 1024 * 1024;
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > limit) throw new AppError(413, message);
-  if (!request.body) throw new AppError(400, 'Selecciona un libro de Excel para analizar.');
+  if (!request.body) throw new AppError(400, 'Selecciona un archivo.');
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;

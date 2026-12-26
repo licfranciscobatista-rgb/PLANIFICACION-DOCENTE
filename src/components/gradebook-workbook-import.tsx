@@ -9,7 +9,7 @@ import {
   LoaderCircle,
   Upload,
 } from 'lucide-react';
-import { errorText, uploadForm, yearUrl } from '@/lib/client';
+import { ApiError, errorText, uploadForm, yearUrl } from '@/lib/client';
 import type { GradebookImportApplyResult, GradebookImportPreview } from '@/lib/gradebook-import';
 import type { Course } from '@/lib/model';
 import { plural } from '@/lib/plural';
@@ -22,6 +22,9 @@ const RECOVERY_LABELS: Record<string, string> = {
   completivoExam: 'Ex. Completivo',
   extraordinarioExam: 'Ex. Extraordinario',
 };
+
+const VISIBLE_CHANGES = 40;
+const VISIBLE_ISSUES = 10;
 
 export function GradebookWorkbookImportPanel({
   course,
@@ -37,6 +40,7 @@ export function GradebookWorkbookImportPanel({
   const [applied, setApplied] = useState<GradebookImportApplyResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [showAll, setShowAll] = useState(false);
 
   async function runPreview(nextFile: File | null, nextAllowClear: boolean) {
     if (!nextFile) return;
@@ -72,6 +76,8 @@ export function GradebookWorkbookImportPanel({
       form.set('file', file);
       form.set('courseId', course.id);
       form.set('mode', 'import');
+      // Solo se guarda lo que está en pantalla: si el registro cambió, el servidor pide revisar otra vez.
+      form.set('previewHash', preview.previewHash);
       if (allowClear) form.set('allowClear', 'true');
       const res = await uploadForm<GradebookImportApplyResult>(
         '/api/registro/gradebook-import',
@@ -81,6 +87,8 @@ export function GradebookWorkbookImportPanel({
       setPreview(res.preview);
       onChange();
     } catch (cause) {
+      const stale = cause instanceof ApiError && cause.code === 'IMPORT_PREVIEW_STALE';
+      if (stale) await runPreview(file, allowClear);
       setError(errorText(cause));
     } finally {
       setBusy(false);
@@ -91,9 +99,34 @@ export function GradebookWorkbookImportPanel({
     `/api/registro/gradebook-workbook?${new URLSearchParams({ courseId: course.id })}`,
   );
   const totalChanges = (preview?.gradeChanges.length ?? 0) + (preview?.recoveryChanges.length ?? 0);
+  const kinds = preview
+    ? [
+        preview.summary.addedGrades > 0 && plural(preview.summary.addedGrades, 'nueva'),
+        preview.summary.updatedGrades > 0 && plural(preview.summary.updatedGrades, 'actualizada'),
+        preview.summary.clearedGrades > 0 && plural(preview.summary.clearedGrades, 'borrada'),
+        preview.summary.recoveryChanges > 0 &&
+          plural(preview.summary.recoveryChanges, 'recuperación', 'recuperaciones'),
+      ].filter(Boolean)
+    : [];
+  const changes = [
+    ...(preview?.gradeChanges ?? []).map((diff) => ({
+      key: `${diff.activityId}-${diff.studentId}`,
+      student: `${diff.studentNumber}. ${diff.studentName}`,
+      field: `${diff.period} · ${diff.activityTitle} (${diff.maxPoints}p)`,
+      before: diff.previousScore ?? 'Pend.',
+      after: diff.nextScore ?? 'Vacío',
+    })),
+    ...(preview?.recoveryChanges ?? []).map((diff) => ({
+      key: `rec-${diff.studentId}-${diff.field}`,
+      student: `${diff.studentNumber}. ${diff.studentName}`,
+      field: `Sábana anual · ${RECOVERY_LABELS[diff.field] ?? diff.field}`,
+      before: diff.previousValue ?? '—',
+      after: diff.nextValue ?? 'Vacío',
+    })),
+  ];
 
   return (
-    <div className="panel" style={{ marginTop: 12 }}>
+    <div>
       <div className="cycle-row" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h3>
@@ -157,12 +190,15 @@ export function GradebookWorkbookImportPanel({
 
       {applied && (
         <div role="status" className="notice success" style={{ marginTop: 12 }}>
-          <Check size={16} aria-hidden="true" /> Se guardaron{' '}
-          {plural(applied.appliedGradeCells, 'calificación', 'calificaciones')} en{' '}
-          {plural(applied.appliedActivities, 'actividad', 'actividades')}
-          {applied.appliedRecoveryStudents > 0
-            ? ` y recuperaciones de ${plural(applied.appliedRecoveryStudents, 'estudiante', 'estudiantes')}`
-            : ''}
+          <Check size={16} aria-hidden="true" /> Guardado:{' '}
+          {[
+            applied.appliedGradeCells > 0 &&
+              `${plural(applied.appliedGradeCells, 'calificación', 'calificaciones')} en ${plural(applied.appliedActivities, 'actividad', 'actividades')}`,
+            applied.appliedRecoveryStudents > 0 &&
+              `recuperaciones de ${plural(applied.appliedRecoveryStudents, 'estudiante')}`,
+          ]
+            .filter(Boolean)
+            .join(' y ')}
           .
         </div>
       )}
@@ -176,10 +212,8 @@ export function GradebookWorkbookImportPanel({
             <p>
               Estudiantes reconocidos: <strong>{preview.summary.matchedStudents}</strong> ·
               Actividades comparadas: <strong>{preview.summary.activitiesMatched}</strong> · Cambios
-              detectados: <strong>{totalChanges}</strong> (
-              {plural(preview.summary.addedGrades, 'nueva', 'nuevas')},{' '}
-              {plural(preview.summary.updatedGrades, 'actualizada', 'actualizadas')},{' '}
-              {plural(preview.summary.recoveryChanges, 'recuperación', 'recuperaciones')}).
+              detectados: <strong>{totalChanges}</strong>
+              {kinds.length > 0 && ` (${kinds.join(', ')})`}.
             </p>
             {preview.summary.blockedIssues === 0 && totalChanges === 0 && (
               <p>
@@ -196,7 +230,7 @@ export function GradebookWorkbookImportPanel({
                 :
               </p>
               <ul>
-                {preview.issues.slice(0, 10).map((issue, idx) => (
+                {preview.issues.slice(0, showAll ? undefined : VISIBLE_ISSUES).map((issue, idx) => (
                   <li key={`${issue.sheet}-${issue.row}-${issue.column}-${idx}`}>
                     <strong>
                       [{issue.severity === 'blocked' ? 'Bloqueo' : 'Aviso'} · {issue.sheet} fila{' '}
@@ -209,8 +243,14 @@ export function GradebookWorkbookImportPanel({
             </div>
           )}
 
-          {(preview.gradeChanges.length > 0 || preview.recoveryChanges.length > 0) && (
-            <div className="table-wrap" style={{ marginTop: 12 }}>
+          {changes.length > 0 && (
+            <div
+              className="table-wrap"
+              style={{ marginTop: 12 }}
+              role="region"
+              aria-label="Cambios del libro"
+              tabIndex={0}
+            >
               <table className="data-table">
                 <thead>
                   <tr>
@@ -221,35 +261,38 @@ export function GradebookWorkbookImportPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.gradeChanges.slice(0, 40).map((diff) => (
-                    <tr key={`${diff.activityId}-${diff.studentId}`}>
+                  {changes.slice(0, showAll ? undefined : VISIBLE_CHANGES).map((change) => (
+                    <tr key={change.key}>
+                      <td>{change.student}</td>
+                      <td>{change.field}</td>
+                      <td>{change.before}</td>
                       <td>
-                        {diff.studentNumber}. {diff.studentName}
-                      </td>
-                      <td>
-                        {diff.period} · {diff.activityTitle} ({diff.maxPoints}p)
-                      </td>
-                      <td>{diff.previousScore ?? 'Pend.'}</td>
-                      <td>
-                        <strong>{diff.nextScore ?? 'Vacío'}</strong>
-                      </td>
-                    </tr>
-                  ))}
-                  {preview.recoveryChanges.slice(0, 20).map((rDiff) => (
-                    <tr key={`rec-${rDiff.studentId}-${rDiff.field}`}>
-                      <td>
-                        {rDiff.studentNumber}. {rDiff.studentName}
-                      </td>
-                      <td>Sábana anual · {RECOVERY_LABELS[rDiff.field] ?? rDiff.field}</td>
-                      <td>{rDiff.previousValue ?? '—'}</td>
-                      <td>
-                        <strong>{rDiff.nextValue ?? 'Vacío'}</strong>
+                        <strong>{change.after}</strong>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          )}
+
+          {(changes.length > VISIBLE_CHANGES || preview.issues.length > VISIBLE_ISSUES) && (
+            <button
+              type="button"
+              className="button secondary compact"
+              style={{ marginTop: 10 }}
+              aria-expanded={showAll}
+              onClick={() => setShowAll(!showAll)}
+            >
+              {showAll
+                ? 'Ver menos'
+                : `Ver todo: ${[
+                    plural(changes.length, 'cambio'),
+                    ...(preview.issues.length
+                      ? [plural(preview.issues.length, 'observación', 'observaciones')]
+                      : []),
+                  ].join(' y ')}`}
+            </button>
           )}
 
           {preview.canApply && (

@@ -1,36 +1,41 @@
-import { randomUUID } from 'node:crypto';
-import JSZip from 'jszip';
-import { DOMParser } from '@xmldom/xmldom';
-import {
-  AppError,
-  type Activity,
-  type Course,
-  type GradeRow,
-} from './model';
+import { payloadHash } from './engine';
+import { lockCourse } from './course-documents';
+import { AppError, type Activity, type Course, type GradeRow } from './model';
 import {
   RECOVERY_PERIODS,
   type CourseAnnualRecoverySummary,
   type RecoveryPeriodKey,
-  type StudentRecoveryRecord,
 } from './recovery';
+import { parseScore, round2 } from './rounding';
 import type { RegistroService } from './service';
+import { columnLetter, openWorkbook, type SheetRows } from './workbook-reader';
 
+/**
+ * Vuelve a traer al registro lo que el docente editó en el libro de calificaciones descargado.
+ *
+ * El libro lleva oculto qué decía cada celda al descargarse. Con eso se distinguen tres casos: lo que
+ * el docente cambió en Excel, que se importa; lo que cambió en el registro después de descargar, que
+ * se respeta; y lo que cambió en los dos lados, que no se toca y se avisa. Una columna solo se
+ * reconoce por el identificador de su actividad: nunca se adivina por su posición ni por su título.
+ */
 export type GradebookImportIssueSeverity = 'blocked' | 'warning';
 
 export type GradebookImportIssueCode =
-  | 'INVALID_XLSX'
+  | 'WORKBOOK_WITHOUT_BASE'
   | 'COURSE_MISMATCH'
   | 'COURSE_ARCHIVED_READ_ONLY'
   | 'PERIOD_CLOSED_READ_ONLY'
   | 'UNKNOWN_STUDENT'
   | 'STUDENT_IDENTITY_CONFLICT'
+  | 'ACTIVITY_NOT_FOUND'
+  | 'DUPLICATE_COLUMN'
+  | 'CHANGED_SINCE_DOWNLOAD'
   | 'INVALID_NUMBER'
   | 'SCORE_OUT_OF_RANGE'
   | 'RECOVERY_OUT_OF_RANGE'
   | 'QUALITATIVE_COURSE_UNSUPPORTED'
   | 'COMPLETIVO_NOT_ALLOWED_FOR_LEVEL'
-  | 'INSTRUMENT_ACTIVITY_SKIPPED'
-  | 'CONFLICTING_RECOVERY_VALUES';
+  | 'INSTRUMENT_ACTIVITY_SKIPPED';
 
 export interface GradebookImportIssue {
   sheet: string;
@@ -55,13 +60,32 @@ export interface GradeCellDiff {
   changeKind: 'added' | 'updated' | 'cleared';
 }
 
-export type RecoveryFieldKey =
-  | 'rp1'
-  | 'rp2'
-  | 'rp3'
-  | 'rp4'
-  | 'completivoExam'
-  | 'extraordinarioExam';
+const RECOVERY_FIELDS = [
+  'rp1',
+  'rp2',
+  'rp3',
+  'rp4',
+  'completivoExam',
+  'extraordinarioExam',
+] as const;
+export type RecoveryFieldKey = (typeof RECOVERY_FIELDS)[number];
+const RECOVERY_NAMES: Record<RecoveryFieldKey, string> = {
+  rp1: 'la RP de P1',
+  rp2: 'la RP de P2',
+  rp3: 'la RP de P3',
+  rp4: 'la RP de P4',
+  completivoExam: 'el examen Completivo',
+  extraordinarioExam: 'el examen Extraordinario',
+};
+/** Encabezados de la sábana anual que se pueden editar. */
+const RECOVERY_HEADERS: Record<RecoveryFieldKey, string[]> = {
+  rp1: ['rp1'],
+  rp2: ['rp2'],
+  rp3: ['rp3'],
+  rp4: ['rp4'],
+  completivoExam: ['ex. completivo', 'examen completivo', 'prueba completiva'],
+  extraordinarioExam: ['ex. extraordinario', 'examen extraordinario', 'prueba extraordinaria'],
+};
 
 export interface RecoveryCellDiff {
   studentId: string;
@@ -75,7 +99,8 @@ export interface RecoveryCellDiff {
 export interface GradebookImportPreview {
   courseId: string;
   courseCode: string;
-  metaIntegritySha256: string | null;
+  /** Huella de los cambios que se muestran: al confirmar solo se guardan esos mismos. */
+  previewHash: string;
   canApply: boolean;
   summary: {
     inspectedSheets: string[];
@@ -101,754 +126,526 @@ export interface GradebookImportApplyResult {
   appliedRecoveryStudents: number;
 }
 
-const MAX_XLSX_BYTES = 25 * 1024 * 1024;
-const MAX_UNCOMPRESSED_XML_BYTES = 60 * 1024 * 1024;
-const PENDING_TOKENS = new Set(['', '—', '-', '–', 'pend.', 'pend', 'pendiente', 'n/a', 's/c']);
-
-function stripFormulaEscapePrefix(value: string): string {
-  // Si Excel o el exportador antepuso apóstrofo para neutralizar '= / '+ / '- / '@, restaurar el texto limpio al comparar
-  return value.startsWith("'") && value.length > 1 && /^[=+\-@]/.test(value.slice(1))
-    ? value.slice(1)
-    : value;
+/** El registro tal como está ahora, para compararlo con el libro. */
+interface RegisterState {
+  course: Pick<Course, 'id' | 'code' | 'archived' | 'closedPeriods' | 'students'>;
+  activities: Activity[];
+  gradesByActivity: Record<string, GradeRow[]>;
+  annualSummary: CourseAnnualRecoverySummary;
+}
+export interface AnalyzeGradebookImportInput extends RegisterState {
+  bytes: Uint8Array;
+  /** Permite que una celda que el docente vació borre la nota guardada. */
+  allowClearExistingScores?: boolean;
 }
 
-function parseXml(source: string, part: string): Document {
-  const doc = new DOMParser({
-    errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined },
-  }).parseFromString(source, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length || !doc.documentElement) {
-    throw new AppError(400, `El archivo Excel contiene XML corrupto o malformado (${part}).`);
-  }
-  return doc;
-}
+const EMPTY_CELL = new Set(['', '—', '-', '–', 'pend.', 'pend', 'pendiente', 'n/a', 's/c']);
+const FOOTER = /^(firma[ :]|coordinacion |direccion |revision |sello |observaciones:|nota:)/;
 
-function elementsByLocalName(root: Document | Element, localName: string): Element[] {
-  return Array.from(root.getElementsByTagName('*')).filter((el) => el.localName === localName);
-}
-
-function normalizeText(value: string): string {
-  return value
+const normalize = (value: string) =>
+  value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
+/** Al exportar se antepone un apóstrofo a lo que Excel leería como fórmula. */
+const withoutQuote = (value: string) => value.trim().replace(/^'(?=[=+\-@])/, '');
+
+/** La misma nota con dos decimales, que es lo que se lee de una celda. */
+const same = (a: number | null, b: number | null) =>
+  a === b || (a !== null && b !== null && round2(a) === round2(b));
+
+type CellValue = { score: number | null } | { invalid: string };
+function readScore(raw: string | undefined): CellValue {
+  const text = (raw ?? '').trim();
+  if (EMPTY_CELL.has(text.toLowerCase())) return { score: null };
+  const negative = text.startsWith('-');
+  const score = parseScore(text.replace(/^[+-]/, '').replace(/^(?=[.,]\d)/, '0'));
+  return score === null ? { invalid: text } : { score: round2(negative ? -score : score) };
 }
 
-function colRefToIndexZeroBased(ref: string): number | null {
-  const letters = /^[A-Z]+/i.exec(ref.trim())?.[0]?.toUpperCase();
-  if (!letters) return null;
-  let idx = 0;
-  for (const ch of letters) {
-    idx = idx * 26 + (ch.charCodeAt(0) - 64);
-  }
-  return idx - 1;
+interface GradebookFile {
+  sheetNames: string[];
+  sheets: Map<string, SheetRows>;
+  meta: Map<string, string>;
 }
-
-function colIndexToLetters(zeroBased: number): string {
-  let n = zeroBased + 1;
-  let out = '';
-  while (n > 0) {
-    const rem = (n - 1) % 26;
-    out = String.fromCharCode(65 + rem) + out;
-    n = Math.floor((n - 1) / 26);
-  }
-  return out;
-}
-
-function normalizeRelTarget(target: string): string {
-  const base = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-  const parts: string[] = [];
-  for (const p of base.split('/')) {
-    if (!p || p === '.') continue;
-    if (p === '..') parts.pop();
-    else parts.push(p);
-  }
-  return parts.join('/');
-}
-
-interface ParsedSheet {
-  name: string;
-  hidden: boolean;
-  /** Mapa de fila (1-based) -> arreglo disperso de textos por columna (0-based). */
-  rows: Map<number, string[]>;
-}
-
-async function readWorkbookSheets(bytes: Uint8Array): Promise<ParsedSheet[]> {
-  if (bytes.byteLength === 0) {
-    throw new AppError(400, 'El archivo Excel está vacío.');
-  }
-  if (bytes.byteLength > MAX_XLSX_BYTES) {
-    throw new AppError(413, 'El archivo Excel supera el límite de 25 MB.');
-  }
-
-  let zip: JSZip;
+/** Lee solo las hojas que se comparan, con los límites de `openWorkbook` contra archivos maliciosos. */
+async function readGradebook(bytes: Uint8Array): Promise<GradebookFile> {
   try {
-    zip = await JSZip.loadAsync(bytes);
-  } catch {
-    throw new AppError(400, 'El archivo seleccionado no es un libro .xlsx válido.');
-  }
-
-  const wbXml = await zip.file('xl/workbook.xml')?.async('string');
-  const relsXml = await zip.file('xl/_rels/workbook.xml.rels')?.async('string');
-  if (!wbXml || !relsXml) {
-    throw new AppError(400, 'El archivo .xlsx no contiene workbook.xml o sus relaciones.');
-  }
-
-  let totalXmlChars = 0;
-  const readSafeXml = async (entry: JSZip.JSZipObject, label: string): Promise<Document> => {
-    const raw = await entry.async('string');
-    totalXmlChars += raw.length;
-    if (totalXmlChars > MAX_UNCOMPRESSED_XML_BYTES) {
-      throw new AppError(413, 'El contenido descomprimido del libro Excel excede el límite seguro (60 MB).');
+    const { sheets } = await openWorkbook(bytes);
+    const read = new Map<string, SheetRows>();
+    for (const sheet of sheets) {
+      const name = sheet.name.toUpperCase().replace(/\s+/g, '_');
+      if (['_META', 'SABANA_ANUAL', ...RECOVERY_PERIODS].includes(name) && !read.has(name))
+        read.set(name, (await sheet.read()) ?? new Map());
     }
-    return parseXml(raw, label);
+    const meta = new Map<string, string>();
+    for (const row of read.get('_META')?.values() ?? [])
+      meta.set(row.get(1) ?? '', row.get(2) ?? '');
+    return {
+      sheetNames: sheets.filter((sheet) => sheet.state === 'visible').map((sheet) => sheet.name),
+      sheets: read,
+      meta,
+    };
+  } catch (error) {
+    throw new AppError(
+      400,
+      error instanceof Error ? error.message : 'El archivo no es un libro de Excel válido.',
+    );
+  }
+}
+
+/** Lo que decía el libro al descargarlo. `null` si es de otra versión o perdió su hoja oculta. */
+function downloadedState(meta: Map<string, string>) {
+  const list = <T>(key: string): T[] => {
+    const value: unknown = JSON.parse(meta.get(key) ?? '');
+    if (!Array.isArray(value)) throw new Error(key);
+    return value as T[];
   };
-
-  // Leer tabla opcional de sharedStrings.xml (generada cuando Excel/Calc re-guarda el libro)
-  const sharedStrings: string[] = [];
-  const ssFile = zip.file('xl/sharedStrings.xml');
-  if (ssFile) {
-    const ssDoc = await readSafeXml(ssFile, 'xl/sharedStrings.xml');
-    for (const si of elementsByLocalName(ssDoc, 'si')) {
-      const text = elementsByLocalName(si, 't')
-        .map((t) => t.textContent ?? '')
-        .join('');
-      sharedStrings.push(text);
-    }
+  try {
+    const position = new Map(
+      list<{ id: string }>('studentIdsJson').map(({ id }, index) => [id, index] as const),
+    );
+    const columns = Object.fromEntries(
+      RECOVERY_PERIODS.map((period) => [period, list<string>(`columns:${period}`)]),
+    ) as Record<RecoveryPeriodKey, string[]>;
+    const activities = new Map(
+      Object.values(columns)
+        .flat()
+        .map((id) => {
+          const saved = JSON.parse(meta.get(`activity:${id}`) ?? '') as {
+            title: string;
+            scores: (number | null)[];
+          };
+          if (!Array.isArray(saved.scores)) throw new Error(id);
+          return [id, saved] as const;
+        }),
+    );
+    const recoveries = list<(number | null)[]>('recoveries');
+    return {
+      columns,
+      title: (activityId: string) => activities.get(activityId)?.title || 'Una actividad',
+      score: (activityId: string, studentId: string) =>
+        activities.get(activityId)?.scores[position.get(studentId) ?? -1] ?? null,
+      recovery: (studentId: string, field: RecoveryFieldKey) =>
+        recoveries[position.get(studentId) ?? -1]?.[RECOVERY_FIELDS.indexOf(field)] ?? null,
+    };
+  } catch {
+    return null;
   }
-
-  const wbDoc = parseXml(wbXml, 'xl/workbook.xml');
-  const relsDoc = parseXml(relsXml, 'xl/_rels/workbook.xml.rels');
-
-  const targetByRid = new Map<string, string>();
-  for (const rel of elementsByLocalName(relsDoc, 'Relationship')) {
-    const id = rel.getAttribute('Id');
-    const target = rel.getAttribute('Target');
-    if (id && target) targetByRid.set(id, normalizeRelTarget(target));
-  }
-
-  const parsedSheets: ParsedSheet[] = [];
-  for (const sheetEl of elementsByLocalName(wbDoc, 'sheet')) {
-    const name = sheetEl.getAttribute('name') ?? '';
-    const hidden = sheetEl.getAttribute('state') === 'hidden';
-    const rid =
-      sheetEl.getAttribute('r:id') ??
-      sheetEl.getAttributeNS(
-        'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
-        'id',
-      ) ??
-      '';
-    const targetPath = targetByRid.get(rid);
-    if (!targetPath) continue;
-    const sheetFile = zip.file(targetPath);
-    if (!sheetFile) continue;
-
-    const sheetDoc = await readSafeXml(sheetFile, targetPath);
-    const rowsMap = new Map<number, string[]>();
-    let fallbackRowNum = 0;
-
-    for (const rowEl of elementsByLocalName(sheetDoc, 'row')) {
-      fallbackRowNum += 1;
-      const rAttr = Number(rowEl.getAttribute('r'));
-      const rowNum = Number.isInteger(rAttr) && rAttr > 0 ? rAttr : fallbackRowNum;
-      const rowArr: string[] = [];
-      let nextCol = 0;
-
-      for (const cellEl of elementsByLocalName(rowEl, 'c')) {
-        const refAttr = cellEl.getAttribute('r') ?? '';
-        const explicitCol = colRefToIndexZeroBased(refAttr);
-        const colIdx = explicitCol !== null ? explicitCol : nextCol;
-        nextCol = colIdx + 1;
-
-        const cType = cellEl.getAttribute('t');
-        let textVal = '';
-        if (cType === 's') {
-          const vNode = elementsByLocalName(cellEl, 'v')[0];
-          const sIdx = Number(vNode?.textContent ?? '');
-          textVal = Number.isInteger(sIdx) ? (sharedStrings[sIdx] ?? '') : '';
-        } else if (cType === 'inlineStr') {
-          textVal = elementsByLocalName(cellEl, 't')
-            .map((t) => t.textContent ?? '')
-            .join('');
-        } else if (cType === 'b') {
-          const vNode = elementsByLocalName(cellEl, 'v')[0];
-          textVal = vNode?.textContent === '1' ? 'TRUE' : 'FALSE';
-        } else {
-          // Cubre celdas numéricas puras y fórmulas cacheadas (<f>...</f><v>88.5</v>)
-          const vNode = elementsByLocalName(cellEl, 'v')[0];
-          textVal = vNode?.textContent ?? '';
-        }
-        rowArr[colIdx] = textVal;
-      }
-      rowsMap.set(rowNum, rowArr);
-    }
-
-    parsedSheets.push({ name, hidden, rows: rowsMap });
-  }
-
-  return parsedSheets;
 }
 
-function parseScoreToken(
-  raw: string | undefined,
-): { kind: 'empty' } | { kind: 'number'; value: number } | { kind: 'invalid'; raw: string } {
-  const trimmed = (raw ?? '').trim();
-  if (PENDING_TOKENS.has(trimmed.toLowerCase())) {
-    return { kind: 'empty' };
-  }
-  // Aceptar coma decimal española ("87,5" -> 87.5) si no tiene separadores de miles ambiguos
-  const normalized = trimmed.replace(',', '.');
-  if (!/^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(normalized)) {
-    return { kind: 'invalid', raw: trimmed };
-  }
-  const num = Number(normalized);
-  if (!Number.isFinite(num)) {
-    return { kind: 'invalid', raw: trimmed };
-  }
-  return { kind: 'number', value: Math.round((num + Number.EPSILON) * 100) / 100 };
-}
-
-function scoresEqual(a: number | null, b: number | null): boolean {
-  if (a === null && b === null) return true;
-  if (a === null || b === null) return false;
-  return Math.abs(a - b) < 1e-6;
-}
-
-function findHeaderRow(sheet: ParsedSheet): { rowNum: number; headers: string[] } | null {
-  for (const [rowNum, cells] of sheet.rows.entries()) {
-    const joined = cells.map((c) => normalizeText(c ?? '')).filter(Boolean);
-    if (
-      joined.some((h) => h === 'estudiante' || h === 'nombre del estudiante') &&
-      joined.some((h) => h.startsWith('n.') || h === 'no' || h === 'matricula')
-    ) {
-      return { rowNum, headers: cells.map((c) => (c ?? '').trim()) };
-    }
+/** Fila de encabezados y columna de cada dato del estudiante. */
+function findHeader(rows: SheetRows) {
+  for (const [number, cells] of rows) {
+    const columns = [...cells].map(([column, text]) => ({ column, text, name: normalize(text) }));
+    const find = (test: (name: string) => boolean) =>
+      columns.find(({ name }) => test(name))?.column;
+    const name = find((item) => item === 'estudiante' || item === 'nombre del estudiante');
+    const order = find((item) => item.startsWith('n.') || item === 'no' || item === 'numero');
+    const code = find((item) => item === 'matricula' || item === 'id');
+    if (name !== undefined && (order !== undefined || code !== undefined))
+      return { number, columns, name, order, code };
   }
   return null;
 }
 
-export interface AnalyzeGradebookImportInput {
-  bytes: Uint8Array;
-  course: Course;
-  activities: Activity[];
-  gradesByActivity: Record<string, GradeRow[]>;
-  annualSummary: CourseAnnualRecoverySummary;
-  /** Permite autorizar explícitamente limpiar notas existentes cuando una celda viene vacía/`Pend.`. */
-  allowClearExistingScores?: boolean;
-}
-
-/**
- * Analiza un libro `.xlsx` (incluyendo libros editados y re-guardados en Excel/Calc)
- * y genera una vista previa celda por celda sin tocar la base de datos.
- */
-export async function previewGradebookWorkbookImport(
-  input: AnalyzeGradebookImportInput,
-): Promise<GradebookImportPreview> {
-  const {
-    bytes,
-    course,
-    activities,
-    gradesByActivity,
-    annualSummary,
-    allowClearExistingScores = false,
-  } = input;
-
-  const sheets = await readWorkbookSheets(bytes);
+function compare(
+  file: GradebookFile,
+  { course, activities, gradesByActivity, annualSummary }: RegisterState,
+  allowClear: boolean,
+): GradebookImportPreview {
   const issues: GradebookImportIssue[] = [];
   const gradeChanges: GradeCellDiff[] = [];
   const recoveryChanges: RecoveryCellDiff[] = [];
-
-  if (course.archived) {
-    issues.push({
-      sheet: 'Libro',
-      row: 1,
-      column: 'A',
-      student: '',
-      code: 'COURSE_ARCHIVED_READ_ONLY',
-      severity: 'blocked',
-      message: `El curso ${course.code} está archivado en modo solo lectura (COURSE_LOCKED). Restáuralo antes de importar calificaciones.`,
-    });
-  }
-
-  if (annualSummary.qualitativeOnly) {
-    issues.push({
-      sheet: 'Libro',
-      row: 1,
-      column: 'A',
-      student: '',
-      code: 'QUALITATIVE_COURSE_UNSUPPORTED',
-      severity: 'blocked',
-      message: `El curso ${course.code} es de evaluación cualitativa descriptiva; no admite importación masiva de puntajes numéricos.`,
-    });
-  }
-
-  // Leer metadatos ocultos _meta si existen
-  const metaSheet = sheets.find((s) => s.name === '_meta');
-  const metaKv = new Map<string, string>();
-  if (metaSheet) {
-    for (const [rNum, cells] of metaSheet.rows.entries()) {
-      if (rNum === 1) continue;
-      const k = (cells[0] ?? '').trim();
-      const v = (cells[1] ?? '').trim();
-      if (k) metaKv.set(k, v);
-    }
-  }
-
-  const metaCourseId = metaKv.get('courseId') ?? '';
-  const metaCourseCode = metaKv.get('courseCode') ?? '';
-  const metaIntegritySha256 = metaKv.get('integritySha256') || null;
-
-  if (
-    (metaCourseId && metaCourseId !== course.id) &&
-    (metaCourseCode && normalizeText(metaCourseCode) !== normalizeText(course.code))
-  ) {
-    issues.push({
-      sheet: '_meta',
-      row: 3,
-      column: 'B',
-      student: '',
-      code: 'COURSE_MISMATCH',
-      severity: 'blocked',
-      message: `El libro Excel pertenece al curso "${metaCourseCode}" y no coincide con "${course.code}".`,
-    });
-  }
-
-  let metaActivities: { id: string; period: string; title: string; maxPoints: number }[] = [];
-  const rawActJson = metaKv.get('activityIdsJson');
-  if (rawActJson) {
-    try {
-      metaActivities = JSON.parse(rawActJson) as typeof metaActivities;
-    } catch {
-      metaActivities = [];
-    }
-  }
-
-  // Índices de estudiantes del curso para emparejamiento exacto y detección de conflictos
-  const studentById = new Map(course.students.map((s) => [s.id, s]));
-  const studentByExternalId = new Map(
-    course.students
-      .filter((s) => s.externalId.trim().length > 0)
-      .map((s) => [s.externalId.trim().toLowerCase(), s]),
-  );
-  const studentByNumber = new Map(course.students.map((s) => [s.number, s]));
-  const studentByNormName = new Map(course.students.map((s) => [normalizeText(s.name), s]));
-
-  const FOOTER_PREFIXES = [
-    'firma ',
-    'firma:',
-    'coordinacion ',
-    'direccion ',
-    'revision ',
-    'sello ',
-    'observaciones:',
-    'nota:',
-  ];
-
-  function matchStudentRow(
-    sheetName: string,
-    rowNum: number,
-    numRaw: string,
-    matRaw: string,
-    nameRaw: string,
-  ) {
-    const cleanNum = numRaw.trim();
-    const cleanMat = stripFormulaEscapePrefix(matRaw.trim());
-    const cleanName = stripFormulaEscapePrefix(nameRaw.trim());
-    const parsedNum = cleanNum.length > 0 && /^\d+$/.test(cleanNum) ? Number(cleanNum) : Number.NaN;
-
-    if (!cleanMat && !cleanName && !Number.isFinite(parsedNum)) return null;
-
-    const normFirstCells = [normalizeText(cleanNum), normalizeText(cleanMat), normalizeText(cleanName)];
-    if (
-      normFirstCells.some((cellText) =>
-        FOOTER_PREFIXES.some((prefix) => cellText.startsWith(prefix)),
-      )
-    ) {
-      return null;
-    }
-
-    const byMat =
-      (cleanMat && studentByExternalId.get(cleanMat.toLowerCase())) ||
-      (cleanMat && studentById.get(cleanMat)) ||
-      null;
-    const byName = cleanName ? (studentByNormName.get(normalizeText(cleanName)) ?? null) : null;
-    const byNum = Number.isInteger(parsedNum) && parsedNum > 0 ? (studentByNumber.get(parsedNum) ?? null) : null;
-
-    if (byMat && byName && byMat.id !== byName.id) {
-      issues.push({
-        sheet: sheetName,
-        row: rowNum,
-        column: 'B',
-        student: cleanName || cleanMat,
-        code: 'STUDENT_IDENTITY_CONFLICT',
-        severity: 'blocked',
-        message: `Conflicto de identidad en fila ${rowNum}: la matrícula "${cleanMat}" pertenece a "${byMat.name}", pero la fila dice "${cleanName}".`,
-      });
-      return null;
-    }
-
-    const resolved = byMat ?? byName ?? byNum;
-    if (!resolved) {
-      issues.push({
-        sheet: sheetName,
-        row: rowNum,
-        column: 'C',
-        student: cleanName || cleanMat || `#${numRaw}`,
-        code: 'UNKNOWN_STUDENT',
-        severity: 'blocked',
-        message: `El estudiante "${cleanName || cleanMat}" (fila ${rowNum}) no existe en la nómina de ${course.code}.`,
-      });
-      return null;
-    }
-
-    if (byNum && byNum.id !== resolved.id && cleanName && !byMat) {
-      // Si buscó por nombre pero el número era de otro alumno, se acepta el nombre/matrícula sin conflicto,
-      // pero si solo coincidió por número y el nombre es distinto a ese alumno, bloquear!
-    }
-    if (!byMat && !byName && byNum && cleanName && normalizeText(byNum.name) !== normalizeText(cleanName)) {
-      issues.push({
-        sheet: sheetName,
-        row: rowNum,
-        column: 'C',
-        student: cleanName,
-        code: 'STUDENT_IDENTITY_CONFLICT',
-        severity: 'blocked',
-        message: `El N.º ${parsedNum} corresponde a "${byNum.name}", no a "${cleanName}".`,
-      });
-      return null;
-    }
-
-    return resolved;
-  }
-
-  const closedPeriods = new Set(course.closedPeriods ?? []);
-  const matchedStudentsSet = new Set<string>();
-  const matchedActivitiesSet = new Set<string>();
+  const matchedStudents = new Set<string>();
+  const matchedActivities = new Set<string>();
   let unchangedGrades = 0;
 
-  // 1. Inspeccionar hojas de períodos P1, P2, P3, P4
-  for (const period of RECOVERY_PERIODS) {
-    const sheet = sheets.find((s) => s.name.toUpperCase() === period);
-    if (!sheet) continue;
-    const headerInfo = findHeaderRow(sheet);
-    if (!headerInfo) continue;
-
-    const { rowNum: headerRow, headers } = headerInfo;
-    const normHeaders = headers.map((h) => normalizeText(h));
-    const numCol = normHeaders.findIndex((h) => h.startsWith('n.') || h === 'no' || h === 'numero');
-    const matCol = normHeaders.findIndex((h) => h === 'matricula' || h === 'id');
-    const nameCol = normHeaders.findIndex((h) => h === 'estudiante' || h === 'nombre del estudiante');
-
-    const periodActs = activities
-      .filter((a) => a.courseId === course.id && a.period === period && a.activeForGrading !== false)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
-
-    const periodMetaActs = metaActivities.filter((m) => m.period === period);
-
-    // Mapear columnas `Act.N: ...` a la actividad real del curso
-    const colToActivity = new Map<number, Activity>();
-    headers.forEach((rawH, colIdx) => {
-      const actMatch = /^Act\.(\d+):\s*(.+?)(?:\s*\(\d+(?:\.\d+)?p\))?$/i.exec(rawH.trim());
-      if (!actMatch) return;
-      const ordinal = Number(actMatch[1]) - 1;
-      const titleSnippet = normalizeText(actMatch[2] ?? '');
-
-      let targetAct: Activity | undefined;
-      const metaCandidate = periodMetaActs[ordinal];
-      if (metaCandidate) {
-        targetAct = periodActs.find((a) => a.id === metaCandidate.id);
-      }
-      if (!targetAct) {
-        targetAct =
-          periodActs.find((a) => normalizeText(a.title).startsWith(titleSnippet)) ??
-          periodActs[ordinal];
-      }
-      if (targetAct) {
-        colToActivity.set(colIdx, targetAct);
-        matchedActivitiesSet.add(targetAct.id);
-      }
+  const report = (
+    code: GradebookImportIssueCode,
+    severity: GradebookImportIssueSeverity,
+    message: string,
+    at: Partial<Pick<GradebookImportIssue, 'sheet' | 'row' | 'column' | 'student'>> = {},
+  ) =>
+    issues.push({
+      sheet: 'Libro',
+      row: 1,
+      column: 'A',
+      student: '',
+      ...at,
+      code,
+      severity,
+      message,
     });
 
-    const warnedInstrumentActs = new Set<string>();
-    const isPeriodLocked = closedPeriods.has('ANUAL') || closedPeriods.has(period);
+  const result = (): GradebookImportPreview => {
+    const count = (severity: GradebookImportIssueSeverity) =>
+      issues.filter((issue) => issue.severity === severity).length;
+    const kind = (changeKind: GradeCellDiff['changeKind']) =>
+      gradeChanges.filter((change) => change.changeKind === changeKind).length;
+    const blockedIssues = count('blocked');
+    return {
+      courseId: course.id,
+      courseCode: course.code,
+      previewHash: payloadHash({ course: course.id, gradeChanges, recoveryChanges }),
+      canApply: !blockedIssues && gradeChanges.length + recoveryChanges.length > 0,
+      summary: {
+        inspectedSheets: file.sheetNames,
+        matchedStudents: matchedStudents.size,
+        activitiesMatched: matchedActivities.size,
+        addedGrades: kind('added'),
+        updatedGrades: kind('updated'),
+        clearedGrades: kind('cleared'),
+        unchangedGrades,
+        recoveryChanges: recoveryChanges.length,
+        blockedIssues,
+        warnings: count('warning'),
+      },
+      gradeChanges,
+      recoveryChanges,
+      issues,
+    };
+  };
 
-    for (const [rNum, cells] of sheet.rows.entries()) {
-      if (rNum <= headerRow) continue;
-      const st = matchStudentRow(
-        sheet.name,
-        rNum,
-        numCol >= 0 ? (cells[numCol] ?? '') : '',
-        matCol >= 0 ? (cells[matCol] ?? '') : '',
-        nameCol >= 0 ? (cells[nameCol] ?? '') : '',
+  if (course.archived)
+    report(
+      'COURSE_ARCHIVED_READ_ONLY',
+      'blocked',
+      `${course.code} está archivado y solo se puede consultar. Restáuralo antes de importar notas.`,
+    );
+  if (annualSummary.qualitativeOnly)
+    report(
+      'QUALITATIVE_COURSE_UNSUPPORTED',
+      'blocked',
+      `${course.code} se evalúa sin notas numéricas, así que no admite esta importación.`,
+    );
+  // El código se repite cada año escolar: solo el identificador dice de qué curso es el libro.
+  if (file.meta.get('courseId') && file.meta.get('courseId') !== course.id) {
+    report(
+      'COURSE_MISMATCH',
+      'blocked',
+      `Este libro es de otro curso (${file.meta.get('courseCode') || 'sin código'}) y no de ${course.code}. Si es de otro año escolar, ábrelo primero.`,
+      { sheet: '_meta' },
+    );
+    return result();
+  }
+  const downloaded = downloadedState(file.meta);
+  if (!downloaded) {
+    report(
+      'WORKBOOK_WITHOUT_BASE',
+      'blocked',
+      'Este libro no trae los datos para saber qué editaste. Descarga el libro actual, haz ahí los cambios y vuelve a subirlo.',
+      { sheet: '_meta' },
+    );
+    return result();
+  }
+
+  const byId = new Map(course.students.map((student) => [student.id, student]));
+  const byCode = new Map(
+    course.students.map((student) => [student.externalId.trim().toLowerCase(), student]),
+  );
+  const byNumber = new Map(course.students.map((student) => [student.number, student]));
+  const byName = new Map<string, (typeof course.students)[number] | null>();
+  // Dos estudiantes con el mismo nombre no se distinguen por él.
+  for (const student of course.students)
+    byName.set(normalize(student.name), byName.has(normalize(student.name)) ? null : student);
+
+  /** El estudiante de una fila, o `null` si la fila no es de un estudiante o no se puede reconocer. */
+  const studentReader = (sheet: string, header: NonNullable<ReturnType<typeof findHeader>>) => {
+    const seen = new Set<string>();
+    return (row: number, cells: Map<number, string>) => {
+      const text = (column?: number) => withoutQuote((column && cells.get(column)) || '');
+      const [order, code, name] = [text(header.order), text(header.code), text(header.name)];
+      if (!order && !code && !name) return null;
+      if ([order, code, name].some((item) => FOOTER.test(normalize(item)))) return null;
+      const at = { sheet, row, column: columnLetter(header.name), student: name || code };
+      const conflict = (message: string) => {
+        report('STUDENT_IDENTITY_CONFLICT', 'blocked', message, at);
+        return null;
+      };
+      const coded = code ? (byCode.get(code.toLowerCase()) ?? byId.get(code)) : undefined;
+      const named = name ? byName.get(normalize(name)) : undefined;
+      const numbered = /^\d+$/.test(order) ? byNumber.get(Number(order)) : undefined;
+      if (coded && named && coded.id !== named.id)
+        return conflict(
+          `La matrícula «${code}» es de ${coded.name}, pero esa fila dice ${name}. Corrige una de las dos.`,
+        );
+      const found = coded ?? named ?? numbered;
+      if (!found) {
+        report(
+          'UNKNOWN_STUDENT',
+          'blocked',
+          `${name || code || `El N.º ${order}`} no está en la lista de ${course.code}.`,
+          at,
+        );
+        return null;
+      }
+      if (!coded && !named && name && normalize(found.name) !== normalize(name))
+        return conflict(`El N.º ${order} es ${found.name}, no ${name}.`);
+      if (seen.has(found.id)) return conflict(`${found.name} aparece dos veces en esta hoja.`);
+      seen.add(found.id);
+      matchedStudents.add(found.id);
+      return found;
+    };
+  };
+
+  /**
+   * Qué hacer con una celda: `undefined` si no hay nada que importar. Solo cuenta lo que el docente
+   * cambió respecto a lo que decía el libro al descargarlo.
+   */
+  const edited = (cell: {
+    raw: string | undefined;
+    base: number | null;
+    current: number | null;
+    what: string;
+    maximum: number;
+    outOfRange: GradebookImportIssueCode;
+    /** El período cerrado que la protege. */
+    lockedBy: string | null;
+    at: { sheet: string; row: number; column: string; student: string };
+  }): number | null | undefined => {
+    const { base, current, at, what } = cell;
+    const value = readScore(cell.raw);
+    if ('invalid' in value) {
+      report('INVALID_NUMBER', 'blocked', `«${value.invalid}» no es una nota en ${what}.`, at);
+      return undefined;
+    }
+    const next = value.score;
+    // Vaciar una celda no borra una nota, a menos que se pida.
+    if (same(next, base) || same(next, current) || (next === null && !allowClear)) return undefined;
+    if (next !== null && (next < 0 || next > cell.maximum)) {
+      report(
+        cell.outOfRange,
+        'blocked',
+        `${next} no está entre 0 y ${cell.maximum} en ${what}.`,
+        at,
       );
-      if (!st) continue;
-      matchedStudentsSet.add(st.id);
+      return undefined;
+    }
+    if (cell.lockedBy) {
+      report(
+        'PERIOD_CLOSED_READ_ONLY',
+        'blocked',
+        `${cell.lockedBy === 'ANUAL' ? 'El año' : cell.lockedBy} está cerrado: no se puede cambiar ${what}. Reábrelo con su motivo o deja la celda como estaba.`,
+        at,
+      );
+      return undefined;
+    }
+    if (current !== base) {
+      report(
+        'CHANGED_SINCE_DOWNLOAD',
+        'warning',
+        `No se importa ${what}: en el libro pusiste ${next ?? 'vacío'}, pero en el registro cambió de ${base ?? 'pendiente'} a ${current ?? 'pendiente'} después de descargarlo.`,
+        at,
+      );
+      return undefined;
+    }
+    return next;
+  };
 
-      for (const [colIdx, act] of colToActivity.entries()) {
-        const colLetter = colIndexToLetters(colIdx);
-        const token = parseScoreToken(cells[colIdx]);
-        const currentRow = (gradesByActivity[act.id] ?? []).find((g) => g.studentId === st.id);
-        const prevScore = currentRow?.score ?? null;
+  const closed = course.closedPeriods ?? [];
+  const lockOf = (period?: RecoveryPeriodKey) =>
+    closed.includes('ANUAL') ? 'ANUAL' : period && closed.includes(period) ? period : null;
 
-        if (act.scoringMode !== 'points') {
-          if (
-            token.kind === 'number' &&
-            !scoresEqual(prevScore, token.value) &&
-            !warnedInstrumentActs.has(act.id)
-          ) {
-            warnedInstrumentActs.add(act.id);
-            issues.push({
-              sheet: sheet.name,
-              row: rNum,
-              column: colLetter,
-              student: st.name,
-              code: 'INSTRUMENT_ACTIVITY_SKIPPED',
-              severity: 'warning',
-              message: `La actividad "${act.title}" se evalúa por ${act.scoringMode} (criterios); sus niveles se editan en la matriz de criterios y se omiten en la importación plana.`,
-            });
+  for (const period of RECOVERY_PERIODS) {
+    const rows = file.sheets.get(period);
+    const header = rows && findHeader(rows);
+    if (!header) continue;
+    const columns = new Map<number, { id: string; activity: Activity | undefined }>();
+    for (const { column, text } of header.columns) {
+      const position = Number(/^Act\.(\d+):/i.exec(text)?.[1] ?? 0);
+      if (!position) continue;
+      const at = { sheet: period, row: header.number, column: columnLetter(column) };
+      const id = downloaded.columns[period][position - 1];
+      if (!id) {
+        report(
+          'ACTIVITY_NOT_FOUND',
+          'warning',
+          `La columna «${text}» no venía en el libro que se descargó. Crea la actividad en Actividades y descarga el libro otra vez.`,
+          at,
+        );
+        continue;
+      }
+      if ([...columns.values()].some((item) => item.id === id))
+        report(
+          'DUPLICATE_COLUMN',
+          'blocked',
+          `La columna «${text}» está repetida. Deja solo una.`,
+          at,
+        );
+      const activity = activities.find(
+        (item) => item.id === id && item.period === period && item.activeForGrading !== false,
+      );
+      columns.set(column, { id, activity });
+      if (activity) matchedActivities.add(id);
+    }
+
+    const readStudent = studentReader(period, header);
+    const skipped = new Map<string, { count: number; row: number; column: number }>();
+    for (const [row, cells] of rows) {
+      if (row <= header.number) continue;
+      const student = readStudent(row, cells);
+      if (!student) continue;
+      for (const [column, { id, activity }] of columns) {
+        const base = downloaded.score(id, student.id);
+        if (!activity || activity.scoringMode !== 'points') {
+          const value = readScore(cells.get(column));
+          if ('score' in value && value.score !== null && !same(value.score, base)) {
+            const first = skipped.get(id) ?? { count: 0, row, column };
+            skipped.set(id, { ...first, count: first.count + 1 });
           }
           continue;
         }
-
-        if (token.kind === 'invalid') {
-          issues.push({
-            sheet: sheet.name,
-            row: rNum,
-            column: colLetter,
-            student: st.name,
-            code: 'INVALID_NUMBER',
-            severity: 'blocked',
-            message: `Valor no numérico "${token.raw}" en "${act.title}" para ${st.name}.`,
-          });
+        const current =
+          gradesByActivity[id]?.find((grade) => grade.studentId === student.id)?.score ?? null;
+        const next = edited({
+          raw: cells.get(column),
+          base,
+          current,
+          what: `«${activity.title}» de ${student.name}`,
+          maximum: activity.maxPoints,
+          outOfRange: 'SCORE_OUT_OF_RANGE',
+          lockedBy: lockOf(period),
+          at: { sheet: period, row, column: columnLetter(column), student: student.name },
+        });
+        if (next === undefined) {
+          if (current !== null) unchangedGrades++;
           continue;
         }
-
-        const nextScore = token.kind === 'empty' ? null : token.value;
-        if (nextScore === null && prevScore !== null && !allowClearExistingScores) {
-          // Por seguridad, una celda vacía no borra una nota ya guardada a menos que se pida explícitamente
-          unchangedGrades += 1;
-          continue;
-        }
-
-        if (nextScore !== null && (nextScore < 0 || nextScore > act.maxPoints)) {
-          issues.push({
-            sheet: sheet.name,
-            row: rNum,
-            column: colLetter,
-            student: st.name,
-            code: 'SCORE_OUT_OF_RANGE',
-            severity: 'blocked',
-            message: `La nota ${nextScore} en "${act.title}" supera el rango permitido (0 a ${act.maxPoints}).`,
-          });
-          continue;
-        }
-
-        if (scoresEqual(prevScore, nextScore)) {
-          if (prevScore !== null) unchangedGrades += 1;
-          continue;
-        }
-
-        if (isPeriodLocked) {
-          issues.push({
-            sheet: sheet.name,
-            row: rNum,
-            column: colLetter,
-            student: st.name,
-            code: 'PERIOD_CLOSED_READ_ONLY',
-            severity: 'blocked',
-            message: `El período ${period} está cerrado en solo lectura (PERIOD_LOCKED); no se puede modificar "${act.title}" para ${st.name}.`,
-          });
-          continue;
-        }
-
         gradeChanges.push({
-          activityId: act.id,
-          activityTitle: act.title,
+          activityId: id,
+          activityTitle: activity.title,
           period,
-          maxPoints: act.maxPoints,
-          studentId: st.id,
-          studentNumber: st.number,
-          studentName: st.name,
-          previousScore: prevScore,
-          nextScore,
-          changeKind:
-            prevScore === null ? 'added' : nextScore === null ? 'cleared' : 'updated',
+          maxPoints: activity.maxPoints,
+          studentId: student.id,
+          studentNumber: student.number,
+          studentName: student.name,
+          previousScore: current,
+          nextScore: next,
+          changeKind: current === null ? 'added' : next === null ? 'cleared' : 'updated',
+        });
+      }
+    }
+    for (const [id, { count, row, column }] of skipped) {
+      const activity = activities.find((item) => item.id === id);
+      const at = { sheet: period, row, column: columnLetter(column) };
+      const cells = count === 1 ? 'La nota que editaste' : `Las ${count} notas que editaste`;
+      if (activity?.period === period && activity.activeForGrading !== false)
+        report(
+          'INSTRUMENT_ACTIVITY_SKIPPED',
+          'warning',
+          `«${activity.title}» se califica por criterios. ${cells} en Excel no se importa${count === 1 ? '' : 'n'}: elige los niveles en Calificar.`,
+          at,
+        );
+      else
+        report(
+          'ACTIVITY_NOT_FOUND',
+          'warning',
+          `«${activity?.title ?? downloaded.title(id)}» ya no está en las calificaciones de ${period}. ${cells} en Excel no se importa${count === 1 ? '' : 'n'}.`,
+          at,
+        );
+    }
+  }
+
+  const annual = annualSummary.qualitativeOnly ? undefined : file.sheets.get('SABANA_ANUAL');
+  const header = annual && findHeader(annual);
+  if (header) {
+    const readStudent = studentReader('Sabana_Anual', header);
+    const recoveryOf = new Map(annualSummary.rows.map((row) => [row.student.id, row.recovery]));
+    const fields = RECOVERY_FIELDS.flatMap((field, index) => {
+      const column = header.columns.find(({ name }) => RECOVERY_HEADERS[field].includes(name));
+      return column ? [{ field, column: column.column, period: RECOVERY_PERIODS[index] }] : [];
+    });
+    for (const [row, cells] of annual) {
+      if (row <= header.number) continue;
+      const student = readStudent(row, cells);
+      if (!student) continue;
+      for (const { field, column, period } of fields) {
+        const current = recoveryOf.get(student.id)?.[field] ?? null;
+        const at = {
+          sheet: 'Sabana_Anual',
+          row,
+          column: columnLetter(column),
+          student: student.name,
+        };
+        const next = edited({
+          raw: cells.get(column),
+          base: downloaded.recovery(student.id, field),
+          current,
+          what: `${RECOVERY_NAMES[field]} de ${student.name}`,
+          maximum: 100,
+          outOfRange: 'RECOVERY_OUT_OF_RANGE',
+          lockedBy: lockOf(period),
+          at,
+        });
+        if (next === undefined) continue;
+        if (next !== null && !period && !annualSummary.hasCompletivoExtraordinario) {
+          report(
+            'COMPLETIVO_NOT_ALLOWED_FOR_LEVEL',
+            'blocked',
+            `El nivel de ${course.code} no tiene Completivo ni Extraordinario.`,
+            at,
+          );
+          continue;
+        }
+        recoveryChanges.push({
+          studentId: student.id,
+          studentNumber: student.number,
+          studentName: student.name,
+          field,
+          previousValue: current,
+          nextValue: next,
         });
       }
     }
   }
+  return result();
+}
 
-  // 2. Inspeccionar hoja Sabana_Anual para RP1..RP4, Completivo y Extraordinario
-  const annualSheet = sheets.find(
-    (s) => normalizeText(s.name).replace(/_/g, ' ') === 'sabana anual',
+/** Compara un libro con el registro, celda por celda, sin guardar nada. */
+export async function previewGradebookWorkbookImport({
+  bytes,
+  allowClearExistingScores = false,
+  ...state
+}: AnalyzeGradebookImportInput): Promise<GradebookImportPreview> {
+  return compare(await readGradebook(bytes), state, allowClearExistingScores);
+}
+
+async function registerState(
+  service: RegistroService,
+  ownerId: string,
+  courseId: string,
+): Promise<RegisterState> {
+  const annualSummary = await service.annualRecovery(ownerId, courseId);
+  const [boot, evidence] = await Promise.all([
+    service.bootstrap(ownerId),
+    service.courseEvidence(ownerId, courseId),
+  ]);
+  const course = [...boot.courses, ...(boot.archivedCourses ?? [])].find(
+    (item) => item.id === courseId,
   );
-  if (annualSheet && !annualSummary.qualitativeOnly) {
-    const headerInfo = findHeaderRow(annualSheet);
-    if (headerInfo) {
-      const { rowNum: headerRow, headers } = headerInfo;
-      const normHeaders = headers.map((h) => normalizeText(h));
-      const numCol = normHeaders.findIndex((h) => h.startsWith('n.') || h === 'no');
-      const matCol = normHeaders.findIndex((h) => h === 'matricula');
-      const nameCol = normHeaders.findIndex((h) => h === 'estudiante');
+  if (!course) throw new AppError(404, 'No se encontró el curso seleccionado.', 'NOT_FOUND');
+  return { course, annualSummary, ...evidence };
+}
 
-      const candidateFieldColumns: {
-        field: RecoveryFieldKey;
-        colIdx: number;
-        lockPeriod?: RecoveryPeriodKey;
-      }[] = [
-        { field: 'rp1', colIdx: normHeaders.findIndex((h) => h === 'rp1'), lockPeriod: 'P1' },
-        { field: 'rp2', colIdx: normHeaders.findIndex((h) => h === 'rp2'), lockPeriod: 'P2' },
-        { field: 'rp3', colIdx: normHeaders.findIndex((h) => h === 'rp3'), lockPeriod: 'P3' },
-        { field: 'rp4', colIdx: normHeaders.findIndex((h) => h === 'rp4'), lockPeriod: 'P4' },
-        {
-          field: 'completivoExam',
-          colIdx: normHeaders.findIndex(
-            (h) =>
-              h === 'ex. completivo' ||
-              h === 'examen completivo' ||
-              h === 'prueba completiva',
-          ),
-        },
-        {
-          field: 'extraordinarioExam',
-          colIdx: normHeaders.findIndex(
-            (h) =>
-              h === 'ex. extraordinario' ||
-              h === 'examen extraordinario' ||
-              h === 'prueba extraordinaria',
-          ),
-        },
-      ];
-      const fieldColumns = candidateFieldColumns.filter((item) => item.colIdx >= 0);
-
-      const summaryByStudent = new Map(annualSummary.rows.map((r) => [r.student.id, r]));
-
-      for (const [rNum, cells] of annualSheet.rows.entries()) {
-        if (rNum <= headerRow) continue;
-        const st = matchStudentRow(
-          annualSheet.name,
-          rNum,
-          numCol >= 0 ? (cells[numCol] ?? '') : '',
-          matCol >= 0 ? (cells[matCol] ?? '') : '',
-          nameCol >= 0 ? (cells[nameCol] ?? '') : '',
-        );
-        if (!st) continue;
-        matchedStudentsSet.add(st.id);
-
-        const existingRec = summaryByStudent.get(st.id)?.recovery;
-        for (const fc of fieldColumns) {
-          const colLetter = colIndexToLetters(fc.colIdx);
-          const token = parseScoreToken(cells[fc.colIdx]);
-          if (token.kind === 'invalid') {
-            issues.push({
-              sheet: annualSheet.name,
-              row: rNum,
-              column: colLetter,
-              student: st.name,
-              code: 'INVALID_NUMBER',
-              severity: 'blocked',
-              message: `Valor inválido "${token.raw}" en ${fc.field} para ${st.name}.`,
-            });
-            continue;
-          }
-
-          const prevVal = existingRec ? existingRec[fc.field] : null;
-          const nextVal = token.kind === 'empty' ? (allowClearExistingScores ? null : prevVal) : token.value;
-          if (scoresEqual(prevVal, nextVal)) continue;
-
-          if (
-            nextVal !== null &&
-            (fc.field === 'completivoExam' || fc.field === 'extraordinarioExam') &&
-            !annualSummary.hasCompletivoExtraordinario
-          ) {
-            issues.push({
-              sheet: annualSheet.name,
-              row: rNum,
-              column: colLetter,
-              student: st.name,
-              code: 'COMPLETIVO_NOT_ALLOWED_FOR_LEVEL',
-              severity: 'blocked',
-              message: `El nivel educativo de ${course.code} no admite pruebas Completivas ni Extraordinarias.`,
-            });
-            continue;
-          }
-
-          if (nextVal !== null && (nextVal < 0 || nextVal > 100)) {
-            issues.push({
-              sheet: annualSheet.name,
-              row: rNum,
-              column: colLetter,
-              student: st.name,
-              code: 'RECOVERY_OUT_OF_RANGE',
-              severity: 'blocked',
-              message: `El puntaje ${nextVal} en ${fc.field} para ${st.name} debe estar entre 0 y 100.`,
-            });
-            continue;
-          }
-
-          const isLocked =
-            closedPeriods.has('ANUAL') ||
-            (fc.lockPeriod !== undefined && closedPeriods.has(fc.lockPeriod));
-          if (isLocked) {
-            issues.push({
-              sheet: annualSheet.name,
-              row: rNum,
-              column: colLetter,
-              student: st.name,
-              code: 'PERIOD_CLOSED_READ_ONLY',
-              severity: 'blocked',
-              message: `No se puede modificar ${fc.field} de ${st.name} porque el período o cierre anual está bloqueado.`,
-            });
-            continue;
-          }
-
-          recoveryChanges.push({
-            studentId: st.id,
-            studentNumber: st.number,
-            studentName: st.name,
-            field: fc.field,
-            previousValue: prevVal,
-            nextValue: nextVal,
-          });
-        }
-      }
-    }
-  }
-
-  const blockedIssues = issues.filter((i) => i.severity === 'blocked').length;
-  const warnings = issues.filter((i) => i.severity === 'warning').length;
-  const addedGrades = gradeChanges.filter((g) => g.changeKind === 'added').length;
-  const updatedGrades = gradeChanges.filter((g) => g.changeKind === 'updated').length;
-  const clearedGrades = gradeChanges.filter((g) => g.changeKind === 'cleared').length;
-
-  return {
-    courseId: course.id,
-    courseCode: course.code,
-    metaIntegritySha256,
-    canApply:
-      blockedIssues === 0 && (gradeChanges.length > 0 || recoveryChanges.length > 0),
-    summary: {
-      inspectedSheets: sheets.filter((s) => !s.hidden).map((s) => s.name),
-      matchedStudents: matchedStudentsSet.size,
-      activitiesMatched: matchedActivitiesSet.size,
-      addedGrades,
-      updatedGrades,
-      clearedGrades,
-      unchangedGrades,
-      recoveryChanges: recoveryChanges.length,
-      blockedIssues,
-      warnings,
-    },
-    gradeChanges,
-    recoveryChanges,
-    issues,
-  };
+/** La revisión que ve el docente antes de guardar. */
+export async function reviewGradebookImport(input: {
+  service: RegistroService;
+  ownerId: string;
+  courseId: string;
+  bytes: Uint8Array;
+  allowClearExistingScores?: boolean;
+}): Promise<GradebookImportPreview> {
+  const { service, ownerId, courseId, bytes, allowClearExistingScores = false } = input;
+  const state = await registerState(service, ownerId, courseId);
+  return compare(await readGradebook(bytes), state, allowClearExistingScores);
 }
 
 /**
- * Ejecuta la importación validada del Libro Excel `.xlsx` aplicando únicamente las celdas
- * con cambios reales mediante los métodos transaccionales y auditados de `RegistroService`.
+ * Guarda los cambios revisados, todos o ninguno. El curso queda bloqueado mientras se compara y se
+ * guarda, así que nadie puede cambiar una nota entre la comparación y el guardado.
  */
 export async function applyGradebookWorkbookImport(input: {
   service: RegistroService;
@@ -856,111 +653,62 @@ export async function applyGradebookWorkbookImport(input: {
   courseId: string;
   bytes: Uint8Array;
   allowClearExistingScores?: boolean;
+  /** `previewHash` de la revisión que confirmó el docente. */
+  previewHash?: string;
 }): Promise<GradebookImportApplyResult> {
   const { service, ownerId, courseId, bytes, allowClearExistingScores = false } = input;
+  // El libro se lee antes de abrir la transacción: puede tardar y no necesita la base.
+  const file = await readGradebook(bytes);
+  await service.ensureOwner(ownerId);
+  await service.requireCourse(ownerId, courseId);
+  return service.db.transaction(async (tx) => {
+    await lockCourse(tx, ownerId, courseId);
+    const inside = service.within(tx);
+    const state = await registerState(inside, ownerId, courseId);
+    const preview = compare(file, state, allowClearExistingScores);
+    const blocked = preview.issues.find((issue) => issue.severity === 'blocked');
+    if (blocked)
+      throw new AppError(
+        422,
+        `No se guardó nada. ${blocked.sheet}, fila ${blocked.row}: ${blocked.message}`,
+        blocked.code,
+      );
+    if (input.previewHash !== undefined && input.previewHash !== preview.previewHash)
+      throw new AppError(
+        409,
+        'El registro cambió después de que revisaste el libro. No se guardó nada: revisa los cambios otra vez.',
+        'IMPORT_PREVIEW_STALE',
+      );
 
-  const [boot, annualSummary] = await Promise.all([
-    service.bootstrap(ownerId),
-    service.annualRecovery(ownerId, courseId),
-  ]);
-
-  const allCourses = [...boot.courses, ...(boot.archivedCourses ?? [])];
-  const course = allCourses.find((c) => c.id === courseId);
-  if (!course) {
-    throw new AppError(404, 'No se encontró el curso destino para importar el libro Excel.', 'NOT_FOUND');
-  }
-
-  const courseActivities = boot.activities.filter((a) => a.courseId === courseId);
-  const gradeViews = await Promise.all(
-    courseActivities.map((act) => service.grades(ownerId, act.id)),
-  );
-  const gradesByActivity: Record<string, GradeRow[]> = {};
-  const revisionByActivity = new Map<string, number>();
-  for (const view of gradeViews) {
-    gradesByActivity[view.activity.id] = view.rows;
-    revisionByActivity.set(view.activity.id, view.activity.revision);
-  }
-
-  const preview = await previewGradebookWorkbookImport({
-    bytes,
-    course,
-    activities: courseActivities,
-    gradesByActivity,
-    annualSummary,
-    allowClearExistingScores,
-  });
-
-  if (preview.summary.blockedIssues > 0) {
-    const firstBlocked = preview.issues.find((i) => i.severity === 'blocked')!;
-    throw new AppError(
-      422,
-      `Importación bloqueada (${firstBlocked.sheet}, fila ${firstBlocked.row}): ${firstBlocked.message}`,
-      firstBlocked.code,
-    );
-  }
-
-  // Agrupar cambios de notas por actividad conservando intactos los comentarios y demás alumnos
-  const changesByActivity = new Map<string, GradeCellDiff[]>();
-  for (const diff of preview.gradeChanges) {
-    const arr = changesByActivity.get(diff.activityId) ?? [];
-    arr.push(diff);
-    changesByActivity.set(diff.activityId, arr);
-  }
-
-  let appliedActivities = 0;
-  let appliedGradeCells = 0;
-  for (const [activityId, diffs] of changesByActivity.entries()) {
-    const existingRows = gradesByActivity[activityId] ?? [];
-    const diffByStudent = new Map(diffs.map((d) => [d.studentId, d]));
-    const mergedRows = existingRows.map((row) => {
-      const diff = diffByStudent.get(row.studentId);
-      return {
-        studentId: row.studentId,
-        score: diff ? diff.nextScore : row.score,
-        ...(row.criterionLevels ? { criterionLevels: row.criterionLevels } : {}),
-        comment: row.comment,
-      };
-    });
-
-    await service.saveGrades(ownerId, {
-      requestId: `xlsx-import:${activityId}:${randomUUID()}`,
-      activityId,
-      revision: revisionByActivity.get(activityId) ?? 0,
-      rows: mergedRows,
-    });
-    appliedActivities += 1;
-    appliedGradeCells += diffs.length;
-  }
-
-  // Agrupar cambios de recuperación por estudiante conservando los demás campos de StudentRecoveryRecord
-  let appliedRecoveryStudents = 0;
-  if (preview.recoveryChanges.length > 0) {
-    const recByStudent = new Map<string, StudentRecoveryRecord>();
-    for (const row of annualSummary.rows) {
-      recByStudent.set(row.student.id, { ...row.recovery });
-    }
-    const touchedStudentIds = new Set<string>();
-    for (const rDiff of preview.recoveryChanges) {
-      const current = recByStudent.get(rDiff.studentId);
-      if (!current) continue;
-      current[rDiff.field] = rDiff.nextValue;
-      touchedStudentIds.add(rDiff.studentId);
-    }
-
-    const recoveryRows = [...touchedStudentIds].map((sid) => recByStudent.get(sid)!);
-    if (recoveryRows.length > 0) {
-      await service.saveRecoveries(ownerId, {
-        courseId,
-        rows: recoveryRows,
+    const byActivity = Map.groupBy(preview.gradeChanges, (change) => change.activityId);
+    for (const [activityId, changes] of byActivity) {
+      const saved = state.gradesByActivity[activityId] ?? [];
+      const { revision } = state.activities.find((item) => item.id === activityId)!;
+      await inside.saveGrades(ownerId, {
+        requestId: `libro:${preview.previewHash.slice(0, 40)}:${activityId}:${revision}`,
+        activityId,
+        revision,
+        rows: changes.map((change) => ({
+          studentId: change.studentId,
+          score: change.nextScore,
+          comment: saved.find((grade) => grade.studentId === change.studentId)?.comment ?? '',
+        })),
       });
-      appliedRecoveryStudents = recoveryRows.length;
     }
-  }
-
-  return {
-    preview,
-    appliedActivities,
-    appliedGradeCells,
-    appliedRecoveryStudents,
-  };
+    const byStudent = Map.groupBy(preview.recoveryChanges, (change) => change.studentId);
+    if (byStudent.size)
+      await inside.saveRecoveries(ownerId, {
+        courseId,
+        rows: [...byStudent].map(([studentId, changes]) => ({
+          ...state.annualSummary.rows.find((row) => row.student.id === studentId)!.recovery,
+          ...Object.fromEntries(changes.map((change) => [change.field, change.nextValue])),
+        })),
+      });
+    return {
+      preview,
+      appliedActivities: byActivity.size,
+      appliedGradeCells: preview.gradeChanges.length,
+      appliedRecoveryStudents: byStudent.size,
+    };
+  });
 }
