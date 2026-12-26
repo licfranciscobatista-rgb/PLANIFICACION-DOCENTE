@@ -584,7 +584,12 @@ export default function TeacherLedgerPanel({
                   Las columnas suman directamente hasta 100. Las actividades se conservan por
                   separado porque este cuadro no está asignado a categorías.
                 </p>
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Cuadro del período"
+                >
                   <table className="data-table">
                     <thead>
                       <tr>

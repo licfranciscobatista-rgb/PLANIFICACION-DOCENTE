@@ -265,7 +265,12 @@ export function RosterWorkbookImportPanel({
                           : 'Curso no encontrado'}
                       </small>
                     </summary>
-                    <div className="table-wrap">
+                    <div
+                      className="table-wrap"
+                      role="region"
+                      tabIndex={0}
+                      aria-label="Estudiantes detectados"
+                    >
                       <table className="data-table">
                         <thead>
                           <tr>
@@ -681,7 +686,12 @@ export default function StudentPanel({
                     )}
                   </div>
                 )}
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Vista previa de la lista"
+                >
                   <table className="data-table">
                     <caption>Vista previa del CSV para {course.code}</caption>
                     <thead>

@@ -2710,7 +2710,12 @@ function IndicatorsSection({
                       {assignments.length ? (
                         <details className="indicator-assignment-details">
                           <summary>Ver puntos asignados y captura por curso</summary>
-                          <div className="table-wrap">
+                          <div
+                            className="table-wrap"
+                            role="region"
+                            tabIndex={0}
+                            aria-label="Puntos asignados y captura por curso"
+                          >
                             <table className="data-table">
                               <thead>
                                 <tr>

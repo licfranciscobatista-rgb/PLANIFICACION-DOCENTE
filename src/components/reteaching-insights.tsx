@@ -149,7 +149,13 @@ export default function ReteachingInsightsPanel({ report, input }: ReteachingIns
           <h3>
             <TrendingDown size={16} /> Indicadores y evidencias prioritarias para recuperación
           </h3>
-          <div className="table-wrap" style={{ marginTop: 8 }}>
+          <div
+            className="table-wrap"
+            role="region"
+            tabIndex={0}
+            aria-label="Indicadores y evidencias prioritarias"
+            style={{ marginTop: 8 }}
+          >
             <table>
               <thead>
                 <tr>
