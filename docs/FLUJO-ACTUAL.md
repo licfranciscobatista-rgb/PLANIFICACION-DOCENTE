@@ -156,6 +156,15 @@ Dos señales a la vez piden prioridad. Con una citación o un acuerdo de menos d
 - La base rechaza cualquier escritura sobre un curso archivado o un período cerrado (disparador `course_guard` en las 20 tablas académicas). La pantalla avisa antes con la misma regla (`src/lib/course-lock.ts`) y deja los controles inactivos.
 - Reabrir exige un motivo y conserva el acta anterior.
 
+### 4.6 Nota final a un paso del mínimo: decide el docente (`src/lib/recovery.ts`)
+- **El programa nunca aprueba redondeando.** Se compara la nota exacta con el mínimo del nivel, y ningún documento muestra 70 para un 69.96.
+- Cuando a la nota final le faltan **dos puntos o menos** (de 68 a 69.99 con mínimo 70; de 63 a 64.99 en Primaria) aparece «A un paso de aprobar», con la nota de cada período y la asistencia. Ofrece dos opciones del mismo peso, **Elevar** al mínimo o **Dejar** la nota como está, y no recomienda ninguna.
+- Se pregunta en cada momento en que se cierra la nota del año: promedio (CF), Completivo y Extraordinario. No se pregunta si falta calificar un período, si la asistencia no llega al mínimo, si el estudiante se retiró o si el nivel es cualitativo.
+- La decisión vale para la nota exacta con la que se tomó. Si la nota cambia después, deja de aplicarse y se pregunta otra vez.
+- Sale en Inicio cuando P4 ya terminó o se cerró; en la sábana anual y en la revisión del cierre anual, siempre; y en la ficha, solo en la vista del docente. La familia no lo ve.
+- Una nota elevada se muestra con su exacta en la sábana, el acta, los PDF, el Excel y el reporte a Dirección. Haber dejado una nota como está no se comenta en ningún documento.
+- Al cerrar P1, P2, P3 o P4, la revisión avisa quién terminó ese período a un paso del mínimo. Ahí la nota se corrige en el período, con la recuperación o en la actividad.
+
 ---
 
 ## 5. Organización del código

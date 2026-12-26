@@ -9,7 +9,8 @@
 >   `200` con el informe; `valid` dice si el paquete está completo. Un `.zip` que se infla al abrirlo
 >   se rechaza sin agotar la memoria.
 > - El libro de Excel trae además las hojas `Asistencia` y `Carga` (enteros para digitar en SIGERD,
->   con la nota exacta al lado) y neutraliza textos que Excel leería como fórmula.
+>   con la nota exacta al lado) y neutraliza textos que Excel leería como fórmula. Redondear nunca
+>   aprueba: 69.5 va como 69, salvo que el docente la haya elevado a 70 (regla 4.6 de FLUJO-ACTUAL).
 > - El PDF de un acta dice lo mismo que su documento `.md`, con los datos del día en que se emitió.
 > - Los documentos se presentan como apoyo interno al Registro de Grado, no como formato oficial del
 >   ministerio: la plantilla vigente de SIGERD no se pudo comprobar.

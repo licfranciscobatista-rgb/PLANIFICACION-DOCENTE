@@ -7,7 +7,7 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 ## 1. Estado del repositorio
 
 - **Rama:** `claude/wonderful-bardeen-bjw608`, con `main` (`46c8c95`) ya unida. Pull request: [#6](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/6), abierto y sin unir.
-- **Último commit con código:** `0d43d63`. El siguiente solo cambia documentación.
+- **Último commit con código:** `5d72c79`. El siguiente solo cambia documentación.
 - **Dependencias:** ninguna nueva. Se agregó la entrada `test:flujos` a `package.json`.
 
 ### 1.1 Archivos creados
@@ -44,10 +44,11 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 | `src/components/home.tsx`, `overdue-activities.tsx`, `onboarding-checklist.tsx`, `school-clock-pill.tsx`, `student-directory.tsx`, `plan-panel.tsx`, `history.tsx` | Pantallas que estaban dentro de `registro-app.tsx`. |
 | `src/components/modal.tsx` | Base de las ventanas: encierra el foco y lo devuelve. |
 | `src/components/early-warning.tsx`, `intervention-dialog.tsx` | Aviso de Inicio y ventana de citación o acuerdo. |
+| `src/components/near-passing.tsx` | Aviso «A un paso de aprobar», con sus dos opciones. Lo usan Inicio, la sábana anual, la ficha y el cierre. |
 | `src/components/course-handover.tsx`, `document-verifier.tsx`, `student-other-courses.tsx`, `sync-status.tsx`, `course-downloads.tsx`, `course-insights.tsx`, `lock-notice.tsx` | Interfaz de cada función nueva. |
 | `src/app/features.css` | Estilos de lo nuevo. Las reglas de pantallas existentes siguen en sus archivos. |
 
-**Pruebas:** `tests/{backup,closed-rules,concurrency,course-exports,course-handover,course-lock,document-verifier,early-warning,evidence-booklet,limits,outbox,report-batching,schema-migrations,security-hardening,student-identity,tenant-isolation,write-locks}.test.ts`, `tests/support/*`, `tests/fixtures/schema/*.sql` (esquemas de tres versiones anteriores), `tests/flujos/*` y `playwright.flujos.config.ts` (recorridos en navegador).
+**Pruebas:** `tests/{backup,closed-rules,concurrency,course-exports,course-handover,course-lock,document-verifier,early-warning,evidence-booklet,limits,near-passing,outbox,report-batching,schema-migrations,security-hardening,student-identity,tenant-isolation,write-locks}.test.ts`, `tests/support/*`, `tests/fixtures/schema/*.sql` (esquemas de tres versiones anteriores), `tests/flujos/*` y `playwright.flujos.config.ts` (recorridos en navegador).
 
 ### 1.2 Archivos modificados con cambio de fondo
 
@@ -58,7 +59,9 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 | `src/lib/schema.sql` | Sección 2.2. |
 | `src/app/api/registro/**`, `src/app/api/supervision/route.ts` | Contexto y errores comunes; acciones nuevas en la sección 2.3. |
 | `src/components/captures.tsx`, `participation-cards.tsx`, `quick-grade-matrix.tsx` | Cola sin conexión y candado visible. |
-| `src/lib/client.ts` | Actualización silenciosa y lectura sin conexión. |
+| `src/lib/client.ts` | Actualización silenciosa, lectura sin conexión y reutilización de consultas pesadas mientras no se guarde nada. |
+| `src/lib/recovery.ts`, `src/lib/registro/annual.ts` | Decisión del docente sobre una nota final a un paso del mínimo. |
+| `src/lib/registro/course-reports.ts` | El reporte a Dirección usa la nota final de la sábana anual. |
 | `src/lib/course-documents.ts` | Acta de entrega, verificación y reglas congeladas. |
 | `src/lib/{gradebook-workbook,closing-archive-pdf,account-backup-bundle,classroom-analytics}.ts` | Módulos del segundo frente, integrados y corregidos. |
 
@@ -83,6 +86,7 @@ Los métodos marcados `@internal` los usan los módulos, no las rutas.
 | Objeto | Para qué |
 | --- | --- |
 | Tabla `course_closed_rules` (+ columna `inherited`) | Plan, cuadro directo y escala con que se cerró cada período; `inherited` marca las que vinieron con un curso recibido. |
+| Columna `student_recoveries.final_decision` (`jsonb`) | Lo que decidió el docente sobre una nota final a un paso del mínimo, con la nota exacta, el momento y la fecha. |
 | Tabla `course_handovers` | Entregas: a quién, vencimiento, acta y huella del código. |
 | Índice `closing_by_fingerprint` | Buscar un acta por su SHA-256. |
 | Llaves foráneas con `owner_id`, ahora `DEFERRABLE` | Mover un curso completo de cuenta en una transacción. |
@@ -96,18 +100,20 @@ Todo es aditivo y repetible: la versión anterior de la aplicación sigue funcio
 | Método | Acción o ruta | Devuelve |
 | --- | --- | --- |
 | GET | `early-warnings` | Estudiantes que necesitan atención, con motivos. |
+| GET | `pending-final-decisions` | Notas finales a un paso del mínimo que esperan decisión, en los cursos cuyo año terminó. |
 | GET | `student-across-courses` | Resumen de las otras materias del estudiante. |
 | GET | `course-insights` | Diagnóstico de reenseñanza de un período. |
 | GET | `course-evidence-pdf` | Cuadernillo de un período o del año. |
 | GET | `handovers`, `handover-private-notes` | Entregas y notas privadas que se quedaron. |
 | POST | `register-intervention` | Citación o acuerdo; idempotente. |
+| POST | `decide-final-grade` | Eleva una nota final al mínimo o la deja como está (`raised`, `kept`). |
 | POST | `create-handover`, `preview-handover`, `accept-handover`, `cancel-handover`, `use-own-rules` | Entrega de un curso. |
 | POST | `verify-document` | Si un acta es auténtica y qué líneas cambiaron. También en `/api/supervision`. |
 | GET | `/api/registro/{gradebook-workbook,closing-pdf,backup-bundle}` | Excel, PDF y respaldo. |
 
 ### 2.4 Tipos nuevos en `model.ts`
 
-`DocumentVerification`, `CourseFamilyReports`, `CourseEvidence`, `CourseAttendance`, `HandoverCreated`, `HandoverPreview`, `CourseHandovers`, `StudentAcrossCourses`; y los campos `Course.closedRanges`, `StudentReport.profileApplies` y `archiveType: 'handover'`.
+`DocumentVerification`, `CourseFamilyReports`, `CourseEvidence`, `CourseAttendance`, `HandoverCreated`, `HandoverPreview`, `CourseHandovers`, `StudentAcrossCourses`; y los campos `Course.closedRanges`, `StudentReport.profileApplies` y `archiveType: 'handover'`. En `recovery.ts`: `NearPassing`, `NearPassingStudent` y `FinalDecision`.
 
 ---
 
@@ -125,6 +131,8 @@ acceptHandover(db, service, me, { code, courseCode? })
 verifyDocument(db, account, content)     // authentic | altered | unknown | damaged | unverifiable
 saveCapture(action, input, { target, label })   // guarda o encola en el navegador
 lockedPeriod(course, { date } | { period })     // período cerrado que lo protege, o null
+service.decideFinalGrade(ownerId, { courseId, studentId, stage, exact, choice })  // 409 si la nota ya es otra
+raisedFrom(row)                          // nota exacta de quien fue elevado al mínimo, o null
 ```
 
 ### 3.2 Códigos de error que usa la interfaz
@@ -133,6 +141,7 @@ lockedPeriod(course, { date } | { period })     // período cerrado que lo prote
 | --- | --- |
 | `REVISION_CONFLICT`, `ASSESSMENT_REVISION_CONFLICT` | Otra pestaña guardó la misma clase o actividad. |
 | `STALE_PLAN` | El plan del período cambió desde que se abrió. **Nuevo.** |
+| `FINAL_GRADE_CHANGED` | La nota final cambió desde que el docente la vio; debe revisarla antes de decidir. **Nuevo.** |
 | `IDEMPOTENCY_CONFLICT` | El mismo `requestId` con otros datos. |
 | `COURSE_LOCKED`, `PERIOD_LOCKED` | Curso archivado o período cerrado. |
 | `COURSE_IN_HANDOVER`, `HANDOVER_NOT_AVAILABLE`, `COURSE_CODE_TAKEN` | Entrega de un curso. **Nuevos.** |
@@ -145,7 +154,7 @@ lockedPeriod(course, { date } | { period })     // período cerrado que lo prote
 - **Entrega de un curso:** se mueve completo en una transacción; nada se duplica. El acta parcial es obligatoria, el código vence en 14 días, sirve una vez y solo para la cuenta con ese correo. Las observaciones privadas se quedan con quien entrega, salvo que decida compartirlas. Quien recibe sigue con las reglas heredadas hasta que elija las suyas.
 - **Mismo estudiante en varios cursos:** misma matrícula y nombre compatible. Las matrículas que inventa la aplicación no cuentan como prueba.
 - **Asistencia y alerta temprana:** secciones 4.3 y 4.4 de FLUJO-ACTUAL.
-- **69.5 no aprueba:** se compara la nota exacta con el mínimo. Está fijado en `tests/limits.test.ts`. La hoja `Carga` marca los casos en que redondear a entero cambiaría la condición.
+- **Nota final a un paso del mínimo:** el docente pidió que el programa solo avise y que la decisión sea suya. La regla completa está en la sección 4.6 de FLUJO-ACTUAL y sus pruebas, en `tests/near-passing.test.ts`. Quien siga no debe agregar un redondeo automático ni una recomendación.
 
 ### 3.4 Variables de entorno
 
@@ -161,24 +170,24 @@ Todo se ejecutó sobre el commit indicado en la sección 1, en Linux con Node.js
 | --- | --- |
 | `npm run typecheck` | 0 errores |
 | `npm run lint` | 0 errores y 4 avisos de dependencias de *hooks* que ya existían |
-| `npm test` | 343 de 343, en 5 min 11 s |
-| `npm test` con `TEST_DATABASE_URL` (suma concurrencia en PostgreSQL 16) | 368 de 368 |
-| La suite completa con PostgreSQL 16 en lugar de la base embebida | 338 de 343. Las cinco restantes reabren una base en disco, algo que solo existe en la embebida: `workflow.test.ts` (reapertura y la exportación que depende de ella) y las tres de `schema-migrations.test.ts` |
-| `npm run test:flujos` | 25 de 25 |
+| `npm test` | 355 de 355, en 4 min 55 s |
+| `npm test` con `TEST_DATABASE_URL` (suma concurrencia en PostgreSQL 16) | 380 de 380 |
+| La suite completa con PostgreSQL 16 en lugar de la base embebida | 350 de 355. Las cinco restantes reabren una base en disco, algo que solo existe en la embebida: `workflow.test.ts` (reapertura y la exportación que depende de ella) y las tres de `schema-migrations.test.ts` |
+| `npm run test:flujos` | 27 de 27 |
 | `npm run test:ui` | 21 de 21 en accesibilidad y errores de consola, en los dos temas, **sin comparar capturas** (`--ignore-snapshots`): las de referencia son de Windows con Edge |
 | `npm run build` | Correcto |
 | `npm audit --omit=dev` | 0 vulnerabilidades |
 
 **Migración y vuelta atrás, en PostgreSQL real**
 
-- Con `main` se creó un registro de 3 cursos, 42 estudiantes, 1 281 marcas, 1 663 notas y un acta. Migrado tres veces a esta versión conserva las mismas filas y la misma huella del acta. Al comparar 179 informes, 143 114 valores son idénticos; los demás difieren en 0.01 por la corrección del redondeo.
+- Con `main` se creó un registro de 3 cursos, 42 estudiantes, 1 281 marcas, 1 663 notas y un acta. Migrado tres veces a esta versión conserva las mismas filas y la misma huella del acta. Al comparar 179 informes, 143 114 valores son idénticos; los demás difieren en 0.01 por la corrección del redondeo. Esta comparación es de `0d43d63`; el commit actual solo agrega una columna y cambia la nota final del reporte a Dirección (29 523 valores idénticos entre ambos en 16 cursos al azar).
 - Las 207 pruebas de `main` pasan sobre el esquema nuevo: durante el despliegue, o si hay que volver a la versión anterior, la aplicación sigue funcionando.
 
-**Rendimiento** (`npx tsx scripts/benchmark-course.ts 40 5`: 40 estudiantes, cuatro períodos, 5 ms por consulta). La huella de cada resultado es la misma en las dos versiones.
+**Rendimiento** (`npx tsx scripts/benchmark-course.ts 40 5`: 40 estudiantes, cuatro períodos, 5 ms por consulta). La huella de cada resultado era la misma en las dos versiones hasta `0d43d63`. Después cambiaron las de la sábana, que lleva la decisión del docente, y la del reporte a Dirección, que ahora usa esa nota final.
 
 | Operación | `main` | Esta rama |
 | --- | --- | --- |
-| Reporte a Dirección, año completo | 2 095 consultas · 13 863 ms | 42 · 567 ms |
+| Reporte a Dirección, año completo | 2 095 consultas · 13 863 ms | 49 · 553 ms |
 | Recuperación y cierre anual | 2 310 · 15 246 ms | 51 · 601 ms |
 | Guardar recuperaciones | 2 357 · 15 783 ms | 58 · 762 ms |
 | Libro de calificaciones de un período | 575 · 3 737 ms | 21 · 203 ms |
@@ -188,7 +197,7 @@ Todo se ejecutó sobre el commit indicado en la sección 1, en Linux con Node.js
 | Guardar valoración diaria | 64 · 434 ms | 21 · 142 ms |
 | Importar una nómina | 49 · 309 ms | 9 · 66 ms |
 
-Otras medidas: alerta temprana, 14 consultas y 62 ms con 12 600 marcas; entregar un curso de 3 150 marcas, 515 ms, y recibirlo, 481 ms, en una base con 1,26 millones; cuadernillo anual de 90 estudiantes, 48 consultas y 1,4 s.
+Otras medidas: aviso de notas a un paso del mínimo, 1 consulta mientras dura el año y unos 250 ms por curso de 40 cuando termina; alerta temprana, 14 consultas y 62 ms con 12 600 marcas; entregar un curso de 3 150 marcas, 515 ms, y recibirlo, 481 ms, en una base con 1,26 millones; cuadernillo anual de 90 estudiantes, 48 consultas y 1,4 s.
 
 **Sin comprobar:** correo y sesión reales de Neon Auth, el despliegue en Render, Excel y una impresora reales, un teléfono físico, y la interfaz de quien recibe un curso con dos cuentas de verdad (el servidor sí tiene sus pruebas; la ventana se revisó con una respuesta simulada).
 
@@ -197,7 +206,7 @@ Otras medidas: alerta temprana, 14 consultas y 62 ms con 12 600 marcas; entregar
 ## 5. Pendientes, riesgos y próximos pasos
 
 ### 5.1 Decisiones del centro
-1. **¿69.5 aprueba?** Hoy no. No encontré una norma del MINERD que lo confirme. Si debe redondearse, el cambio va en `src/lib/recovery.ts` y `src/lib/student-profile.ts`, con su prueba en `tests/limits.test.ts`.
+1. **¿Elevar también la nota de un período?** Hoy, al cerrar P1 a P4 se avisa quién quedó a un paso, y la nota se sube con la recuperación o en la actividad. Un botón ahí necesita definir a cuál competencia se suma, porque la nota final promedia competencias.
 2. **Plantilla de SIGERD.** La hoja `Carga` del libro de Excel trae enteros y nombres claros, pero no pude comprobar las columnas de la plantilla vigente. Hace falta un archivo de muestra; el orden está en `src/lib/gradebook-workbook.ts`.
 3. **Clave de firma de las actas.** Sin `COURSE_ARCHIVE_SIGNING_KEY` las actas llevan solo su huella. Conviene decidirlo antes de emitir actas reales y guardar una copia de la clave.
 
