@@ -106,7 +106,7 @@ Cada módulo tiene un dueño único en código y base de datos. **Regla estricta
 | 10 | **Calificaciones → Libro** | `general` | `ledger.tsx` | Consolidado del curso por período (`P1–P4`), columnas de competencias (`C1–C4` / `RA1–RA4`), alertas **En riesgo** (`<65` Primaria / `<70` Secundaria) y **Exportar Excel (CSV)**. | Solo lectura y exportación; la captura ocurre en *Calificar* o *Recuperación*. |
 | 11 | **Calificaciones → Recuperación** | `recovery` | `recovery-panel.tsx`, `recovery.ts` | Registro de **RP1–RP4**, cálculo de **CF**, **Completivo (50/50)**, **Extraordinario (30/70)** y verificación de asistencia (`80 %`). | Nunca sobrescribir la nota original del período; siempre conservar `original` y `RP` por separado. |
 | 12 | **Informes** | `reports`, `executive-report` | `reports.tsx`, `executive-report.tsx`, `course-downloads.tsx`, `course-insights.tsx` | Informes individuales, reporte ejecutivo para Dirección, descargas del curso (PDF, Excel, `.zip`) y diagnóstico de qué volver a enseñar. | Solo lectura/impresión/exportación. |
-| 13 | **Herramientas y Cuenta** | `history`, `account` | `history.tsx`, `account-settings.tsx` | Auditoría de cambios (`audit_entries`), respaldo `.zip` con su comprobación y gestión de cuenta/contraseña (Neon Auth). | No permitir borrado silencioso de auditoría. |
+| 13 | **Herramientas y Cuenta** | `history`, `account` | `history.tsx`, `account-settings.tsx` | Auditoría de cambios (`audit_entries`), respaldo `.zip` con su comprobación y su restauración, y gestión de cuenta/contraseña (Neon Auth). | No permitir borrado silencioso de auditoría. |
 
 ---
 
@@ -165,6 +165,12 @@ Dos señales a la vez piden prioridad. Con una citación o un acuerdo de menos d
 - Una nota elevada se muestra con su exacta en la sábana, el acta, los PDF, el Excel y el reporte a Dirección. Haber dejado una nota como está no se comenta en ningún documento.
 - Al cerrar P1, P2, P3 o P4, la revisión avisa quién terminó ese período a un paso del mínimo. Ahí basta con el aviso, por decisión del docente: la nota se corrige en el período, con la recuperación o en la actividad.
 
+### 4.7 Lo que vuelve de un archivo
+Reglas completas en [HANDOFF-RESTAURACION-Y-REIMPORTACION.md](HANDOFF-RESTAURACION-Y-REIMPORTACION.md).
+
+- **Respaldo `.zip`:** entra completo o no entra, y solo en un año escolar sin cursos. Un acta que no se pueda demostrar que emitió el sistema vuelve como «sin certificar».
+- **Libro de Excel:** solo entra lo que el docente editó. Si esa nota también cambió en el registro, se avisa y se queda la del registro.
+
 ---
 
 ## 5. Organización del código
@@ -183,8 +189,9 @@ Dos señales a la vez piden prioridad. Con una citación o un acuerdo de menos d
 
 ### 5.1 Al agregar algo
 - **Una acción `POST`**: su entrada en `tests/support/api-matrix.ts`; sin ella la suite falla. Las acciones `GET` se prueban solas.
-- **Una tabla con `owner_id`**: su sección en `src/lib/backup.ts`. Si además cuelga de un curso, su lugar en `MOVED_TABLES`, `MOVED_BY_PARENT` o `KEPT_TABLES` de `src/lib/course-handover.ts`, y en la lista de `course_guard`.
+- **Una tabla con `owner_id`**: su sección en `src/lib/backup.ts`; con eso también se restaura. Si además cuelga de un curso, su lugar en `MOVED_TABLES`, `MOVED_BY_PARENT` o `KEPT_TABLES` de `src/lib/course-handover.ts`, y en la lista de `course_guard`.
 - **Una consulta por estudiante**: declararla con `perStudent` para que los informes de curso la agrupen.
+- **Una variable en `render.yaml`**: su lugar en `tests/support/entorno.ts`. Render ejecuta las pruebas con las variables de producción a la vista; ese archivo las quita antes de empezar, y `tests/entorno.test.ts` avisa si falta una.
 - **Una vista**: en `src/components/app-views.ts` y en el menú (`sidebar.tsx`).
 
 ### 5.2 Guardado
@@ -198,4 +205,4 @@ Dos señales a la vez piden prioridad. Con una citación o un acuerdo de menos d
 
 - **Hosting web:** Render (`registro-docente-ie76.onrender.com`), con `buildCommand` (`typecheck` + `test` + `build`) y `startCommand` (`db:migrate && start`).
 - **Base de datos persistente:** Neon PostgreSQL (`DATABASE_URL` y `MIGRATION_DATABASE_URL`), completamente separada del ciclo de deploys de Render. Las migraciones en `src/lib/schema.sql` deben ser **siempre idempotentes** (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`) para preservar datos reales entre deploys. Se prueban aplicándolas varias veces sobre bases de versiones anteriores (`tests/schema-migrations.test.ts`).
-- **Variables opcionales:** `COURSE_ARCHIVE_SIGNING_KEY` firma las actas con HMAC. Una vez puesta no se cambia ni se borra: sin esa misma clave, las actas que firmó no se pueden verificar, abrir ni incluir en el respaldo. `COURSE_RETENTION_DAYS` permite eliminar cursos con datos pasado ese plazo; sin ella no se pueden eliminar.
+- **Variables opcionales:** `COURSE_ARCHIVE_SIGNING_KEY` firma las actas con HMAC. Una vez puesta no se cambia ni se borra: sin esa misma clave, las actas que firmó no se pueden verificar, abrir ni incluir en el respaldo. También es lo único que certifica un acta restaurada si se pierde la base. `COURSE_RETENTION_DAYS` permite eliminar cursos con datos pasado ese plazo; sin ella no se pueden eliminar.

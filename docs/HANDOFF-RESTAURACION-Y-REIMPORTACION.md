@@ -1,78 +1,77 @@
-# Handoff Técnico — Restauración Atómica de Respaldos (`.zip`) y Reimportación Bidireccional de Calificaciones (`.xlsx`)
+# Restaurar un respaldo y volver a subir el libro de Excel
 
-> **Garantía Cero-Colisión:** Este paquete complementa directamente la integración de `docs/HANDOFF-FRENTE-PARALELO-2.md` sin tocar ninguno de los archivos editados en la rama de refactorización (`service.ts`, `registro-app.tsx`, `student-profile.tsx`, `route.ts`, `schema.sql`, ni los módulos previos del Frente 2). El merge cruzado produce **0 conflictos**.
+Contratos y reglas de las dos funciones que traen datos de un archivo al registro. Un archivo sale del sistema, pasa por otras manos y vuelve, así que ninguna de las dos da por cierto lo que trae ni escribe encima de algo sin avisar.
 
----
+| Función | Módulo | Ruta | Pruebas |
+| --- | --- | --- | --- |
+| Restaurar el `.zip` | `src/lib/backup-restore.ts` | `POST /api/registro/backup-restore` | `tests/backup-restore.test.ts`, `tests/backup-restore-safety.test.ts` |
+| Notas editadas en Excel | `src/lib/gradebook-import.ts` | `POST /api/registro/gradebook-import` | `tests/gradebook-import.test.ts`, `tests/gradebook-import-safety.test.ts` |
 
-## 1. Archivos Nuevos Incorporados
-
-| Módulo | Lógica de Dominio | Endpoint HTTP | Suite de Tortura y Regresión |
-| :--- | :--- | :--- | :--- |
-| **Restauración Transaccional (`.zip`)** | `src/lib/backup-restore.ts` | `src/app/api/registro/backup-restore/route.ts` | `tests/backup-restore.test.ts` |
-| **Reimportación Bidireccional (`.xlsx`)** | `src/lib/gradebook-import.ts` | `src/app/api/registro/gradebook-import/route.ts` | `tests/gradebook-import.test.ts` |
+En la pantalla: **Historial y respaldo → Comprobar un respaldo** (`history.tsx`) e **Importación de datos → Calificaciones del libro en Excel** (`gradebook-workbook-import.tsx`). El recorrido completo está en `tests/flujos/restauracion-y-reimportacion.spec.ts`.
 
 ---
 
-## 2. Contratos de Endpoints HTTP (`POST`)
+## 1. Restaurar un respaldo
 
-### 2.1 `POST /api/registro/backup-restore`
-Restaura de forma atómica un paquete `.zip` generado por `/api/registro/backup-bundle` validando previamente `MANIFEST.sha256`, esquema Zod, integridad referencial y huellas `SHA-256` de las actas `.md`.
+### 1.1 Entrada
 
-- **Seguridad y protección de datos:**
-  1. Valida cabecera `Origin` contra `APP_URL` y límite de `50 MB`.
-  2. Nunca borra ni sobrescribe cursos existentes (`409 WORKSPACE_NOT_EMPTY` si el espacio destino ya tiene cursos).
-  3. Remapea el grafo completo de UUIDs si algún ID ya existe en PostgreSQL (incluyendo `teacher_timetables.entries[].courseId`, `activities.rubric[].id`, `grades.criterion_levels`, cadena `v1 -> v2` de `course_closing_archives.previous_archive_id`, `family_messages`, `teaching_resources` y `course_closed_rules` si la tabla está presente).
-  4. Carga tablas hijas con cursos temporalmente abiertos para respetar `course_guard` sin desactivar triggers, sella `archived` / `closed_periods` al final y recalcula la firma de integridad (`sha256:` / `hmac:`) de cada acta bajo el workspace destino.
-  5. En modo `sql-dry-run`, ejecuta el **100 % de los `INSERT`/`UPDATE` reales** dentro de `SAVEPOINT backup_restore_dry_run` y hace `ROLLBACK TO SAVEPOINT`, probando todos los `CHECK` y `FOREIGN KEY` de PostgreSQL con `0` filas persistidas.
+`multipart/form-data`: `file` (`.zip`, hasta 50 MB), `mode`, `targetSchoolYear` y `dryRun=true` para probar sin guardar.
 
-- **`multipart/form-data`:**
-  - `file` *(File `.zip`, obligatorio)*
-  - `mode` *(obligatorio)*: `'sql-dry-run'` | `'restore-into-empty'` | `'restore-as-new-workspace'`
-  - `targetSchoolYear` *(opcional, `YYYY-YYYY`)*: requerido cuando `mode === 'restore-as-new-workspace'` (rechaza duplicados con `409 SCHOOL_YEAR_EXISTS`).
-- **Respuesta (`200 OK`):** `{ data: RestoreBackupResult }` (`committed`, `targetOwnerId`, `schoolYear`, `remappedUuidCount`, `verification`, `inserted`).
+| `mode` | Destino |
+| --- | --- |
+| `restore-into-empty` | El año escolar abierto, si es el mismo del respaldo y no tiene cursos. |
+| `restore-as-new-workspace` | Un año escolar que la cuenta no tenga (`targetSchoolYear`). |
+| `sql-dry-run` | Ninguno: solo prueba el contenido. La pantalla usa `dryRun`, que además comprueba el destino. |
 
-### 2.2 `POST /api/registro/gradebook-import`
-Compara (`preview`) o aplica (`import`) modificaciones realizadas fuera de línea sobre el Libro de Calificaciones `.xlsx` de un curso.
+Respuesta: `RestoreBackupResult`, con `committed`, `schoolYear`, `inserted`, `uncertifiedArchives` y `olderFormat`.
 
-- **Compatibilidad real con Microsoft Excel / LibreOffice Calc:**
-  - Soporta tanto `t="inlineStr"` como tablas globales `xl/sharedStrings.xml` (`t="s"`) generadas al re-guardar en Excel, valores cacheados de fórmulas (`<f>...</f><v>92.5</v>`), decimales con coma (`87,5`), filas de estudiantes reordenadas, apóstrofos de neutralización de fórmulas (`'=`, `'-`) y límite anti-*zip-bomb* (`60 MB` XML descomprimido).
-  - Detecta conflictos de identidad (`STUDENT_IDENTITY_CONFLICT`), libro de otro curso (`COURSE_MISMATCH`), puntajes fuera de rango (`SCORE_OUT_OF_RANGE`), niveles cualitativos (`QUALITATIVE_COURSE_UNSUPPORTED`), `Completivo` improcedente en Primaria C2 (`COMPLETIVO_NOT_ALLOWED_FOR_LEVEL`) y candados `PERIOD_CLOSED_READ_ONLY` / `COURSE_ARCHIVED_READ_ONLY`.
-  - Preserva intactos los comentarios existentes por estudiante y omite con advertencia segura (`INSTRUMENT_ACTIVITY_SKIPPED`) actividades evaluadas por rúbrica/lista de cotejo.
+### 1.2 Reglas
 
-- **`multipart/form-data`:**
-  - `file` *(File `.xlsx`, obligatorio, máx. `25 MB`)*
-  - `courseId` *(UUID del curso destino, obligatorio)*
-  - `mode`: `'preview'` | `'import'`
-  - `allowClear` *(opcional)*: `'true'` para autorizar explícitamente que celdas vacías limpien calificaciones previas (por defecto `false` para evitar borrados accidentales).
-- **Respuesta (`200 OK`):**
-  - En `preview`: `{ data: GradebookImportPreview }` (`canApply`, `summary`, `gradeChanges`, `recoveryChanges`, `issues`).
-  - En `import`: `{ data: GradebookImportApplyResult }` (`appliedActivities`, `appliedGradeCells`, `appliedRecoveryStudents`, `preview`).
+- **Todo o nada**, en una transacción. Los años de la cuenta quedan bloqueados mientras dura: de dos restauraciones a la vez entra una.
+- **Nunca escribe encima de cursos.** Códigos: `WORKSPACE_NOT_EMPTY`, `SCHOOL_YEAR_EXISTS`, `SCHOOL_YEAR_MISMATCH`.
+- **Una copia no puede ocupar un año por venir** (`FUTURE_SCHOOL_YEAR`): después no se podría abrir vacío. Sí entra el año del propio respaldo si la cuenta no lo tiene.
+- **Vuelve cada tabla de `SECTIONS`** (`src/lib/backup.ts`) con las columnas que traiga el archivo. Una tabla o columna nueva no exige cambios aquí. No vuelven el historial ni las entregas de curso.
+- **Un año sin cursos puede conservar cosas**: los criterios del catálogo con el mismo nombre se reutilizan, y lo que el respaldo no trae se queda como estaba.
+- **Identificadores:** se conservan, salvo los que ya use otro registro de la misma base; esos se cambian en todas partes, también dentro de una rúbrica o del horario.
+- **Límite de la cuenta gratuita:** se aplica igual que al agregar estudiantes (`PLAN_LIMIT`).
+- **Respaldos anteriores:** entran con lo que traen y se avisa. Las reglas de sus períodos cerrados se fijan con las del mismo archivo.
+
+### 1.3 Actas
+
+Cualquiera puede cambiar una nota dentro del `.zip` y volver a calcular las huellas. Por eso un acta solo se firma de nuevo si se demuestra que la emitió este sistema:
+
+1. la original sigue guardada en la cuenta y es igual, dato por dato; o
+2. lleva la firma `hmac:` del servidor y salió de un registro de esta cuenta.
+
+Las demás se guardan con la marca `restored:`. Se pueden leer y descargar, pero la bóveda, el PDF y el verificador dicen que no están certificadas. El verificador responde `restored` solo en la cuenta donde está esa copia, y nunca en lugar de `altered`.
+
+**Consecuencia:** sin `COURSE_ARCHIVE_SIGNING_KEY`, si se pierde la base completa, las actas vuelven sin certificar.
+
+### 1.4 Límites
+
+Un año con 10 cursos de 40 estudiantes son 95 000 filas y 44 MB de texto: se restaura en 38 consultas y 4,4 s, con unos 140 MB de memoria. `account-backup-bundle.ts` rechaza lo que pase de 100 MB descomprimidos o de 3 millones de valores antes de leerlo.
 
 ---
 
-## 3. Conexión Rápida en la Interfaz (5–10 líneas por punto)
+## 2. Notas editadas en Excel
 
-### 3.1 Conectar «Simular / Restaurar Respaldo `.zip`» en `src/components/history.tsx`
-```tsx
-const form = new FormData();
-form.set('file', selectedZipFile);
-form.set('mode', asNewYear ? 'restore-as-new-workspace' : 'restore-into-empty'); // o 'sql-dry-run' primero
-if (asNewYear) form.set('targetSchoolYear', targetSchoolYear);
+### 2.1 Entrada
 
-const res = await fetch(yearUrl('/api/registro/backup-restore'), { method: 'POST', body: form });
-const payload = await res.json();
-if (!res.ok) throw new Error(payload.error);
-// payload.data.inserted muestra conteos exactos restaurados; recargar bootstrap() del año destino.
-```
+`multipart/form-data`: `file` (`.xlsx`, hasta 25 MB), `courseId`, `mode` (`preview` o `import`), `allowClear=true` para que una celda vaciada borre la nota, y `previewHash`, obligatorio al importar.
 
-### 3.2 Conectar «Reimportar Libro Excel (`.xlsx`)» en `src/components/course-downloads.tsx`
-```tsx
-const form = new FormData();
-form.set('file', selectedXlsxFile);
-form.set('courseId', course.id);
-form.set('mode', confirmedByTeacher ? 'import' : 'preview');
+### 2.2 Reglas
 
-const res = await fetch(yearUrl('/api/registro/gradebook-import'), { method: 'POST', body: form });
-const { data, error } = await res.json();
-// En 'preview': mostrar data.gradeChanges, data.recoveryChanges y data.issues; habilitar botón Aplicar si data.canApply === true.
-```
+- **Solo entra lo que el docente editó.** La hoja oculta `_meta` guarda cada nota como estaba al descargar el libro. Se comparan tres valores: el de la descarga, el del registro y el de la celda.
+
+  | Celda | Registro | Resultado |
+  | --- | --- | --- |
+  | Sin editar | Igual o distinto | No se toca. |
+  | Editada | Como al descargar | Se importa. |
+  | Editada | También cambió | Aviso `CHANGED_SINCE_DOWNLOAD`; se queda la del registro. |
+
+- **Cada columna se reconoce por el identificador de su actividad**, nunca por el título ni por el orden. Si la actividad ya no está, se avisa (`ACTIVITY_NOT_FOUND`) y las demás siguen en su sitio.
+- **Se guarda exactamente lo revisado**, en una transacción. Si el registro cambió después de la revisión, responde `IMPORT_PREVIEW_STALE` y la pantalla vuelve a comparar.
+- **Un libro descargado antes de esta versión** no trae los valores de partida (`WORKBOOK_WITHOUT_BASE`): hay que descargarlo otra vez.
+- El libro debe ser del mismo curso (`COURSE_MISMATCH`), aunque otro tenga el mismo código.
+- Los comentarios se conservan. Las actividades con rúbrica, lista de cotejo o escala se califican en la aplicación.
+- Un período cerrado o un curso archivado no se modifican.
