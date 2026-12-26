@@ -25,6 +25,7 @@ import type { Course, CourseExecutiveReport, TeacherProfile } from '@/lib/model'
 import { RISK_LEVEL_META, riskStatus } from '@/lib/student-profile';
 import CourseDownloads from './course-downloads';
 import CourseInsights from './course-insights';
+import { plural } from '@/lib/plural';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNum = (value: number | null | undefined) =>
@@ -274,7 +275,7 @@ export function ExecutiveReportView({
               : `${formatNum(summary.averageAttendance)} %`}
           </strong>
           <small>
-            {summary.taughtSessions} clases impartidas
+            {plural(summary.taughtSessions, 'clase impartida', 'clases impartidas')}
             {summary.scheduledSessions > 0 ? ` de ${summary.scheduledSessions} prog.` : ''}
           </small>
         </div>
@@ -282,7 +283,7 @@ export function ExecutiveReportView({
           <span>Alertas de seguimiento</span>
           <strong>{summary.atRiskCount + summary.attentionCount}</strong>
           <small>
-            {summary.atRiskCount} prioritario, {summary.attentionCount} seguimiento,{' '}
+            {plural(summary.atRiskCount, 'prioritario')}, {summary.attentionCount} en seguimiento,{' '}
             {summary.onTrackCount} en ruta
           </small>
         </div>

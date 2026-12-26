@@ -20,6 +20,7 @@ import NearPassingPanel from './near-passing';
 import OverdueActivitiesPanel from './overdue-activities';
 import OnboardingChecklist from './onboarding-checklist';
 import type { View } from './app-views';
+import { plural } from '@/lib/plural';
 
 export default function Home({
   data,
@@ -392,7 +393,9 @@ export default function Home({
             <article key={c.id} className={'course-card course-tone-' + (i % 4)}>
               <div className="course-card-top">
                 <span className="course-emblem">{c.code}</span>
-                <span className="course-student-count">{c.students.length} estudiantes</span>
+                <span className="course-student-count">
+                  {plural(c.students.length, 'estudiante')}
+                </span>
               </div>
               <h3>{c.name}</h3>
               <p className="course-card-meta">

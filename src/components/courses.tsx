@@ -26,7 +26,7 @@ import {
 import { apiPost, errorText } from '@/lib/client';
 
 import { LifecycleActions } from './course-lifecycle';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 /** Nivel, asignatura y tanda en una sola línea, para identificar el curso. */
 function courseIdentity(course: Course) {

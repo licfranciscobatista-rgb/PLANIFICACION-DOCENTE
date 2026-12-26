@@ -18,7 +18,7 @@ import { downloadJson, useRemote } from '@/lib/client';
 import type { Course, CourseCompetencySummary, EvaluationPlan, StudentReport } from '@/lib/model';
 import { EVIDENCE_LABELS, PERIOD_GRADE_LABELS, profileChangesGrade } from '@/lib/profile-grade';
 import { useEvaluationProfile } from './evaluation-profile-context';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number | null) =>

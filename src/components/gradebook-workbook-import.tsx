@@ -12,7 +12,7 @@ import {
 import { errorText, uploadForm, yearUrl } from '@/lib/client';
 import type { GradebookImportApplyResult, GradebookImportPreview } from '@/lib/gradebook-import';
 import type { Course } from '@/lib/model';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 const RECOVERY_LABELS: Record<string, string> = {
   rp1: 'RP1',

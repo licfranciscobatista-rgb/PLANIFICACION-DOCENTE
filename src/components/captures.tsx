@@ -72,6 +72,7 @@ import {
   type LpiCode,
 } from '@/lib/grade-capture-helpers';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import { plural, pluralWord } from '@/lib/plural';
 
 const marks = ATTENDANCE_MARKS;
 type AssessmentDimension = 'participation' | 'behavior' | 'discipline';
@@ -501,7 +502,7 @@ export function AttendanceSummaryPanel({
               >
                 {months.map((month) => (
                   <option key={month.key} value={month.key}>
-                    {month.label}, {month.taught} días trabajados
+                    {month.label}, {plural(month.taught, 'día trabajado', 'días trabajados')}
                   </option>
                 ))}
               </select>
@@ -551,8 +552,10 @@ export function AttendanceSummaryPanel({
               <div className="table-wrap monthly-register-table-wrap">
                 <table className="data-table monthly-register-table">
                   <caption>
-                    {data.course.code}, {selectedMonth.label}, {selectedMonth.taught} días
-                    trabajados; {selectedMonth.notTaught} no impartidos, fuera del conteo.
+                    {data.course.code}, {selectedMonth.label},{' '}
+                    {plural(selectedMonth.taught, 'día trabajado', 'días trabajados')};{' '}
+                    {plural(selectedMonth.notTaught, 'no impartido', 'no impartidos')}, fuera del
+                    conteo.
                   </caption>
                   <thead>
                     <tr>
@@ -624,7 +627,9 @@ export function AttendanceSummaryPanel({
                         {(() => {
                           const standing = yearStanding.get(row.student.id);
                           const notes = [
-                            standing ? `${standing.marked} clases impartidas con marca` : '',
+                            standing
+                              ? `${plural(standing.marked, 'clase impartida', 'clases impartidas')} con marca`
+                              : '',
                             standing?.pending
                               ? `${standing.pending} sin marcar, fuera de la cuenta`
                               : '',
@@ -1116,8 +1121,8 @@ function AttendanceCapture({
         receipt.queued
           ? 'Valoración guardada en este equipo. Se enviará sola cuando vuelva el internet.'
           : completedAssessmentCount >= assessableCount && assessableCount > 0
-            ? `Valoración completa guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes. Ya puedes pasar a otra clase.`
-            : `Valoración guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes completos. Los espacios sin marcar siguen pendientes y puedes retomarlos aquí.` +
+            ? `Valoración completa guardada: ${completedAssessmentCount} de ${plural(assessableCount, 'estudiante')}. Ya puedes pasar a otra clase.`
+            : `Valoración guardada: ${completedAssessmentCount} de ${plural(assessableCount, 'estudiante')} con todo completo. Los espacios sin marcar siguen pendientes y puedes retomarlos aquí.` +
               (automatic ? '' : ` Comprobante ${receipt.operationId.slice(0, 8)}.`),
       );
     } catch (e) {
@@ -1455,9 +1460,11 @@ function AttendanceCapture({
                 <div className="notice warning">
                   <AlertCircle size={17} />
                   <span>
-                    Quedan {pendingCount} estudiantes sin estado. Si confirmas ahora, la clase
-                    contará como impartida y esas marcas seguirán pendientes; puedes corregirlas más
-                    tarde.
+                    {pendingCount === 1
+                      ? 'Queda 1 estudiante'
+                      : `Quedan ${pendingCount} estudiantes`}{' '}
+                    sin estado. Si confirmas ahora, la clase contará como impartida y lo que falta
+                    seguirá pendiente; puedes completarlo más tarde.
                   </span>
                 </div>
               )}
@@ -1488,8 +1495,9 @@ function AttendanceCapture({
           )}
           <div className="save-bar" hidden={locked}>
             <span>
-              <strong>{recordedCount}</strong> de {attendanceDraft.value.rows.length} estudiantes
-              con estado y <strong>{pendingCount}</strong> pendientes.
+              <strong>{recordedCount}</strong> de{' '}
+              {plural(attendanceDraft.value.rows.length, 'estudiante')} con estado y{' '}
+              <strong>{pendingCount}</strong> {pluralWord(pendingCount, 'pendiente')}.
               <small>
                 {' '}
                 El borrador se conserva en este navegador; solo confirmar actualiza la asistencia.
@@ -1800,8 +1808,8 @@ function AttendanceCapture({
           </div>
           <div className="save-bar" hidden={locked}>
             <span>
-              <strong>{behaviorRecordedCount}</strong> de {assessableCount} estudiantes con
-              comportamiento registrado y <strong>{completedAssessmentCount}</strong> con la
+              <strong>{behaviorRecordedCount}</strong> de {plural(assessableCount, 'estudiante')}{' '}
+              con comportamiento registrado y <strong>{completedAssessmentCount}</strong> con la
               valoración completa
               <small>
                 {' '}
@@ -2350,7 +2358,7 @@ function GradeCapture({
     <>
       <div className="notice course-grade-scope">
         <strong>
-          {course.code}, {draft.value.length} estudiantes en esta lista
+          {course.code}, {plural(draft.value.length, 'estudiante')} en esta lista
         </strong>
         <span>
           Una sola actividad para el curso. Califica cada estudiante en esta matriz; puedes guardar
@@ -3040,7 +3048,7 @@ function RubricReference({ activity }: { activity: Activity }) {
     <section className="panel rubric-guide" aria-labelledby={`${guideId}-titulo`}>
       <h2 id={`${guideId}-titulo`} className="rubric-guide-title">
         {criteria.length} {criteria.length === 1 ? 'criterio' : 'criterios'}, nota sobre{' '}
-        {activity.maxPoints} puntos
+        {plural(activity.maxPoints, 'punto')}
       </h2>
       <p className="rubric-guide-scale">
         {scale ? `${scale}. ` : ''}Pulsa un criterio para ver su explicación.

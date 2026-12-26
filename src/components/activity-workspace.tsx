@@ -59,7 +59,7 @@ import {
 } from '@/lib/evaluation-profile';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import { ACTIVITY_CATEGORY_LABELS } from '@/lib/activity-labels';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 import { useDialogFocus } from './use-dialog-focus';
 
 type Section = 'all' | 'criteria' | 'indicators' | 'sequence';
@@ -4743,7 +4743,7 @@ function ActivityList({
                             ? 'Criterios elegidos, valoración pendiente'
                             : 'Valoración pendiente'}
                     </span>
-                    <small>Máximo {activity.maxPoints} puntos</small>
+                    <small>Máximo {plural(activity.maxPoints, 'punto')}</small>
                   </td>
                   <td>
                     {activity.scoringMode === 'points' && !activity.indicatorPoints.length ? (
@@ -5357,7 +5357,7 @@ function EvaluationDrawer({
         <div className="drawer-heading">
           <div>
             <p className="eyebrow">
-              Valoración de {courseCode.toUpperCase()}, máximo {activity.maxPoints} puntos
+              Valoración de {courseCode.toUpperCase()}, máximo {plural(activity.maxPoints, 'punto')}
             </p>
             <h2 id="evaluation-title">{activity.title}</h2>
             <p className="muted">

@@ -13,7 +13,7 @@ import {
   type SchoolShiftKey,
 } from '@/lib/minerd';
 import { apiPost, errorText } from '@/lib/client';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 export default function CourseConfigurationPanel({
   courses,

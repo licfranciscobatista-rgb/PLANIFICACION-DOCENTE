@@ -11,7 +11,7 @@ import type {
   PeriodSheetView,
 } from '@/lib/model';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 const fmt = (value: number | null | undefined) =>
   value == null ? '—' : new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 }).format(value);

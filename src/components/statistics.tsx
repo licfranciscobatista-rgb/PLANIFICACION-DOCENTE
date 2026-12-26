@@ -29,7 +29,7 @@ import { apiGet, errorText } from '@/lib/client';
 import { activityDateLabel } from '@/lib/activity-labels';
 import type { Activity, Course, CourseExecutiveReport, CourseRegisterSummary } from '@/lib/model';
 import { RISK_LEVEL_META } from '@/lib/student-profile';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 const PERIODS = ['P1', 'P2', 'P3', 'P4'] as const;
 /** Colores de las marcas de asistencia, los mismos de la paleta de la app. */

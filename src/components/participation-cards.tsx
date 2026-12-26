@@ -8,6 +8,7 @@ import { lockedPeriod } from '@/lib/course-lock';
 import { attendanceWithPending, sessionTarget } from '@/lib/outbox';
 import type { AttendanceView, Course, EvaluationPlan, TeacherTimetable } from '@/lib/model';
 import LockNotice from './lock-notice';
+import { plural } from '@/lib/plural';
 
 type Rating = { participation: number | null; behavior: number | null; discipline: number | null };
 // Comportamiento y disciplina se valoran juntos; disciplina guarda el mismo valor.
@@ -275,8 +276,12 @@ export default function ParticipationCards({
         <fieldset className="bare-fieldset" disabled={Boolean(locked)}>
           <div className="participation-toolbar">
             <span>
-              <strong>{rated}</strong> de {eligible.length} estudiantes valorados
-              {others > 0 ? `, ${others} ausentes o con excusa no se valoran` : ''}
+              <strong>{rated}</strong> de {plural(eligible.length, 'estudiante')} con valoración
+              {others === 1
+                ? ', 1 ausente o con excusa no se valora'
+                : others > 1
+                  ? `, ${others} ausentes o con excusa no se valoran`
+                  : ''}
             </span>
             <div>
               <button type="button" className="button secondary" onClick={fillAll}>

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { AttendanceImportPreview, AttendanceImportReceipt, Course } from '@/lib/model';
 import { useRemote } from '@/lib/client';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 type Candidate = {
   name: string;

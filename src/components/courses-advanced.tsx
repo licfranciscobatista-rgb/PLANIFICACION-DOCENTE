@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 import { ArrowLeft, Clock3, CopyCheck, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { apiGet, apiPost, errorText, useRemote } from '@/lib/client';
 import {

@@ -40,6 +40,7 @@ import {
   wrapText,
 } from './pdf-kit';
 import { defaultTeacherProfile } from './teacher-config';
+import { plural } from './plural';
 
 // Dos decimales, como se calcula: con uno, un 69.96 se leería como 70.
 const numFmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
@@ -120,7 +121,7 @@ export async function buildStudentFamilyPdf(input: {
       label: 'Asistencia',
       value:
         report.attendance.percent === null ? 'Sin clases' : `${fmt(report.attendance.percent)} %`,
-      note: `${report.attendance.present} presentes de ${report.attendance.sessions} clases`,
+      note: `${plural(report.attendance.present, 'presente')} de ${plural(report.attendance.sessions, 'clase')}`,
       accent: C_BLUE,
     },
     {
@@ -528,7 +529,7 @@ export async function buildCourseFinalPdf(input: {
     {
       label: 'Asistencia media',
       value: s.averageAttendance === null ? 'Sin clases' : `${fmt(s.averageAttendance)} %`,
-      note: `${s.taughtSessions} clases impartidas`,
+      note: plural(s.taughtSessions, 'clase impartida', 'clases impartidas'),
       accent: C_BLUE,
     },
     {

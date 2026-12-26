@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { CourseRegisterSummary, TeacherProfile } from './model';
 import { fitText, type PdfFont } from './pdf-kit';
 import { defaultTeacherProfile } from './teacher-config';
+import { plural } from './plural';
 
 const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
@@ -80,13 +81,16 @@ function drawPanel(
     },
   );
   if (month) {
-    page.drawText(`${month.taught} días trabajados · ${month.notTaught} no impartidos`, {
-      x,
-      y: 695,
-      size: 5.3,
-      font: regular,
-      color: muted,
-    });
+    page.drawText(
+      `${plural(month.taught, 'día trabajado', 'días trabajados')} · ${plural(month.notTaught, 'no impartido', 'no impartidos')}`,
+      {
+        x,
+        y: 695,
+        size: 5.3,
+        font: regular,
+        color: muted,
+      },
+    );
   }
 
   // Official monthly headings: one day column per worked class, followed by T and %.

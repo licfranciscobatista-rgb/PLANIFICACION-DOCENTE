@@ -20,7 +20,7 @@ import { useEvaluationProfile } from './evaluation-profile-context';
 import PartActivityAssign from './part-activity-assign';
 import PartGradePanel, { type PartSaveResult, type PartSelection } from './part-grade-panel';
 import DailyWindowControl from './daily-window';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const dailyNames = {
