@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Clock3, CopyCheck, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { plural } from './plural';
+import { ArrowLeft, Clock3, CopyCheck, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { apiGet, apiPost, errorText } from '@/lib/client';
 import {
   EDUCATION_LEVEL_KEYS,
