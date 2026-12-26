@@ -260,7 +260,12 @@ export default function CalendarPanel({
           </div>
 
           {mode === 'week' ? (
-            <div className="calendar-week-scroll">
+            <div
+              className="calendar-week-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label={`Vista semanal · ${title}`}
+            >
               <table className="calendar-week">
                 <thead>
                   <tr>
