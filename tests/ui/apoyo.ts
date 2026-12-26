@@ -335,12 +335,6 @@ const RUBRICA_DE_ORIGEN = {
  * período, traen su rúbrica.
  */
 export async function prepararSecuencia(page: Page, reviewed = true, importada = false) {
-  // El servidor exige conservar los indicadores en uso, incluso los que un docente escribió a mano en
-  // una actividad (ver «Errores del servidor» en docs/HANDOFF-LOCAL.md).
-  const { activities } = await api<Bootstrap>(page, 'bootstrap');
-  const enUso = activities
-    .flatMap((activity) => activity.indicatorPoints)
-    .filter((point) => point.indicatorId !== 'ind-1');
   await api(page, 'curriculum-sequence', {
     source: importada ? 'uploaded' : 'manual',
     sourceName: 'Secuencia de la prueba',
@@ -365,12 +359,6 @@ export async function prepararSecuencia(page: Page, reviewed = true, importada =
     })),
     indicators: [
       { id: 'ind-1', code: 'I1', label: 'Resuelve problemas', competency: 'logico_matematica' },
-      ...new Map(
-        enUso.map(({ indicatorId, code, label, competency }) => [
-          indicatorId,
-          { id: indicatorId, code, label, competency },
-        ]),
-      ).values(),
     ],
   });
 }
