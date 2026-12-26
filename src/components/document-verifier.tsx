@@ -40,6 +40,11 @@ const RESULT = {
     title: 'El original guardado está dañado',
     text: 'La copia del sistema no supera su propia comprobación. No uses ninguna de las dos hasta que el administrador la revise.',
   },
+  restored: {
+    icon: CircleHelp,
+    title: 'Coincide con una copia restaurada',
+    text: 'Es igual a un acta recuperada de un respaldo, pero no se puede confirmar que sea la que emitió el sistema. Compárala con la copia firmada en papel.',
+  },
   unverifiable: {
     icon: ShieldAlert,
     title: 'No se pudo comprobar la firma',

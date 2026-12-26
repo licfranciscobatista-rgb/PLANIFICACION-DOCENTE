@@ -1,22 +1,43 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
-import JSZip from 'jszip';
-import { verifyBackupBundle, type BackupVerificationReport } from './account-backup-bundle';
+import { randomUUID } from 'node:crypto';
+import { openBackupBundle, type BackupVerificationReport } from './account-backup-bundle';
+import { SECTIONS } from './backup';
+import { freezeRules } from './closed-rules';
+import {
+  documents,
+  isRestored,
+  sameDocument,
+  signRestored,
+  signedByServer,
+} from './course-documents';
 import type { DBAdapter } from './db';
-import { payloadHash } from './engine';
+import type { EvaluationProfileConfig } from './evaluation-profile';
 import { AppError, type CourseClosingArchive } from './model';
+import type { RegistroService } from './service';
 
-export type RestoreExecutionMode = 'sql-dry-run' | 'restore-into-empty' | 'restore-as-new-workspace';
+/**
+ * Devuelve al registro un respaldo descargado antes. Todo o nada, dentro de una transacción, y solo
+ * en un año escolar sin cursos: nunca escribe encima de lo que hay.
+ *
+ * Restaura cada tabla que se exporta (`SECTIONS` de backup.ts) con las columnas que traiga el
+ * archivo, así que una tabla o una columna nueva entra sin tocar este módulo.
+ */
+export type RestoreExecutionMode =
+  'sql-dry-run' | 'restore-into-empty' | 'restore-as-new-workspace';
 
 export interface RestoreBackupOptions {
-  /** Cuenta autenticada raíz del docente. */
+  /** Cuenta que tiene la sesión. */
   accountOwnerId: string;
-  /** Workspace destino cuando se usa `restore-into-empty` o `sql-dry-run`. */
+  /** El año escolar vacío que recibe el respaldo con `restore-into-empty`. */
   targetWorkspaceOwnerId: string;
-  /** Etiqueta de año escolar si se crea un nuevo workspace aislado (`restore-as-new-workspace`). */
+  /** El año escolar que se crea con `restore-as-new-workspace`. */
   targetSchoolYear?: string;
+  /** `sql-dry-run` prueba el contenido sin elegir destino. */
   mode: RestoreExecutionMode;
-  /** Fuerza remapeo de todos los UUIDs aunque no colisionen en la base. */
+  /** Hace lo mismo que al restaurar, con el mismo destino, y lo deshace al final. */
+  dryRun?: boolean;
   alwaysRemapUuids?: boolean;
+  /** Aplica el límite de estudiantes de la cuenta. */
+  service?: Pick<RegistroService, 'activeStudentCount' | 'assertStudentLimit'>;
 }
 
 export interface RestoreTableStats {
@@ -43,1204 +64,497 @@ export interface RestoreBackupResult {
   targetOwnerId: string;
   schoolYear: string;
   remappedUuidCount: number;
+  /** Actas que volvieron sin poder demostrar que las emitió este sistema. */
+  uncertifiedArchives: number;
+  /** El respaldo es de una versión que no exportaba todo lo que hoy se guarda. */
+  olderFormat: boolean;
   verification: BackupVerificationReport;
   inserted: RestoreTableStats;
 }
 
-interface RawExportPayload {
-  format: string;
+type Row = Record<string, unknown>;
+type Section = keyof typeof SECTIONS;
+type Payload = Partial<Record<Section, Row[]>> & {
   schoolYear: string;
-  exportedAt: string;
-  plans?: Record<string, unknown>[];
-  evaluationProfiles?: Record<string, unknown>[];
-  teacherProfile?: Record<string, unknown>[];
-  teacherTimetable?: Record<string, unknown>[];
-  courses?: Record<string, unknown>[];
-  specificCompetencies?: Record<string, unknown>[];
-  students?: Record<string, unknown>[];
-  scheduledSessions?: Record<string, unknown>[];
-  sessions?: Record<string, unknown>[];
-  attendance?: Record<string, unknown>[];
-  criteria?: Record<string, unknown>[];
-  criterionValues?: Record<string, unknown>[];
-  activities?: Record<string, unknown>[];
-  courseSequencePlans?: Record<string, unknown>[];
-  activityCriteria?: Record<string, unknown>[];
-  grades?: Record<string, unknown>[];
-  criterionRatings?: Record<string, unknown>[];
-  periodScorePlans?: Record<string, unknown>[];
-  periodScores?: Record<string, unknown>[];
-  quickGradeBatches?: Record<string, unknown>[];
-  quickGradeColumns?: Record<string, unknown>[];
-  quickGradeScores?: Record<string, unknown>[];
-  coursePeriodParts?: Record<string, unknown>[];
-  studentRecoveries?: Record<string, unknown>[];
-  studentFollowups?: Record<string, unknown>[];
-  curriculumSequences?: Record<string, unknown>[];
-  dailyAssessmentWindows?: Record<string, unknown>[];
-  familyMessages?: Record<string, unknown>[];
-  teachingResources?: Record<string, unknown>[];
-  attendanceImportBatches?: Record<string, unknown>[];
-  closedRules?: Record<string, unknown>[];
-  closingArchives?: Record<string, unknown>[];
+  /** Registro del que salió: entra en la firma de sus actas. */
+  ownerId?: string;
+  closingArchives?: CourseClosingArchive[];
+};
+
+/** Cuentan lo que pasó en el registro original; el restaurado empieza su propio historial. */
+const NOT_RESTORED: readonly Section[] = ['audit', 'courseHandovers'];
+/** Las crea la aplicación en cada año escolar: las del respaldo ocupan su lugar. */
+const REPLACED: readonly Section[] = [
+  'periodScorePlans',
+  'curriculumSequences',
+  'plans',
+  'evaluationProfiles',
+  'teacherTimetable',
+  'teacherProfile',
+];
+/** Nombres que usaban los respaldos anteriores. */
+const FORMER_NAMES: Partial<Record<Section, Record<string, string>>> = {
+  sessions: { session_date: 'date' },
+  scheduledSessions: { session_date: 'date' },
+  activities: { activity_date: 'date' },
+};
+const ROWS_PER_QUERY = 2_000;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const isUuid = (value: unknown): value is string =>
+  typeof value === 'string' && value.length === 36 && value.search(UUID) === 0;
+
+/** Deshace la transacción de una prueba y lleva fuera su resultado. */
+class DryRun {
+  constructor(readonly result: RestoreBackupResult) {}
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function asStr(v: unknown, fallback = ''): string {
-  return typeof v === 'string' ? v : v === null || v === undefined ? fallback : String(v);
-}
-
-function asNum(v: unknown): number | null {
-  if (v === null || v === undefined || v === '') return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-}
-
-function asBool(v: unknown, fallback = false): boolean {
-  if (typeof v === 'boolean') return v;
-  return fallback;
-}
-
-function asJsonString(v: unknown, fallback: unknown): string {
-  if (typeof v === 'string') {
-    try {
-      JSON.parse(v);
-      return v;
-    } catch {
-      return JSON.stringify(fallback);
-    }
-  }
-  if (v === null || v === undefined) return JSON.stringify(fallback);
-  return JSON.stringify(v);
-}
-
-function computeArchiveSignature(archive: CourseClosingArchive, owner: string): string {
-  const key = process.env.COURSE_ARCHIVE_SIGNING_KEY;
-  const { integritySignature, markdownContent, ...metadata } = archive;
-  void integritySignature;
-  void markdownContent;
-  const digest = payloadHash({
-    owner,
-    ...metadata,
-    closedAt: new Date(archive.closedAt).toISOString(),
-  });
-  return key
-    ? 'hmac:' + createHmac('sha256', key).update(digest).digest('hex')
-    : 'sha256:' + digest;
-}
-
-class UuidGraphRemapper {
-  private readonly map = new Map<string, string>();
-  public remappedCount = 0;
-
-  constructor(
-    private readonly occupied: Set<string>,
-    private readonly forceAll: boolean,
-  ) {}
-
-  resolve(rawId: unknown): string {
-    const id = asStr(rawId).trim();
-    if (!id) {
-      const fresh = randomUUID();
-      this.remappedCount += 1;
-      return fresh;
-    }
-    const existing = this.map.get(id);
-    if (existing) return existing;
-
-    if (!UUID_RE.test(id) || this.forceAll || this.occupied.has(id.toLowerCase())) {
-      const fresh = randomUUID();
-      this.map.set(id, fresh);
-      this.occupied.add(fresh.toLowerCase());
-      this.remappedCount += 1;
-      return fresh;
-    }
-
-    this.map.set(id, id);
-    this.occupied.add(id.toLowerCase());
-    return id;
-  }
-
-  resolveNullable(rawId: unknown): string | null {
-    const id = asStr(rawId).trim();
-    if (!id) return null;
-    return this.resolve(id);
-  }
-
-  lookupOrKeep(rawId: unknown): string {
-    const id = asStr(rawId).trim();
-    return this.map.get(id) ?? id;
-  }
-}
-
-async function collectOccupiedPrimaryUuids(
-  tx: DBAdapter,
-  candidateUuids: string[],
-): Promise<Set<string>> {
-  const valid = Array.from(
-    new Set(candidateUuids.filter((u) => UUID_RE.test(u)).map((u) => u.toLowerCase())),
-  );
-  const occupied = new Set<string>();
-  if (valid.length === 0) return occupied;
-
-  const pkTables = [
-    'courses',
-    'students',
-    'class_sessions',
-    'activities',
-    'evaluation_criteria',
-    'course_sequence_plans',
-    'quick_grade_batches',
-    'quick_grade_columns',
-    'specific_competencies',
-    'evaluation_profiles',
-    'student_followups',
-    'family_messages',
-    'teaching_resources',
-    'attendance_import_batches',
-    'course_closing_archives',
-  ];
-
-  for (const table of pkTables) {
-    const rows = (
-      await tx.query<{ id: string }>(`SELECT id::text AS id FROM ${table} WHERE id = ANY($1::uuid[])`, [
-        valid,
-      ])
-    ).rows;
-    for (const r of rows) occupied.add(r.id.toLowerCase());
-  }
-  return occupied;
-}
-
-/**
- * Restaura de forma atómica y verificada un paquete `.zip` generado por `buildAccountBackupBundle`.
- *
- * Garantías de seguridad y cero pérdida de datos:
- * 1. Ejecuta `verifyBackupBundle` primero (`MANIFEST.sha256` + Zod + FKs + `SHA-256` de actas `.md`).
- * 2. Nunca sobrescribe ni borra cursos existentes: exige que el workspace destino tenga `0` cursos
- *    (o crea un nuevo workspace aislado en `restore-as-new-workspace`).
- * 3. Remapea el grafo completo de UUIDs si algún ID ya existe en PostgreSQL (incluyendo referencias
- *    dentro de `teacher_timetables`, `rubric`, `criterion_levels` y cadena `previous_archive_id`).
- * 4. Inserta cursos abiertos mientras carga las tablas hijas para pasar limpiamente `course_guard`,
- *    y al final sella `archived` y `closed_periods` tal como estaban en el respaldo.
- * 5. En modo `sql-dry-run`, ejecuta el 100 % de los `INSERT`/`UPDATE` reales contra PostgreSQL
- *    dentro de un `SAVEPOINT` y hace `ROLLBACK TO SAVEPOINT`, probando todos los constraints SQL
- *    con `0` cambios persistidos.
- */
 export async function restoreAccountBackupBundle(
   db: DBAdapter,
   zipBytes: Uint8Array,
   options: RestoreBackupOptions,
 ): Promise<RestoreBackupResult> {
-  const verification = await verifyBackupBundle(zipBytes);
-  if (!verification.valid || !verification.restorable) {
-    const firstMsg = verification.issues[0]?.message ?? 'El paquete de respaldo no es íntegro.';
+  const { report: verification, content } = await openBackupBundle(zipBytes);
+  if (!verification.valid || !verification.restorable || !content)
     throw new AppError(
       422,
-      `Restauración bloqueada por verificación de integridad: ${firstMsg}`,
+      `No se restauró nada: ${verification.issues[0]?.message ?? 'el respaldo no está completo.'}`,
       'INVALID_BACKUP_BUNDLE',
     );
+  const payload = content as Payload;
+  try {
+    return await db.transaction(async (tx) => {
+      const result = await restore(tx, payload, options, verification);
+      if (!result.committed) throw new DryRun(result);
+      return result;
+    });
+  } catch (error) {
+    if (error instanceof DryRun) return error.result;
+    // Un dato que la base no admite: el archivo se editó o es de otro programa.
+    if (/^(22|23)/.test((error as { code?: string }).code ?? ''))
+      throw new AppError(
+        422,
+        'El respaldo tiene datos que no son válidos. No se restauró nada.',
+        'INVALID_BACKUP_BUNDLE',
+      );
+    throw error;
   }
+}
 
-  const zip = await JSZip.loadAsync(zipBytes);
-  const jsonText = await zip.file('backup/workspace-export.json')!.async('string');
-  const payload = JSON.parse(jsonText) as RawExportPayload;
+async function restore(
+  tx: DBAdapter,
+  payload: Payload,
+  options: RestoreBackupOptions,
+  verification: BackupVerificationReport,
+): Promise<RestoreBackupResult> {
+  const { accountOwnerId: account, service } = options;
+  await tx.query('INSERT INTO workspaces(owner_id) VALUES($1) ON CONFLICT DO NOTHING', [account]);
+  // Primero se bloquean los años de la cuenta y después se leen: la segunda de dos restauraciones a
+  // la vez tiene que ver lo que guardó la primera.
+  const years = 'FROM workspaces WHERE coalesce(teacher_owner,owner_id)=$1 ORDER BY owner_id';
+  await tx.query(`SELECT 1 ${years} FOR UPDATE`, [account]);
+  const spaces = (
+    await tx.query<{ owner_id: string; school_year: string }>(
+      `SELECT owner_id,school_year ${years}`,
+      [account],
+    )
+  ).rows;
+  const target = await destination(tx, payload, options, spaces);
+  const studentsBefore = (await service?.activeStudentCount(target.owner, tx)) ?? 0;
 
-  return db.transaction(async (tx) => {
-    if (options.mode === 'sql-dry-run') {
-      await tx.exec('SAVEPOINT backup_restore_dry_run');
-    }
-
-    // Asegurar que exista el workspace raíz de la cuenta docente
-    await tx.query(
-      'INSERT INTO workspaces(owner_id, school_year) VALUES($1, $2) ON CONFLICT (owner_id) DO NOTHING',
-      [options.accountOwnerId, payload.schoolYear || '2026-2027'],
+  const sections = (Object.keys(SECTIONS) as Section[]).filter(
+    (section) => !NOT_RESTORED.includes(section),
+  );
+  const columns = await tableColumns(tx, [
+    ...sections.map((section) => SECTIONS[section] as string),
+    ARCHIVES,
+  ]);
+  const rows = new Map(sections.map((section) => [section, rowsOf(payload, section)] as const));
+  if (!rows.get('plans')!.length)
+    throw new AppError(
+      422,
+      'El respaldo no trae los períodos del año. No se restauró nada.',
+      'INVALID_BACKUP_BUNDLE',
     );
-
-    try {
-      let targetOwner = options.targetWorkspaceOwnerId;
-      let targetYear = options.targetSchoolYear?.trim() || payload.schoolYear || '2026-2027';
-
-      if (options.mode === 'sql-dry-run') {
-        targetOwner = `dry-run:${randomUUID()}`;
-        await tx.query(
-          'INSERT INTO workspaces(owner_id, school_year) VALUES($1, $2)',
-          [targetOwner, targetYear],
-        );
-      } else if (options.mode === 'restore-as-new-workspace') {
-        if (!/^\d{4}-\d{4}$/.test(targetYear)) {
-          throw new AppError(400, 'El año escolar destino debe tener formato YYYY-YYYY.');
-        }
-        const collision = (
-          await tx.query(
-            'SELECT owner_id FROM workspaces WHERE (owner_id=$1 OR teacher_owner=$1) AND school_year=$2',
-            [options.accountOwnerId, targetYear],
-          )
-        ).rows[0];
-        if (collision) {
-          throw new AppError(
-            409,
-            `Ya existe el año escolar ${targetYear} en tu cuenta. Elige otro año o un espacio vacío.`,
-            'SCHOOL_YEAR_EXISTS',
-          );
-        }
-        targetOwner = `school:${targetYear}:${randomUUID()}`;
-        await tx.query(
-          'INSERT INTO workspaces(owner_id, teacher_owner, school_year) VALUES($1, $2, $3)',
-          [targetOwner, options.accountOwnerId, targetYear],
-        );
-      } else {
-        await tx.query(
-          'INSERT INTO workspaces(owner_id, school_year) VALUES($1, $2) ON CONFLICT (owner_id) DO NOTHING',
-          [targetOwner, targetYear],
-        );
-        const wsRow = (
-          await tx.query<{ school_year: string; teacher_owner: string | null }>(
-            'SELECT school_year, teacher_owner FROM workspaces WHERE owner_id=$1 FOR UPDATE',
-            [targetOwner],
-          )
-        ).rows[0];
-        if (
-          targetOwner !== options.accountOwnerId &&
-          wsRow?.teacher_owner !== options.accountOwnerId
-        ) {
-          throw new AppError(403, 'No tienes permiso sobre el espacio destino.', 'FORBIDDEN');
-        }
-        if (wsRow?.school_year) targetYear = wsRow.school_year;
-
-        const existingCourses = Number(
-          (
-            await tx.query<{ n: number }>(
-              'SELECT count(*)::int AS n FROM courses WHERE owner_id=$1',
-              [targetOwner],
-            )
-          ).rows[0]?.n ?? 0,
-        );
-        if (existingCourses > 0) {
-          throw new AppError(
-            409,
-            'Por seguridad no se sobrescribe un registro que ya tiene cursos. Inicia un año escolar vacío o restaura como nuevo espacio anual.',
-            'WORKSPACE_NOT_EMPTY',
-          );
-        }
-      }
-
-      // Recolectar todos los UUIDs candidatos para detectar colisiones en la base
-      const candidateUuids: string[] = [];
-      const collectIds = (rows: Record<string, unknown>[] | undefined) => {
-        for (const r of rows ?? []) {
-          if (typeof r.id === 'string') candidateUuids.push(r.id);
-        }
-      };
-      collectIds(payload.courses);
-      collectIds(payload.specificCompetencies);
-      collectIds(payload.students);
-      collectIds(payload.sessions);
-      collectIds(payload.criteria);
-      collectIds(payload.activities);
-      collectIds(payload.courseSequencePlans);
-      collectIds(payload.quickGradeBatches);
-      collectIds(payload.quickGradeColumns);
-      collectIds(payload.evaluationProfiles);
-      collectIds(payload.studentFollowups);
-      collectIds(payload.familyMessages);
-      collectIds(payload.teachingResources);
-      collectIds(payload.attendanceImportBatches);
-      collectIds(payload.closingArchives);
-
-      const occupied = await collectOccupiedPrimaryUuids(tx, candidateUuids);
-      const remapper = new UuidGraphRemapper(
-        occupied,
-        Boolean(options.alwaysRemapUuids) || options.mode === 'sql-dry-run',
-      );
-
-      // Limpiar configuración base autogenerada del workspace vacío antes de insertar la del respaldo
-      await tx.query('DELETE FROM period_score_plans WHERE owner_id=$1', [targetOwner]);
-      await tx.query('DELETE FROM curriculum_sequences WHERE owner_id=$1', [targetOwner]);
-      await tx.query('DELETE FROM evaluation_plans WHERE owner_id=$1', [targetOwner]);
-      await tx.query('DELETE FROM evaluation_profiles WHERE owner_id=$1', [targetOwner]);
-      await tx.query('DELETE FROM teacher_timetables WHERE owner_id=$1', [targetOwner]);
-      await tx.query('DELETE FROM teacher_profiles WHERE owner_id=$1', [targetOwner]);
-
-      // 1. evaluation_plans (garantizando máximo 1 active=true por idx_active_plan)
-      const plans = payload.plans ?? [];
-      let activeAssigned = false;
-      for (let i = 0; i < plans.length; i++) {
-        const p = plans[i]!;
-        const period = asStr(p.period, `P${i + 1}`);
-        const wantActive = asBool(p.active, i === 0);
-        const isActive = wantActive && !activeAssigned;
-        if (isActive) activeAssigned = true;
-        await tx.query(
-          'INSERT INTO evaluation_plans(owner_id, period, config, active, revision) VALUES($1, $2, $3::jsonb, $4, $5)',
-          [
-            targetOwner,
-            period,
-            asJsonString(p.config, { period }),
-            isActive,
-            asNum(p.revision) ?? 0,
-          ],
-        );
-      }
-      if (plans.length === 0) {
-        await tx.query(
-          'INSERT INTO evaluation_plans(owner_id, period, config, active, revision) VALUES($1, $2, $3::jsonb, true, 0)',
-          [
-            targetOwner,
-            'P2',
-            JSON.stringify({ period: 'P2', startDate: '2026-10-01', endDate: '2026-12-20', categories: [] }),
-          ],
-        );
-      }
-
-      // Asegurar que todo período referenciado por actividades o matrices exista en evaluation_plans
-      const knownPeriods = new Set(
-        (
-          await tx.query<{ period: string }>(
-            'SELECT period FROM evaluation_plans WHERE owner_id=$1',
-            [targetOwner],
-          )
-        ).rows.map((r) => r.period),
-      );
-      const referencedPeriods = new Set<string>();
-      for (const a of payload.activities ?? []) {
-        if (typeof a.period === 'string' && a.period) referencedPeriods.add(a.period);
-      }
-      for (const qb of payload.quickGradeBatches ?? []) {
-        if (typeof qb.period === 'string' && qb.period) referencedPeriods.add(qb.period);
-      }
-      for (const csp of payload.courseSequencePlans ?? []) {
-        if (typeof csp.assessment_period === 'string' && csp.assessment_period) {
-          referencedPeriods.add(csp.assessment_period);
-        }
-      }
-      for (const per of referencedPeriods) {
-        if (!knownPeriods.has(per)) {
-          await tx.query(
-            'INSERT INTO evaluation_plans(owner_id, period, config, active, revision) VALUES($1, $2, $3::jsonb, false, 0)',
-            [
-              targetOwner,
-              per,
-              JSON.stringify({ period: per, startDate: '2026-08-01', endDate: '2027-06-30', categories: [] }),
-            ],
-          );
-          knownPeriods.add(per);
-        }
-      }
-
-      // 2. evaluation_profiles y curriculum_sequences
-      for (const ep of payload.evaluationProfiles ?? []) {
-        await tx.query(
-          'INSERT INTO evaluation_profiles(id, owner_id, school_year, version, config) VALUES($1, $2, $3, $4, $5::jsonb)',
-          [
-            randomUUID(),
-            targetOwner,
-            targetYear,
-            Math.max(1, asNum(ep.version) ?? 1),
-            asJsonString(ep.config, {}),
-          ],
-        );
-      }
-
-      const csSeq = payload.curriculumSequences?.[0];
-      if (csSeq) {
-        await tx.query(
-          'INSERT INTO curriculum_sequences(owner_id, config, revision) VALUES($1, $2::jsonb, $3)',
-          [
-            targetOwner,
-            asJsonString(csSeq.config, {}),
-            Math.max(0, asNum(csSeq.revision) ?? 0),
-          ],
-        );
-      }
-
-      // 3. teacher_profiles
-      const tp = payload.teacherProfile?.[0];
-      if (tp) {
-        await tx.query(
-          `INSERT INTO teacher_profiles(owner_id, revision, full_name, school_name, subject, education_level, regional, district, school_code, shift)
-           VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-          [
-            targetOwner,
-            asNum(tp.revision) ?? 0,
-            asStr(tp.full_name),
-            asStr(tp.school_name),
-            asStr(tp.subject),
-            asStr(tp.education_level),
-            asStr(tp.regional),
-            asStr(tp.district),
-            asStr(tp.school_code),
-            asStr(tp.shift),
-          ],
-        );
-      }
-
-      // 4. courses (insertados abiertos inicialmente para permitir poblar hijos antes de aplicar candados)
-      const deferredCourseLocks: {
-        newCourseId: string;
-        archived: boolean;
-        archivedAt: string | null;
-        closedPeriods: string[];
-        lifecycleRevision: number;
-      }[] = [];
-
-      let insertedCourses = 0;
-      for (const c of payload.courses ?? []) {
-        const newCourseId = remapper.resolve(c.id);
-        const closedPeriods = Array.isArray(c.closed_periods)
-          ? c.closed_periods.map((x) => asStr(x)).filter(Boolean)
-          : [];
-        const archived = asBool(c.archived, false);
-        const archivedAt = typeof c.archived_at === 'string' && c.archived_at ? c.archived_at : null;
-        const lifecycleRevision = Math.max(0, asNum(c.lifecycle_revision) ?? 0);
-
-        await tx.query(
-          `INSERT INTO courses(id, owner_id, code, name, education_level, grade_level, section, subject, shift, evaluation_profile, archived, archived_at, closed_periods, lifecycle_revision)
-           VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, false, NULL, '{}'::text[], 0)`,
-          [
-            newCourseId,
-            targetOwner,
-            asStr(c.code),
-            asStr(c.name),
-            c.education_level ? asStr(c.education_level) : null,
-            asStr(c.grade_level),
-            asStr(c.section),
-            asStr(c.subject),
-            c.shift ? asStr(c.shift) : null,
-            c.evaluation_profile ? asJsonString(c.evaluation_profile, null) : null,
-          ],
-        );
-        deferredCourseLocks.push({
-          newCourseId,
-          archived,
-          archivedAt,
-          closedPeriods,
-          lifecycleRevision,
-        });
-        insertedCourses += 1;
-      }
-
-      // 5. teacher_timetables (remapeando courseId dentro de entries JSONB)
-      const tt = payload.teacherTimetable?.[0];
-      if (tt) {
-        const rawEntries = Array.isArray(tt.entries)
-          ? tt.entries
-          : typeof tt.entries === 'string'
-            ? (JSON.parse(tt.entries) as unknown[])
-            : [];
-        const remappedEntries = rawEntries.map((entry) => {
-          if (!entry || typeof entry !== 'object') return entry;
-          const obj = entry as Record<string, unknown>;
-          return {
-            ...obj,
-            ...(typeof obj.courseId === 'string'
-              ? { courseId: remapper.lookupOrKeep(obj.courseId) }
-              : {}),
-          };
-        });
-        await tx.query(
-          'INSERT INTO teacher_timetables(owner_id, revision, entries, block_times) VALUES($1, $2, $3::jsonb, $4::jsonb)',
-          [
-            targetOwner,
-            asNum(tt.revision) ?? 0,
-            JSON.stringify(remappedEntries),
-            asJsonString(tt.block_times, []),
-          ],
-        );
-      }
-
-      // 6. specific_competencies
-      let insertedCompetencies = 0;
-      for (const sc of payload.specificCompetencies ?? []) {
-        await tx.query(
-          'INSERT INTO specific_competencies(id, owner_id, course_id, position, code, label) VALUES($1, $2, $3, $4, $5, $6)',
-          [
-            remapper.resolve(sc.id),
-            targetOwner,
-            remapper.resolve(sc.course_id),
-            Math.max(1, asNum(sc.position) ?? 1),
-            asStr(sc.code, 'CE1'),
-            asStr(sc.label, 'Competencia'),
-          ],
-        );
-        insertedCompetencies += 1;
-      }
-
-      // 7. students
-      let insertedStudents = 0;
-      for (const st of payload.students ?? []) {
-        await tx.query(
-          'INSERT INTO students(id, owner_id, course_id, external_id, number, name, active) VALUES($1, $2, $3, $4, $5, $6, $7)',
-          [
-            remapper.resolve(st.id),
-            targetOwner,
-            remapper.resolve(st.course_id),
-            asStr(st.external_id, `ext-${insertedStudents + 1}`),
-            Math.max(1, asNum(st.number) ?? insertedStudents + 1),
-            asStr(st.name, 'Estudiante'),
-            asBool(st.active, true),
-          ],
-        );
-        insertedStudents += 1;
-      }
-
-      // 8. scheduled_sessions y class_sessions
-      let insertedScheduled = 0;
-      for (const ss of payload.scheduledSessions ?? []) {
-        await tx.query(
-          'INSERT INTO scheduled_sessions(owner_id, course_id, session_date, block) VALUES($1, $2, $3::date, $4) ON CONFLICT DO NOTHING',
-          [
-            targetOwner,
-            remapper.resolve(ss.course_id),
-            asStr(ss.date || ss.session_date).slice(0, 10),
-            Math.max(1, Math.min(12, asNum(ss.block) ?? 1)),
-          ],
-        );
-        insertedScheduled += 1;
-      }
-
-      let insertedSessions = 0;
-      for (const cs of payload.sessions ?? []) {
-        const skippedDims = Array.isArray(cs.skipped_dimensions)
-          ? cs.skipped_dimensions.map((x) => asStr(x)).filter(Boolean)
-          : [];
-        await tx.query(
-          `INSERT INTO class_sessions(id, owner_id, course_id, session_date, block, lesson_type, topic, notes, revision, assessment_revision, skipped_dimensions)
-           VALUES($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11::text[])`,
-          [
-            remapper.resolve(cs.id),
-            targetOwner,
-            remapper.resolve(cs.course_id),
-            asStr(cs.date || cs.session_date).slice(0, 10),
-            Math.max(1, Math.min(12, asNum(cs.block) ?? 1)),
-            asStr(cs.lesson_type, 'teoria'),
-            asStr(cs.topic),
-            asStr(cs.notes),
-            Math.max(0, asNum(cs.revision) ?? 0),
-            Math.max(0, asNum(cs.assessment_revision) ?? 0),
-            skippedDims,
-          ],
-        );
-        insertedSessions += 1;
-      }
-
-      // 9. attendance y daily_assessment_windows
-      let insertedAttendance = 0;
-      for (const att of payload.attendance ?? []) {
-        const behMax = Math.max(1, asNum(att.behavior_max) ?? 10);
-        const partMax = Math.max(1, asNum(att.participation_max) ?? 10);
-        const discMax = Math.max(1, asNum(att.discipline_max) ?? 10);
-        await tx.query(
-          `INSERT INTO attendance(
-             owner_id, course_id, session_id, student_id, status,
-             behavior, behavior_max, participation, participation_max,
-             discipline, discipline_max, daily_assessment_required, comment
-           ) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-          [
-            targetOwner,
-            remapper.resolve(att.course_id),
-            remapper.resolve(att.session_id),
-            remapper.resolve(att.student_id),
-            att.status ? asStr(att.status) : null,
-            asNum(att.behavior),
-            behMax,
-            asNum(att.participation),
-            partMax,
-            asNum(att.discipline),
-            discMax,
-            asBool(att.daily_assessment_required, false),
-            asStr(att.comment),
-          ],
-        );
-        insertedAttendance += 1;
-      }
-
-      for (const daw of payload.dailyAssessmentWindows ?? []) {
-        await tx.query(
-          `INSERT INTO daily_assessment_windows(owner_id, course_id, period, date_from, date_to)
-           VALUES($1, $2, $3, $4::date, $5::date) ON CONFLICT DO NOTHING`,
-          [
-            targetOwner,
-            remapper.resolve(daw.course_id),
-            asStr(daw.period, 'P2'),
-            daw.date_from ? asStr(daw.date_from).slice(0, 10) : null,
-            daw.date_to ? asStr(daw.date_to).slice(0, 10) : null,
-          ],
-        );
-      }
-
-      // 10. evaluation_criteria + evaluation_criterion_values
-      const catalogCriterionIds = new Set<string>();
-      let insertedCriteria = 0;
-      for (const cr of payload.criteria ?? []) {
-        const oldId = asStr(cr.id);
-        const newId = remapper.resolve(oldId);
-        catalogCriterionIds.add(oldId);
-        await tx.query(
-          'INSERT INTO evaluation_criteria(id, owner_id, label, levels, active) VALUES($1, $2, $3, $4::jsonb, $5)',
-          [
-            newId,
-            targetOwner,
-            asStr(cr.label, 'Criterio'),
-            asJsonString(cr.levels, []),
-            asBool(cr.active, true),
-          ],
-        );
-        insertedCriteria += 1;
-      }
-
-      for (const cv of payload.criterionValues ?? []) {
-        await tx.query(
-          `INSERT INTO evaluation_criterion_values(owner_id, criterion_id, level_position, level_label, points, descriptor)
-           VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-          [
-            targetOwner,
-            remapper.resolve(cv.criterion_id),
-            Math.max(1, Math.min(6, asNum(cv.level_position) ?? 1)),
-            asStr(cv.level_label, 'Nivel'),
-            Math.max(0, asNum(cv.points) ?? 0),
-            asStr(cv.descriptor),
-          ],
-        );
-      }
-
-      // 11. activities (remapeando rubric[].id si apuntaba a un evaluation_criteria del catálogo)
-      const remapCriterionKey = (key: string): string =>
-        catalogCriterionIds.has(key) ? remapper.lookupOrKeep(key) : key;
-
-      let insertedActivities = 0;
-      for (const act of payload.activities ?? []) {
-        const rawRubric = Array.isArray(act.rubric)
-          ? act.rubric
-          : typeof act.rubric === 'string'
-            ? (JSON.parse(act.rubric) as unknown[])
-            : [];
-        const remappedRubric = rawRubric.map((item) => {
-          if (!item || typeof item !== 'object') return item;
-          const obj = item as Record<string, unknown>;
-          return {
-            ...obj,
-            ...(typeof obj.id === 'string' ? { id: remapCriterionKey(obj.id) } : {}),
-          };
-        });
-
-        await tx.query(
-          `INSERT INTO activities(
-             id, owner_id, course_id, shared_id, period, category, title, activity_date, block,
-             max_points, scoring_mode, rubric, indicator_points, description, sequence_code,
-             sequence_activity_id, sequence_planned_period, evidence, instrument, activity_purpose,
-             competency, indicator, active_for_grading, quick_capture, evaluation_configured,
-             specific_competency_id, schedule_log, revision
-           ) VALUES(
-             $1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27::jsonb,$28
-           )`,
-          [
-            remapper.resolve(act.id),
-            targetOwner,
-            remapper.resolve(act.course_id),
-            remapper.resolveNullable(act.shared_id),
-            asStr(act.period, 'P2'),
-            asStr(act.category, 'sequence'),
-            asStr(act.title, 'Actividad'),
-            asStr(act.activity_date || act.date, '2026-11-01').slice(0, 10),
-            Math.max(1, Math.min(12, asNum(act.block) ?? 1)),
-            Math.max(0.01, asNum(act.max_points ?? act.maxPoints) ?? 100),
-            asStr(act.scoring_mode ?? act.scoringMode, 'points'),
-            JSON.stringify(remappedRubric),
-            asJsonString(act.indicator_points ?? act.indicatorPoints, []),
-            asStr(act.description),
-            asStr(act.sequence_code ?? act.sequenceCode),
-            act.sequence_activity_id ? asStr(act.sequence_activity_id) : null,
-            asStr(act.sequence_planned_period),
-            asStr(act.evidence),
-            asStr(act.instrument),
-            asStr(act.activity_purpose ?? act.purpose),
-            asStr(act.competency),
-            asStr(act.indicator),
-            asBool(act.active_for_grading, true),
-            asBool(act.quick_capture, false),
-            asBool(act.evaluation_configured, true),
-            remapper.resolveNullable(act.specific_competency_id),
-            asJsonString(act.schedule_log, []),
-            Math.max(0, asNum(act.revision) ?? 0),
-          ],
-        );
-        insertedActivities += 1;
-      }
-
-      // 12. course_sequence_plans y activity_criteria
-      for (const csp of payload.courseSequencePlans ?? []) {
-        await tx.query(
-          `INSERT INTO course_sequence_plans(
-             id, owner_id, course_id, sequence_activity_id, start_date, end_date,
-             assessment_period, assessment_category, assessment_method, assessment_format,
-             activity_id, revision, active
-           ) VALUES($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12,$13)`,
-          [
-            remapper.resolve(csp.id),
-            targetOwner,
-            remapper.resolve(csp.course_id),
-            asStr(csp.sequence_activity_id, 'seq-1'),
-            asStr(csp.start_date, '2026-10-01').slice(0, 10),
-            asStr(csp.end_date, '2026-10-15').slice(0, 10),
-            csp.assessment_period ? asStr(csp.assessment_period) : null,
-            csp.assessment_category ? asStr(csp.assessment_category) : null,
-            asStr(csp.assessment_method, 'pending'),
-            asStr(csp.assessment_format),
-            remapper.resolveNullable(csp.activity_id),
-            Math.max(0, asNum(csp.revision) ?? 0),
-            asBool(csp.active, true),
-          ],
-        );
-      }
-
-      for (const ac of payload.activityCriteria ?? []) {
-        const rawKey = asStr(ac.criterion_key);
-        await tx.query(
-          `INSERT INTO activity_criteria(
-             owner_id, activity_id, criterion_key, catalog_criterion_id, criterion_label,
-             indicator_id, competency, weight, position, levels_snapshot
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb) ON CONFLICT DO NOTHING`,
-          [
-            targetOwner,
-            remapper.resolve(ac.activity_id),
-            remapCriterionKey(rawKey),
-            remapper.resolveNullable(ac.catalog_criterion_id),
-            asStr(ac.criterion_label, 'Criterio'),
-            asStr(ac.indicator_id),
-            asStr(ac.competency),
-            Math.max(0.01, asNum(ac.weight) ?? 1),
-            Math.max(1, asNum(ac.position) ?? 1),
-            asJsonString(ac.levels_snapshot, []),
-          ],
-        );
-      }
-
-      // 13. grades + grade_criterion_ratings
-      let insertedGrades = 0;
-      for (const g of payload.grades ?? []) {
-        let critLevelsJson: string | null = null;
-        const rawLevels =
-          typeof g.criterion_levels === 'string'
-            ? (JSON.parse(g.criterion_levels) as unknown)
-            : g.criterion_levels;
-        if (rawLevels && typeof rawLevels === 'object' && !Array.isArray(rawLevels)) {
-          const mappedObj: Record<string, unknown> = {};
-          for (const [k, val] of Object.entries(rawLevels as Record<string, unknown>)) {
-            mappedObj[remapCriterionKey(k)] = val;
-          }
-          critLevelsJson = JSON.stringify(mappedObj);
-        }
-
-        await tx.query(
-          `INSERT INTO grades(owner_id, course_id, activity_id, student_id, score, criterion_levels, comment)
-           VALUES($1, $2, $3, $4, $5, $6::jsonb, $7)`,
-          [
-            targetOwner,
-            remapper.resolve(g.course_id),
-            remapper.resolve(g.activity_id),
-            remapper.resolve(g.student_id),
-            asNum(g.score),
-            critLevelsJson,
-            asStr(g.comment),
-          ],
-        );
-        insertedGrades += 1;
-      }
-
-      for (const gr of payload.criterionRatings ?? []) {
-        await tx.query(
-          `INSERT INTO grade_criterion_ratings(
-             owner_id, activity_id, student_id, criterion_key, level_position, level_label, points, descriptor
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
-          [
-            targetOwner,
-            remapper.resolve(gr.activity_id),
-            remapper.resolve(gr.student_id),
-            remapCriterionKey(asStr(gr.criterion_key)),
-            Math.max(0, Math.min(5, asNum(gr.level_position) ?? 0)),
-            asStr(gr.level_label, 'Nivel'),
-            Math.max(0, asNum(gr.points) ?? 0),
-            asStr(gr.descriptor),
-          ],
-        );
-      }
-
-      // 14. period_score_plans, period_scores, quick_grade_*, course_period_parts
-      for (const psp of payload.periodScorePlans ?? []) {
-        await tx.query(
-          'INSERT INTO period_score_plans(owner_id, period, revision, enabled, columns) VALUES($1,$2,$3,$4,$5::jsonb)',
-          [
-            targetOwner,
-            asStr(psp.period, 'P2'),
-            Math.max(0, asNum(psp.revision) ?? 0),
-            asBool(psp.enabled, false),
-            asJsonString(psp.columns, []),
-          ],
-        );
-      }
-
-      for (const ps of payload.periodScores ?? []) {
-        const scoreVal = asNum(ps.score);
-        if (scoreVal === null) continue;
-        await tx.query(
-          'INSERT INTO period_scores(owner_id, period, course_id, student_id, column_id, score) VALUES($1,$2,$3,$4,$5,$6)',
-          [
-            targetOwner,
-            asStr(ps.period, 'P2'),
-            remapper.resolve(ps.course_id),
-            remapper.resolve(ps.student_id),
-            asStr(ps.column_id),
-            scoreVal,
-          ],
-        );
-      }
-
-      let insertedQBatches = 0;
-      for (const qb of payload.quickGradeBatches ?? []) {
-        await tx.query(
-          'INSERT INTO quick_grade_batches(id, owner_id, course_id, period, title, revision) VALUES($1,$2,$3,$4,$5,$6)',
-          [
-            remapper.resolve(qb.id),
-            targetOwner,
-            remapper.resolve(qb.course_id),
-            asStr(qb.period, 'P2'),
-            asStr(qb.title),
-            Math.max(0, asNum(qb.revision) ?? 0),
-          ],
-        );
-        insertedQBatches += 1;
-      }
-
-      let insertedQCols = 0;
-      for (const qc of payload.quickGradeColumns ?? []) {
-        await tx.query(
-          `INSERT INTO quick_grade_columns(
-             id, owner_id, batch_id, label, max_points, position, activity_id, title, category, part_number
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-          [
-            remapper.resolve(qc.id),
-            targetOwner,
-            remapper.resolve(qc.batch_id),
-            asStr(qc.label, 'Columna'),
-            Math.max(0.01, asNum(qc.max_points) ?? 10),
-            Math.max(1, asNum(qc.position) ?? 1),
-            remapper.resolveNullable(qc.activity_id),
-            qc.title ? asStr(qc.title) : null,
-            qc.category ? asStr(qc.category) : null,
-            asNum(qc.part_number),
-          ],
-        );
-        insertedQCols += 1;
-      }
-
-      let insertedQScores = 0;
-      for (const qs of payload.quickGradeScores ?? []) {
-        await tx.query(
-          'INSERT INTO quick_grade_scores(owner_id, batch_id, column_id, course_id, student_id, score) VALUES($1,$2,$3,$4,$5,$6)',
-          [
-            targetOwner,
-            remapper.resolve(qs.batch_id),
-            remapper.resolve(qs.column_id),
-            remapper.resolve(qs.course_id),
-            remapper.resolve(qs.student_id),
-            asNum(qs.score),
-          ],
-        );
-        insertedQScores += 1;
-      }
-
-      for (const cpp of payload.coursePeriodParts ?? []) {
-        await tx.query(
-          'INSERT INTO course_period_parts(owner_id, course_id, period, part_number, column_id) VALUES($1,$2,$3,$4,$5)',
-          [
-            targetOwner,
-            remapper.resolve(cpp.course_id),
-            asStr(cpp.period, 'P2'),
-            Math.max(1, Math.min(4, asNum(cpp.part_number) ?? 1)),
-            remapper.resolveNullable(cpp.column_id),
-          ],
-        );
-      }
-
-      // 15. student_recoveries y student_followups
-      let insertedRecoveries = 0;
-      for (const rec of payload.studentRecoveries ?? []) {
-        await tx.query(
-          `INSERT INTO student_recoveries(
-             owner_id, course_id, student_id, rp1, rp2, rp3, rp4, completivo_exam, extraordinario_exam, notes, final_decision
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
-          [
-            targetOwner,
-            remapper.resolve(rec.course_id),
-            remapper.resolve(rec.student_id),
-            asNum(rec.rp1),
-            asNum(rec.rp2),
-            asNum(rec.rp3),
-            asNum(rec.rp4),
-            asNum(rec.completivo_exam),
-            asNum(rec.extraordinario_exam),
-            asStr(rec.notes),
-            rec.final_decision !== null && rec.final_decision !== undefined
-              ? asJsonString(rec.final_decision, null)
-              : null,
-          ],
-        );
-        insertedRecoveries += 1;
-      }
-
-      let insertedFollowups = 0;
-      for (const fol of payload.studentFollowups ?? []) {
-        await tx.query(
-          `INSERT INTO student_followups(
-             id, owner_id, course_id, student_id, period, entry_date, kind, visibility, title, notes, resolved
-           ) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10,$11)`,
-          [
-            remapper.resolve(fol.id),
-            targetOwner,
-            remapper.resolve(fol.course_id),
-            remapper.resolve(fol.student_id),
-            asStr(fol.period, 'P2'),
-            asStr(fol.entry_date, '2026-11-15').slice(0, 10),
-            asStr(fol.kind, 'nota_docente'),
-            asStr(fol.visibility, 'docente'),
-            asStr(fol.title, 'Seguimiento'),
-            asStr(fol.notes),
-            asBool(fol.resolved, false),
-          ],
-        );
-        insertedFollowups += 1;
-      }
-
-      // 15b. family_messages, teaching_resources y course_closed_rules (compatibilidad cruzada)
-      for (const fm of payload.familyMessages ?? []) {
-        await tx.query(
-          `INSERT INTO family_messages(
-             id, owner_id, course_id, student_id, category, subject, body, status, channel, sent_at
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz)`,
-          [
-            remapper.resolve(fm.id),
-            targetOwner,
-            remapper.resolve(fm.course_id),
-            remapper.resolveNullable(fm.student_id),
-            asStr(fm.category, 'general'),
-            asStr(fm.subject, 'Comunicado'),
-            asStr(fm.body),
-            asStr(fm.status, 'borrador'),
-            asStr(fm.channel),
-            typeof fm.sent_at === 'string' && fm.sent_at ? fm.sent_at : null,
-          ],
-        );
-      }
-
-      for (const tr of payload.teachingResources ?? []) {
-        await tx.query(
-          `INSERT INTO teaching_resources(
-             id, owner_id, course_id, title, url, kind, folder, tags, notes, favorite
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10)`,
-          [
-            remapper.resolve(tr.id),
-            targetOwner,
-            remapper.resolveNullable(tr.course_id),
-            asStr(tr.title, 'Recurso'),
-            asStr(tr.url, 'https://minerd.gob.do'),
-            asStr(tr.kind, 'enlace'),
-            asStr(tr.folder, 'General'),
-            asJsonString(tr.tags, []),
-            asStr(tr.notes),
-            asBool(tr.favorite, false),
-          ],
-        );
-      }
-
-      if ((payload.closedRules ?? []).length > 0) {
-        const hasClosedRulesTable = Boolean(
-          (
-            await tx.query<{ reg: string | null }>(
-              `SELECT to_regclass('public.course_closed_rules')::text AS reg`,
-            )
-          ).rows[0]?.reg,
-        );
-        if (hasClosedRulesTable) {
-          for (const cr of payload.closedRules ?? []) {
-            await tx.query(
-              `INSERT INTO course_closed_rules(owner_id, course_id, period, plan, sheet, profile, inherited)
-               VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7) ON CONFLICT DO NOTHING`,
-              [
-                targetOwner,
-                remapper.resolve(cr.course_id),
-                asStr(cr.period, 'P2'),
-                cr.plan !== null && cr.plan !== undefined ? asJsonString(cr.plan, null) : null,
-                cr.sheet !== null && cr.sheet !== undefined ? asJsonString(cr.sheet, null) : null,
-                cr.profile !== null && cr.profile !== undefined ? asJsonString(cr.profile, null) : null,
-                asBool(cr.inherited, false),
-              ],
-            );
-          }
-        }
-      }
-
-      // 16. Sellar estado archivado y closed_periods de cada curso después de poblar sus hijos
-      for (const lock of deferredCourseLocks) {
-        if (lock.archived || lock.closedPeriods.length > 0 || lock.lifecycleRevision > 0) {
-          await tx.query(
-            `UPDATE courses
-             SET archived=$1, archived_at=$2::timestamptz, closed_periods=$3::text[], lifecycle_revision=$4
-             WHERE owner_id=$5 AND id=$6`,
-            [
-              lock.archived,
-              lock.archived ? (lock.archivedAt ?? new Date().toISOString()) : null,
-              lock.closedPeriods,
-              lock.lifecycleRevision,
-              targetOwner,
-              lock.newCourseId,
-            ],
-          );
-        }
-      }
-
-      // 17. course_closing_archives ordenadas por version ASC para respetar FK previous_archive_id
-      const orderedArchives = [...(payload.closingArchives ?? [])].sort(
-        (a, b) => (asNum(a.version) ?? 1) - (asNum(b.version) ?? 1),
-      );
-      let insertedArchives = 0;
-      for (const rawArch of orderedArchives) {
-        const newArchId = remapper.resolve(rawArch.id);
-        const newCourseId = remapper.resolveNullable(rawArch.courseId);
-        const prevArchId = remapper.resolveNullable(rawArch.previousArchiveId);
-        const markdownContent = asStr(rawArch.markdownContent);
-        const sha256 = createHash('sha256').update(markdownContent, 'utf8').digest('hex');
-        const closedAtIso = new Date(asStr(rawArch.closedAt, new Date().toISOString())).toISOString();
-
-        const parsedSummary =
-          rawArch.summary !== undefined && rawArch.summary !== null
-            ? (JSON.parse(asJsonString(rawArch.summary, null)) as CourseClosingArchive['summary'])
-            : null;
-
-        const candidateDoc: CourseClosingArchive = {
-          id: newArchId,
-          courseId: newCourseId,
-          courseCode: asStr(rawArch.courseCode),
-          courseName: asStr(rawArch.courseName),
-          period: asStr(rawArch.period, 'ANUAL'),
-          educationLevel: rawArch.educationLevel ? asStr(rawArch.educationLevel) : null,
-          studentCount: Math.max(0, asNum(rawArch.studentCount) ?? 0),
-          schoolYear: targetYear,
-          archiveType: (asStr(rawArch.archiveType, 'period') as CourseClosingArchive['archiveType']),
-          version: Math.max(1, asNum(rawArch.version) ?? 1),
-          previousArchiveId: prevArchId,
-          sourceRevision: rawArch.sourceRevision !== null && rawArch.sourceRevision !== undefined
-            ? asStr(rawArch.sourceRevision)
-            : null,
-          createdBy: rawArch.createdBy ? asStr(rawArch.createdBy) : options.accountOwnerId,
-          integritySignature: null,
-          markdownContent,
-          sha256,
-          closedAt: closedAtIso,
-          summary: parsedSummary,
-        };
-        const signature =
-          candidateDoc.archiveType === 'legacy'
-            ? null
-            : computeArchiveSignature(candidateDoc, targetOwner);
-
-        await tx.query(
-          `INSERT INTO course_closing_archives(
-             id, owner_id, course_id, course_code, course_name, period, education_level,
-             student_count, markdown_content, sha256, closed_at, school_year, archive_type,
-             version, previous_archive_id, source_revision, created_by, integrity_signature, summary_json
-           ) VALUES(
-             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::timestamptz,$12,$13,$14,$15,$16,$17,$18,$19::jsonb
-           )`,
-          [
-            candidateDoc.id,
-            targetOwner,
-            candidateDoc.courseId,
-            candidateDoc.courseCode,
-            candidateDoc.courseName,
-            candidateDoc.period,
-            candidateDoc.educationLevel,
-            candidateDoc.studentCount,
-            candidateDoc.markdownContent,
-            candidateDoc.sha256,
-            candidateDoc.closedAt,
-            candidateDoc.schoolYear,
-            candidateDoc.archiveType,
-            candidateDoc.version,
-            candidateDoc.previousArchiveId,
-            candidateDoc.sourceRevision !== null ? Number(candidateDoc.sourceRevision) : null,
-            candidateDoc.createdBy,
-            signature,
-            parsedSummary !== null ? JSON.stringify(parsedSummary) : null,
-          ],
-        );
-        insertedArchives += 1;
-      }
-
-      const stats: RestoreTableStats = {
-        courses: insertedCourses,
-        specificCompetencies: insertedCompetencies,
-        students: insertedStudents,
-        scheduledSessions: insertedScheduled,
-        sessions: insertedSessions,
-        attendance: insertedAttendance,
-        criteria: insertedCriteria,
-        activities: insertedActivities,
-        grades: insertedGrades,
-        quickGradeBatches: insertedQBatches,
-        quickGradeColumns: insertedQCols,
-        quickGradeScores: insertedQScores,
-        recoveries: insertedRecoveries,
-        followups: insertedFollowups,
-        closingArchives: insertedArchives,
-      };
-
-      if (options.mode === 'sql-dry-run') {
-        await tx.exec('ROLLBACK TO SAVEPOINT backup_restore_dry_run');
-        await tx.exec('RELEASE SAVEPOINT backup_restore_dry_run');
-        return {
-          mode: options.mode,
-          committed: false,
-          targetOwnerId: targetOwner,
-          schoolYear: targetYear,
-          remappedUuidCount: remapper.remappedCount,
-          verification,
-          inserted: stats,
-        };
-      }
-
-      await tx.query(
-        `INSERT INTO audit_entries(id, owner_id, operation, entity_id, after_data)
-         VALUES($1, $2, 'workspace.backup.restored', $3, $4::jsonb)`,
-        [
-          randomUUID(),
-          targetOwner,
-          targetYear,
-          JSON.stringify({
-            mode: options.mode,
-            sourceSchoolYear: payload.schoolYear,
-            manifestDigestSha256: verification.manifestDigestSha256,
-            remappedUuidCount: remapper.remappedCount,
-            stats,
-          }),
-        ],
-      );
-
-      return {
-        mode: options.mode,
-        committed: true,
-        targetOwnerId: targetOwner,
-        schoolYear: targetYear,
-        remappedUuidCount: remapper.remappedCount,
-        verification,
-        inserted: stats,
-      };
-    } catch (error) {
-      if (options.mode === 'sql-dry-run') {
-        await tx.exec('ROLLBACK TO SAVEPOINT backup_restore_dry_run');
-      }
-      throw error;
-    }
+  // Lo que el respaldo no trae se queda como está.
+  for (const section of REPLACED)
+    if (rows.get(section)!.length)
+      await tx.query(`DELETE FROM ${SECTIONS[section]} WHERE owner_id=$1`, [target.owner]);
+  const archives = payload.closingArchives ?? [];
+  const ids = await identifiers(tx, [...rows, ['closingArchives', archives]] as const, columns, {
+    owner: target.owner,
+    criteria: rows.get('criteria')!,
+    replaceAll: Boolean(options.alwaysRemapUuids) || options.mode === 'sql-dry-run',
   });
+
+  // Las referencias entre tablas se comprueban juntas al final, no según el orden de los bloques.
+  await tx.query('SET CONSTRAINTS ALL DEFERRED');
+  const inserted = new Map<Section, number>();
+  for (const [section, all] of rows) {
+    const table = SECTIONS[section];
+    const names = columns.get(table)!;
+    // Los niveles de un criterio van con él: si ya estaba en el catálogo, sus niveles también.
+    const key = section === 'criterionValues' ? 'criterion_id' : 'id';
+    const pending = all.filter((row) => !ids.alreadyHere(row[key]));
+    await insertRows(tx, table, names, pending, (row) => ({
+      ...ids.replace(row),
+      ...(names.includes('id') && !row.id ? { id: randomUUID() } : {}),
+      ...(section === 'evaluationProfiles' ? { school_year: target.year } : {}),
+      // Un curso cerrado no admite escrituras: se cierra otra vez cuando ya tiene sus datos.
+      ...(section === 'courses' ? { archived: false, archived_at: null, closed_periods: [] } : {}),
+      owner_id: target.owner,
+    }));
+    inserted.set(section, pending.length);
+  }
+  await service?.assertStudentLimit(target.owner, tx, studentsBefore);
+  await closeCourses(tx, target.owner, rows.get('courses')!.map(ids.replace));
+  const uncertified = await restoreArchives(tx, {
+    payload,
+    owner: target.owner,
+    spaces: spaces.map((space) => space.owner_id),
+    columns: columns.get(ARCHIVES)!,
+    ids,
+  });
+  await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+
+  const count = (section: Section) => inserted.get(section) ?? 0;
+  const stats: RestoreTableStats = {
+    courses: count('courses'),
+    specificCompetencies: count('specificCompetencies'),
+    students: count('students'),
+    scheduledSessions: count('scheduledSessions'),
+    sessions: count('sessions'),
+    attendance: count('attendance'),
+    criteria: count('criteria'),
+    activities: count('activities'),
+    grades: count('grades'),
+    quickGradeBatches: count('quickGradeBatches'),
+    quickGradeColumns: count('quickGradeColumns'),
+    quickGradeScores: count('quickGradeScores'),
+    recoveries: count('studentRecoveries'),
+    followups: count('studentFollowups'),
+    closingArchives: archives.length,
+  };
+  await tx.query(
+    `INSERT INTO audit_entries(id,owner_id,operation,entity_id,after_data) VALUES($1,$2,'workspace.backup.restored',$3,$4::jsonb)`,
+    [
+      randomUUID(),
+      target.owner,
+      target.year,
+      JSON.stringify({
+        mode: options.mode,
+        sourceSchoolYear: payload.schoolYear,
+        manifestDigestSha256: verification.manifestDigestSha256,
+        remappedUuidCount: ids.replaced,
+        uncertifiedArchives: uncertified,
+        stats,
+      }),
+    ],
+  );
+  return {
+    mode: options.mode,
+    committed: options.mode !== 'sql-dry-run' && !options.dryRun,
+    targetOwnerId: target.owner,
+    schoolYear: target.year,
+    remappedUuidCount: ids.replaced,
+    uncertifiedArchives: uncertified,
+    olderFormat: sections.some((section) => !Array.isArray(payload[section])),
+    verification,
+    inserted: stats,
+  };
+}
+
+/** El año escolar que recibe los datos. Nunca uno que ya tenga cursos. */
+async function destination(
+  tx: DBAdapter,
+  payload: Payload,
+  { mode, targetWorkspaceOwnerId, targetSchoolYear, accountOwnerId }: RestoreBackupOptions,
+  spaces: { owner_id: string; school_year: string }[],
+) {
+  if (mode === 'sql-dry-run') {
+    const owner = `dry-run:${randomUUID()}`;
+    await tx.query('INSERT INTO workspaces(owner_id,school_year) VALUES($1,$2)', [
+      owner,
+      payload.schoolYear,
+    ]);
+    return { owner, year: payload.schoolYear };
+  }
+  if (mode === 'restore-into-empty') {
+    const space = spaces.find((item) => item.owner_id === targetWorkspaceOwnerId);
+    if (!space) throw new AppError(403, 'Ese año escolar no es de tu cuenta.', 'FORBIDDEN');
+    const { rows } = await tx.query('SELECT 1 FROM courses WHERE owner_id=$1 LIMIT 1', [
+      space.owner_id,
+    ]);
+    if (rows.length)
+      throw new AppError(
+        409,
+        'Este año escolar ya tiene cursos, y un respaldo no se escribe encima de ellos. Restáuralo en otro año escolar.',
+        'WORKSPACE_NOT_EMPTY',
+      );
+    if (space.school_year !== payload.schoolYear)
+      throw new AppError(
+        409,
+        `Este respaldo es de ${payload.schoolYear} y tienes abierto ${space.school_year}. Restáuralo como copia en otro año escolar.`,
+        'SCHOOL_YEAR_MISMATCH',
+      );
+    return { owner: space.owner_id, year: space.school_year };
+  }
+  const year = targetSchoolYear?.trim().replace('–', '-') || payload.schoolYear;
+  const [, start, end] = /^(\d{4})-(\d{4})$/.exec(year) ?? [];
+  if (!start || Number(end) !== Number(start) + 1)
+    throw new AppError(400, 'Escribe el año escolar con sus dos años seguidos, como 2025-2026.');
+  const years = spaces.map((space) => space.school_year).sort();
+  if (years.includes(year))
+    throw new AppError(
+      409,
+      `Ya tienes el año escolar ${year}. Elige uno que no exista en tu cuenta.`,
+      'SCHOOL_YEAR_EXISTS',
+    );
+  if (year !== payload.schoolYear && year > years.at(-1)!)
+    throw new AppError(
+      409,
+      `${year} todavía no ha empezado en tu cuenta. Si la copia ocupa su lugar, no podrás abrirlo vacío cuando llegue. Elige un año anterior.`,
+      'FUTURE_SCHOOL_YEAR',
+    );
+  const owner = `school:${year}:${randomUUID()}`;
+  await tx.query('INSERT INTO workspaces(owner_id,teacher_owner,school_year) VALUES($1,$2,$3)', [
+    owner,
+    accountOwnerId,
+    year,
+  ]);
+  return { owner, year };
+}
+
+function rowsOf(payload: Payload, section: Section): Row[] {
+  const rows = payload[section];
+  if (!Array.isArray(rows)) return [];
+  const former = Object.entries(FORMER_NAMES[section] ?? {});
+  return rows.map((row) => ({
+    ...row,
+    ...Object.fromEntries(former.map(([name, before]) => [name, row[name] ?? row[before]])),
+  }));
+}
+
+async function tableColumns(tx: DBAdapter, tables: string[]) {
+  const columns = new Map<string, string[]>(tables.map((table) => [table, []]));
+  const { rows } = await tx.query<{ table: string; column: string }>(
+    `SELECT table_name AS table,column_name AS column FROM information_schema.columns
+     WHERE table_schema='public' AND table_name=ANY($1::text[]) ORDER BY ordinal_position`,
+    [tables],
+  );
+  for (const row of rows) columns.get(row.table)!.push(row.column);
+  return columns;
+}
+
+/**
+ * Los identificadores del respaldo se conservan, salvo los que ya usa otro registro de esta base: esos
+ * se cambian en todas partes donde aparezcan, también dentro de una rúbrica o del horario.
+ */
+async function identifiers(
+  tx: DBAdapter,
+  sections: readonly (readonly [string, readonly { id?: unknown }[]])[],
+  columns: Map<string, string[]>,
+  { owner, criteria, replaceAll }: { owner: string; criteria: Row[]; replaceAll: boolean },
+) {
+  const known = new Set(
+    sections
+      .flatMap(([, rows]) => rows.map((row) => row.id).filter(isUuid))
+      .map((id) => id.toLowerCase()),
+  );
+  // El catálogo no admite dos criterios con el mismo nombre: se usa el que ya tenía el año. Cada
+  // actividad guarda su propia copia de los niveles, así que sus notas no cambian.
+  const catalog = new Map(
+    (
+      await tx.query<{ id: string; label: string }>(
+        'SELECT id::text AS id,label FROM evaluation_criteria WHERE owner_id=$1',
+        [owner],
+      )
+    ).rows.map((row) => [row.label, row.id]),
+  );
+  const sameLabel = new Map<string, string>();
+  for (const row of criteria) {
+    const id = catalog.get(String(row.label));
+    if (id && isUuid(row.id)) sameLabel.set(row.id.toLowerCase(), id);
+  }
+  const tables = [...columns].filter(([, names]) => names.includes('id')).map(([table]) => table);
+  const taken = new Map(
+    (
+      await tx.query<{ id: string; owner_id: string }>(
+        tables
+          .map((table) => `SELECT id::text AS id,owner_id FROM ${table} WHERE id=ANY($1::uuid[])`)
+          .join(' UNION ALL '),
+        [[...known]],
+      )
+    ).rows.map((row) => [row.id, row.owner_id]),
+  );
+  const changed = new Map<string, string>();
+  for (const id of known)
+    if (sameLabel.has(id)) changed.set(id, sameLabel.get(id)!);
+    else if (replaceAll || (taken.has(id) && taken.get(id) !== owner))
+      changed.set(id, randomUUID());
+  const swap = (text: string) => text.replace(UUID, (id) => changed.get(id.toLowerCase()) ?? id);
+  return {
+    replaced: changed.size,
+    /** El año escolar conserva algo de antes, como un acta o un criterio del catálogo. */
+    alreadyHere: (id: unknown) =>
+      isUuid(id) &&
+      (sameLabel.has(id.toLowerCase()) ||
+        (taken.get(id.toLowerCase()) === owner && !changed.has(id.toLowerCase()))),
+    replace: <T extends object>(row: T): T =>
+      changed.size ? (JSON.parse(swap(JSON.stringify(row))) as T) : row,
+    one: (id: string | null) => (id === null ? null : swap(id)),
+  };
+}
+
+/** Por bloques: un año de clases son decenas de miles de marcas, y una consulta por fila no termina. */
+async function insertRows(
+  tx: DBAdapter,
+  table: string,
+  known: string[],
+  rows: Row[],
+  prepare: (row: Row) => Row,
+) {
+  if (!rows.length) return;
+  const present = new Set(Object.keys(prepare(rows[0]!)));
+  for (const row of rows) for (const name in row) present.add(name);
+  // Solo columnas que existen en la tabla: los nombres nunca salen del archivo.
+  const names = known.filter((name) => present.has(name)).join(',');
+  for (let start = 0; start < rows.length; start += ROWS_PER_QUERY)
+    await tx.query(
+      `INSERT INTO ${table}(${names}) SELECT ${names} FROM jsonb_populate_recordset(NULL::${table},$1::jsonb)`,
+      [JSON.stringify(rows.slice(start, start + ROWS_PER_QUERY).map(prepare))],
+    );
+}
+
+async function closeCourses(tx: DBAdapter, owner: string, courses: Row[]) {
+  await tx.query(
+    `UPDATE courses c SET archived=coalesce(r.archived,false),
+       archived_at=CASE WHEN r.archived THEN coalesce(r.archived_at,now()) END,
+       closed_periods=coalesce(r.closed_periods,'{}'),lifecycle_revision=coalesce(r.lifecycle_revision,0)
+     FROM jsonb_populate_recordset(NULL::courses,$2::jsonb) r WHERE c.owner_id=$1 AND c.id=r.id`,
+    [owner, JSON.stringify(courses)],
+  );
+  // Los respaldos anteriores no traían las reglas con que se cerró cada período: se toman las que
+  // vienen en el mismo archivo, antes de que el docente pueda cambiarlas.
+  const { rows } = await tx.query<{ id: string; period: string; profile: unknown }>(
+    `SELECT c.id,p.period,coalesce(c.evaluation_profile,(SELECT config FROM evaluation_profiles
+         WHERE owner_id=$1 ORDER BY version DESC LIMIT 1)) AS profile
+     FROM courses c CROSS JOIN unnest(c.closed_periods) AS p(period)
+     WHERE c.owner_id=$1 AND NOT EXISTS(SELECT 1 FROM course_closed_rules r
+       WHERE r.owner_id=$1 AND r.course_id=c.id AND r.period=p.period)
+     ORDER BY p.period='ANUAL'`,
+    [owner],
+  );
+  for (const row of rows)
+    if (row.profile)
+      await freezeRules(tx, owner, row.id, row.period, row.profile as EvaluationProfileConfig);
+}
+
+function isoDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()))
+    throw new AppError(
+      422,
+      'Un acta del respaldo no tiene una fecha válida.',
+      'INVALID_BACKUP_BUNDLE',
+    );
+  return date.toISOString();
+}
+
+const ARCHIVES = 'course_closing_archives';
+/**
+ * Las actas vuelven con su texto intacto. Solo se firman de nuevo las que se demuestra que emitió este
+ * sistema: porque la original sigue guardada en la cuenta, o porque llevan la firma del servidor. Las
+ * demás quedan marcadas: cualquiera puede editar un .zip y volver a calcular sus huellas.
+ */
+async function restoreArchives(
+  tx: DBAdapter,
+  {
+    payload,
+    owner,
+    spaces,
+    columns,
+    ids,
+  }: {
+    payload: Payload;
+    owner: string;
+    /** Los años escolares de la cuenta. */
+    spaces: string[];
+    columns: string[];
+    ids: Awaited<ReturnType<typeof identifiers>>;
+  },
+) {
+  const archives = (payload.closingArchives ?? []).filter((item) => !ids.alreadyHere(item.id));
+  if (!archives.length) return 0;
+  const originals = new Map<string, CourseClosingArchive>();
+  for (const space of spaces) {
+    // Un acta dañada no sirve para certificar otra, pero tampoco impide restaurar el resto.
+    const saved = await documents(tx, space).catch((error) => {
+      if (error instanceof AppError) return [];
+      throw error;
+    });
+    for (const document of saved) if (!isRestored(document)) originals.set(document.id, document);
+  }
+  // La firma incluye el registro que la emitió. Uno que hoy es de otra cuenta no sirve de prueba.
+  const issuer = payload.ownerId ?? '';
+  const { rows } = await tx.query('SELECT 1 FROM workspaces WHERE owner_id=$1', [issuer]);
+  const ownIssuer = spaces.includes(issuer) || (!rows.length && issuer.startsWith('school:'));
+
+  let uncertified = 0;
+  const pending = archives.map((archive) => {
+    const original = originals.get(archive.id);
+    const certified =
+      (original !== undefined && sameDocument(original, archive)) ||
+      (ownIssuer && signedByServer(archive, issuer));
+    if (!certified) uncertified++;
+    // Campo por campo, como se leerá de la base: la firma cubre exactamente estos datos.
+    const restored: CourseClosingArchive = {
+      id: ids.one(archive.id)!,
+      courseId: ids.one(archive.courseId ?? null),
+      courseCode: archive.courseCode,
+      courseName: archive.courseName,
+      period: archive.period,
+      educationLevel: archive.educationLevel ?? null,
+      studentCount: archive.studentCount ?? 0,
+      sha256: archive.sha256.toLowerCase(),
+      closedAt: isoDate(archive.closedAt),
+      schoolYear: archive.schoolYear,
+      archiveType: archive.archiveType ?? 'legacy',
+      version: archive.version,
+      previousArchiveId: ids.one(archive.previousArchiveId ?? null),
+      sourceRevision: archive.sourceRevision == null ? null : String(archive.sourceRevision),
+      createdBy: archive.createdBy ?? null,
+      integritySignature: null,
+      markdownContent: archive.markdownContent,
+      summary: archive.summary ?? null,
+    };
+    return {
+      id: restored.id,
+      owner_id: owner,
+      course_id: restored.courseId,
+      course_code: restored.courseCode,
+      course_name: restored.courseName,
+      period: restored.period,
+      education_level: restored.educationLevel,
+      student_count: restored.studentCount,
+      markdown_content: restored.markdownContent,
+      sha256: restored.sha256,
+      closed_at: restored.closedAt,
+      school_year: restored.schoolYear,
+      archive_type: restored.archiveType,
+      version: restored.version,
+      previous_archive_id: restored.previousArchiveId,
+      source_revision: restored.sourceRevision,
+      created_by: restored.createdBy,
+      summary_json: restored.summary,
+      integrity_signature:
+        certified && restored.archiveType === 'legacy'
+          ? null
+          : signRestored(restored, owner, certified),
+    };
+  });
+  // De la primera versión a la última: cada una puede apuntar a la anterior.
+  pending.sort((a, b) => a.version - b.version);
+  for (let start = 0; start < pending.length; start += 25)
+    await insertRows(tx, ARCHIVES, columns, pending.slice(start, start + 25), (row) => row);
+  return uncertified;
 }

@@ -425,18 +425,29 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
     (err: unknown) => (err as { code?: string }).code === 'WORKSPACE_NOT_EMPTY',
   );
 
-  // 5. Restaurar como nuevo año escolar aislado (2028-2029) dentro de la misma cuenta funciona limpiamente
+  // 5. Una copia en otro año escolar de la misma cuenta. No puede ocupar el lugar de un año por venir:
+  // «Iniciar otro año» ya no podría abrirlo vacío.
+  await assert.rejects(
+    () =>
+      restoreAccountBackupBundle(db, bundle.bytes, {
+        accountOwnerId: targetAccount,
+        targetWorkspaceOwnerId: targetAccount,
+        targetSchoolYear: '2027-2028',
+        mode: 'restore-as-new-workspace',
+      }),
+    (err: unknown) => (err as { code?: string }).code === 'FUTURE_SCHOOL_YEAR',
+  );
   const asNewYear = await restoreAccountBackupBundle(db, bundle.bytes, {
     accountOwnerId: targetAccount,
     targetWorkspaceOwnerId: targetAccount,
-    targetSchoolYear: '2028-2029',
+    targetSchoolYear: '2021-2022',
     mode: 'restore-as-new-workspace',
   });
   assert.equal(asNewYear.committed, true);
-  assert.equal(asNewYear.schoolYear, '2028-2029');
-  const boot2028 = await service.bootstrap(asNewYear.targetOwnerId);
-  assert.equal(boot2028.courses.length, 1);
-  assert.equal((boot2028.archivedCourses ?? []).length, 1);
+  assert.equal(asNewYear.schoolYear, '2021-2022');
+  const boot2021 = await service.bootstrap(asNewYear.targetOwnerId);
+  assert.equal(boot2021.courses.length, 1);
+  assert.equal((boot2021.archivedCourses ?? []).length, 1);
 
   // 6. Tortura A: paquete .zip adulterado se bloquea con INVALID_BACKUP_BUNDLE antes de tocar SQL
   const tamperedZip = await JSZip.loadAsync(bundle.bytes);
@@ -509,20 +520,20 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
       restoreAccountBackupBundle(db, bundle.bytes, {
         accountOwnerId: targetAccount,
         targetWorkspaceOwnerId: targetAccount,
-        targetSchoolYear: '2028-2029',
+        targetSchoolYear: '2021-2022',
         mode: 'restore-as-new-workspace',
       }),
     (err: unknown) => (err as { code?: string }).code === 'SCHOOL_YEAR_EXISTS',
   );
 
-  const as2029 = await restoreAccountBackupBundle(db, bundle.bytes, {
+  const as2022 = await restoreAccountBackupBundle(db, bundle.bytes, {
     accountOwnerId: targetAccount,
     targetWorkspaceOwnerId: targetAccount,
-    targetSchoolYear: '2029-2030',
+    targetSchoolYear: '2022-2023',
     mode: 'restore-as-new-workspace',
   });
-  assert.equal(as2029.committed, true);
-  assert.notEqual(as2029.targetOwnerId, asNewYear.targetOwnerId);
+  assert.equal(as2022.committed, true);
+  assert.notEqual(as2022.targetOwnerId, asNewYear.targetOwnerId);
 });
 
 test('Seguridad HTTP de backup-restore: validación Origin detrás de proxy inverso TLS (Render x-forwarded-proto/host), rechazo CSRF 403 y corte por streaming > límite (413) sin desbordar RAM', async () => {

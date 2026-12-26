@@ -960,6 +960,11 @@ html[data-theme='dark'][data-accent] .ledger-table thead tr:first-child th {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+.preferences-option.unavailable {
+  border-color: var(--line);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
 .preferences-option input {
   position: absolute;
   width: 1px;

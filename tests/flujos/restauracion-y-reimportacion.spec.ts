@@ -14,8 +14,9 @@ async function descargar(page: Page, name: RegExp) {
   return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
 }
 
-test('un respaldo .zip se simula con SAVEPOINT y se restaura como nuevo año escolar desde la interfaz', async ({
+test('un respaldo .zip se prueba sin guardar y se restaura como copia en otro año escolar', async ({
   page,
+  errores,
 }) => {
   await abrir(page);
   await curso(page, 'REST1', NOMBRES);
@@ -33,14 +34,32 @@ test('un respaldo .zip se simula con SAVEPOINT y se restaura como nuevo año esc
   await expect(page.getByText(/El respaldo de 2026–2027 está completo/)).toBeVisible();
   await accesible(page);
 
-  await page.getByRole('button', { name: /Simular SQL en seco/ }).click();
-  await expect(page.getByText(/Simulación SQL transaccional superada con éxito/)).toBeVisible();
+  // El año abierto tiene cursos: solo se ofrece una copia, y nunca en un año por venir.
+  await expect(page.getByLabel(/En el año escolar que tienes abierto/)).toBeDisabled();
+  const year = page.getByLabel('Año escolar de la copia');
+  await expect(year).toHaveValue('2025-2026');
+  await accesible(page);
+  await year.fill('2040-2041');
+  await page.getByRole('button', { name: 'Probar sin guardar' }).click();
+  await expect(page.getByText(/2040-2041 todavía no ha empezado en tu cuenta/)).toBeVisible();
+  // El navegador anota en la consola la respuesta 409, que aquí es la esperada.
+  expect(errores.splice(0)).toEqual([expect.stringContaining('409')]);
 
-  await page.getByLabel('Año escolar destino (YYYY-YYYY)').fill('2032-2033');
+  await year.fill('2023-2024');
+  await page.getByRole('button', { name: 'Probar sin guardar' }).click();
+  await expect(page.getByText(/se pueden restaurar \d+ cursos? y \d+ estudiantes/)).toBeVisible();
   await page.getByRole('button', { name: 'Restaurar respaldo' }).click();
   await expect(page.getByText(/Respaldo restaurado en/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Abrir año escolar 2032-2033' })).toBeVisible();
   await accesible(page);
+
+  await page.getByRole('button', { name: 'Abrir año escolar 2023-2024' }).click();
+  await expect(page.locator('.year-pill')).toHaveText('2023–2024');
+  await page.waitForLoadState('networkidle');
+  await page.keyboard.press('Control+K');
+  await page.keyboard.type('camila ure');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.breadcrumb')).toContainText('Perfil del estudiante');
+  await expect(page.getByRole('heading', { name: /Camila Ureña/ }).first()).toBeVisible();
 });
 
 test('el Libro Excel .xlsx se descarga, se edita offline y se reimporta con vista previa celda por celda', async ({
@@ -101,5 +120,5 @@ test('el Libro Excel .xlsx se descarga, se edita offline y se reimporta con vist
   await accesible(page);
 
   await page.getByRole('button', { name: /Guardar 1 cambio verificado/ }).click();
-  await expect(page.getByText(/Se guardaron 1 calificación en 1 actividad/)).toBeVisible();
+  await expect(page.getByText('Guardado: 1 calificación en 1 actividad.')).toBeVisible();
 });

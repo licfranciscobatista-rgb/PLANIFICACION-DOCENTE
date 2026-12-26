@@ -30,7 +30,17 @@ const OPERATIONS: Record<string, string> = {
   'workspace.backup.restored': 'Respaldo completo restaurado',
 };
 
-export default function HistoryPanel({ onRestored }: { onRestored?: () => unknown } = {}) {
+export default function HistoryPanel({
+  onRestored,
+  years,
+  emptyYear,
+}: {
+  onRestored?: () => unknown;
+  /** Los años escolares de la cuenta. */
+  years: string[];
+  /** El año abierto, si todavía no tiene cursos. */
+  emptyYear: string | null;
+}) {
   const remote = useRemote<AuditEntry[]>('audit');
   const [checking, setChecking] = useState(false);
   return (
@@ -100,6 +110,8 @@ export default function HistoryPanel({ onRestored }: { onRestored?: () => unknow
       </section>
       {checking && (
         <BackupCheck
+          years={years}
+          emptyYear={emptyYear}
           close={() => setChecking(false)}
           onRestored={() => {
             remote.reload();
@@ -113,17 +125,31 @@ export default function HistoryPanel({ onRestored }: { onRestored?: () => unknow
 
 const amount = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-function nextSuggestedYear(baseYear: string | null | undefined): string {
-  const start = Number((baseYear ?? '2026-2027').slice(0, 4));
-  const next = Number.isFinite(start) ? start + 1 : 2027;
-  return `${next}-${next + 1}`;
+/**
+ * Un año anterior a los que ya tiene la cuenta. La copia no debe ocupar el lugar de un año por venir:
+ * después no se podría abrir vacío.
+ */
+function freeYear(years: string[], backupYear: string) {
+  if (!years.includes(backupYear)) return backupYear;
+  const first = Number([...years].sort()[0]!.slice(0, 4));
+  return `${first - 1}-${first}`;
 }
 
-function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: () => void }) {
+function BackupCheck({
+  years,
+  emptyYear,
+  close,
+  onRestored,
+}: {
+  years: string[];
+  emptyYear: string | null;
+  close: () => void;
+  onRestored?: () => void;
+}) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [report, setReport] = useState<BackupVerificationReport | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<'new-year' | 'current-empty'>('new-year');
-  const [targetYear, setTargetYear] = useState('2027-2028');
+  const [targetYear, setTargetYear] = useState('');
   const [restoreResult, setRestoreResult] = useState<RestoreBackupResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -142,7 +168,8 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
         form,
       );
       setReport(verified);
-      setTargetYear(nextSuggestedYear(verified.schoolYear));
+      setTargetYear(freeYear(years, verified.schoolYear ?? ''));
+      setRestoreTarget(verified.schoolYear === emptyYear ? 'current-empty' : 'new-year');
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -158,15 +185,13 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
     try {
       const form = new FormData();
       form.set('file', selectedFile);
-      const mode = dryRun
-        ? 'sql-dry-run'
-        : restoreTarget === 'new-year'
-          ? 'restore-as-new-workspace'
-          : 'restore-into-empty';
-      form.set('mode', mode);
-      if (!dryRun && restoreTarget === 'new-year') {
-        form.set('targetSchoolYear', targetYear.trim());
-      }
+      // La prueba usa el mismo destino: así avisa si el año ya existe, tiene cursos o pasa del límite.
+      form.set(
+        'mode',
+        restoreTarget === 'new-year' ? 'restore-as-new-workspace' : 'restore-into-empty',
+      );
+      if (restoreTarget === 'new-year') form.set('targetSchoolYear', targetYear.trim());
+      if (dryRun) form.set('dryRun', 'true');
       const result = await uploadForm<RestoreBackupResult>('/api/registro/backup-restore', form);
       setRestoreResult(result);
       if (result.committed) {
@@ -187,11 +212,34 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
   }
 
   const counts = report?.entityCounts;
+  const restorable = report?.valid && report.restorable;
+  const caveats = restoreResult && (
+    <>
+      {restoreResult.uncertifiedArchives > 0 && (
+        <p>
+          {restoreResult.uncertifiedArchives === 1
+            ? '1 acta vuelve sin certificar: no se puede demostrar que la emitió el sistema.'
+            : `${restoreResult.uncertifiedArchives} actas vuelven sin certificar: no se puede demostrar que las emitió el sistema.`}{' '}
+          Se pueden leer y descargar igual.
+        </p>
+      )}
+      {restoreResult.olderFormat && (
+        <p>
+          Este respaldo es de una versión anterior y no incluye todo, como la participación y la
+          disciplina de cada día. Descarga uno nuevo cuando termines.
+        </p>
+      )}
+      <p>
+        El historial de cambios y las entregas de curso no se restauran; quedan guardados en el
+        .zip.
+      </p>
+    </>
+  );
   return (
     <Modal title="Comprobar o restaurar un respaldo" close={close} busy={busy}>
       <p>
-        Confirma primero que un .zip descargado está íntegro. Si supera la verificación, puedes
-        simular la carga en seco o restaurarlo sin sobrescribir cursos existentes.
+        Elige un .zip que descargaste antes. Primero se comprueba que está completo; después puedes
+        restaurarlo en un año escolar sin cursos. Nunca se escribe encima de lo que tienes.
       </p>
       <label className="handover-form">
         Archivo .zip del respaldo
@@ -203,7 +251,7 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
         />
       </label>
       {busy && <p role="status">Procesando paquete de respaldo…</p>}
-      {error && (
+      {error && !restorable && (
         <p role="alert" className="notice warning">
           {error}
         </p>
@@ -220,23 +268,23 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
               {amount(counts!.closingArchives, 'acta', 'actas')}.
             </p>
           ) : (
-            <>
+            <div>
               <p>Este archivo no es un respaldo confiable:</p>
               <ul>
                 {report.issues.slice(0, 6).map((issue) => (
                   <li key={issue.code + issue.message}>{issue.message}</li>
                 ))}
               </ul>
-              {report.issues.length > 6 && <p>y {report.issues.length - 6} más.</p>}
-            </>
+              {report.issues.length > 6 && <p>Y hay más problemas.</p>}
+            </div>
           )}
         </div>
       )}
 
-      {report?.valid && report.restorable && (
+      {restorable && !restoreResult?.committed && (
         <div className="handover-form" style={{ marginTop: 12 }}>
           <fieldset className="preferences-group">
-            <legend>Destino de restauración</legend>
+            <legend>Dónde restaurarlo</legend>
             <label className="preferences-option">
               <input
                 type="radio"
@@ -245,14 +293,12 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
                 disabled={busy}
                 onChange={() => setRestoreTarget('new-year')}
               />
-              <span className="preferences-option-title">
-                Restaurar como nuevo año escolar aislado
-              </span>
-              <small>No modifica tus años actuales y remapea todos los identificadores.</small>
+              <span className="preferences-option-title">En otro año escolar, como copia</span>
+              <small>Tus años actuales quedan como están.</small>
             </label>
             {restoreTarget === 'new-year' && (
               <label style={{ marginTop: 6 }}>
-                Año escolar destino (YYYY-YYYY)
+                Año escolar de la copia
                 <input
                   type="text"
                   value={targetYear}
@@ -260,23 +306,49 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
                   pattern="\d{4}-\d{4}"
                   onChange={(event) => setTargetYear(event.target.value)}
                 />
+                <small>
+                  Usa un año que no tengas. Las fechas de las clases no cambian; solo es el nombre
+                  con que la encontrarás.
+                </small>
               </label>
             )}
-            <label className="preferences-option" style={{ marginTop: 6 }}>
+            <label
+              className={`preferences-option${report.schoolYear === emptyYear ? '' : ' unavailable'}`}
+              style={{ marginTop: 6 }}
+            >
               <input
                 type="radio"
                 name="restore-target"
                 checked={restoreTarget === 'current-empty'}
-                disabled={busy}
+                disabled={busy || report.schoolYear !== emptyYear}
                 onChange={() => setRestoreTarget('current-empty')}
               />
-              <span className="preferences-option-title">
-                Restaurar en el año escolar actual (solo si está vacío)
-              </span>
-              <small>Si ya tienes cursos creados en este año, se bloqueará para protegerlos.</small>
+              <span className="preferences-option-title">En el año escolar que tienes abierto</span>
+              <small>
+                {report.schoolYear === emptyYear
+                  ? 'Todavía no tiene cursos. Sus períodos, escala, horario y perfil pasan a ser los del respaldo.'
+                  : 'Solo cuando es el mismo año del respaldo y todavía no tiene cursos.'}
+              </small>
             </label>
           </fieldset>
 
+          {error && (
+            <p role="alert" className="notice warning">
+              {error}
+            </p>
+          )}
+          {restoreResult && (
+            <div role="status" className="notice success">
+              <div>
+                <p>
+                  La prueba salió bien y no se guardó nada: se pueden restaurar{' '}
+                  {amount(restoreResult.inserted.courses, 'curso', 'cursos')} y{' '}
+                  {amount(restoreResult.inserted.students, 'estudiante', 'estudiantes')}.
+                </p>
+                {caveats}
+              </div>
+            </div>
+          )}
           <div className="cycle-actions" style={{ marginTop: 10 }}>
             <button
               type="button"
@@ -284,7 +356,7 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
               disabled={busy}
               onClick={() => void runRestore(true)}
             >
-              <ShieldCheck size={15} aria-hidden="true" /> Simular SQL en seco (0 cambios)
+              <ShieldCheck size={15} aria-hidden="true" /> Probar sin guardar
             </button>
             <button
               type="button"
@@ -298,36 +370,28 @@ function BackupCheck({ close, onRestored }: { close: () => void; onRestored?: ()
         </div>
       )}
 
-      {restoreResult && (
+      {restoreResult?.committed && (
         <div role="status" className="notice success" style={{ marginTop: 12 }}>
-          {restoreResult.committed ? (
-            <>
-              <p>
-                Respaldo restaurado en <strong>{restoreResult.schoolYear}</strong>:{' '}
-                {amount(restoreResult.inserted.courses, 'curso', 'cursos')},{' '}
-                {amount(restoreResult.inserted.students, 'estudiante', 'estudiantes')},{' '}
-                {amount(restoreResult.inserted.grades, 'nota', 'notas')} y{' '}
-                {amount(restoreResult.inserted.closingArchives, 'acta', 'actas')}.
-              </p>
-              {restoreResult.mode === 'restore-as-new-workspace' && (
-                <button
-                  type="button"
-                  className="button secondary compact"
-                  style={{ marginTop: 8 }}
-                  onClick={() => openSchoolYear(restoreResult.schoolYear)}
-                >
-                  Abrir año escolar {restoreResult.schoolYear}
-                </button>
-              )}
-            </>
-          ) : (
+          <div>
             <p>
-              Simulación SQL transaccional superada con éxito (SAVEPOINT revertido, 0 filas
-              escritas): se validaron {amount(restoreResult.inserted.courses, 'curso', 'cursos')},{' '}
-              {amount(restoreResult.inserted.students, 'estudiante', 'estudiantes')} y todas las
-              restricciones de PostgreSQL.
+              Respaldo restaurado en <strong>{restoreResult.schoolYear}</strong>:{' '}
+              {amount(restoreResult.inserted.courses, 'curso', 'cursos')},{' '}
+              {amount(restoreResult.inserted.students, 'estudiante', 'estudiantes')},{' '}
+              {amount(restoreResult.inserted.grades, 'nota', 'notas')} y{' '}
+              {amount(restoreResult.inserted.closingArchives, 'acta', 'actas')}.
             </p>
-          )}
+            {caveats}
+            {restoreResult.mode === 'restore-as-new-workspace' && (
+              <button
+                type="button"
+                className="button secondary compact"
+                style={{ marginTop: 8 }}
+                onClick={() => openSchoolYear(restoreResult.schoolYear)}
+              >
+                Abrir año escolar {restoreResult.schoolYear}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </Modal>

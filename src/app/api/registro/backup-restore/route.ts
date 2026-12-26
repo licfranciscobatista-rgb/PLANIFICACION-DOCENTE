@@ -1,13 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  failure,
-  privateHeaders as headers,
-  requireSameOrigin,
-} from '@/lib/api-response';
-import {
-  restoreAccountBackupBundle,
-  type RestoreExecutionMode,
-} from '@/lib/backup-restore';
+import { failure, privateHeaders as headers, requireSameOrigin } from '@/lib/api-response';
+import { restoreAccountBackupBundle } from '@/lib/backup-restore';
 import { readLimitedFormData } from '@/lib/limited-form';
 import { AppError } from '@/lib/model';
 import { requestContext } from '@/lib/request-context';
@@ -15,59 +8,41 @@ import { requestContext } from '@/lib/request-context';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const MAX_BUNDLE_BYTES = 50 * 1024 * 1024;
-const TOO_LARGE = 'El paquete .zip supera el límite permitido de 50 MB.';
-
-const fail = (error: unknown) =>
-  failure(
-    error,
-    'Restauración de respaldo',
-    'No se pudo completar la restauración. La transacción se revirtió íntegramente sin alterar tus datos.',
-  );
+const TOO_LARGE = 'El respaldo supera el límite de 50 MB.';
+const MODES = ['sql-dry-run', 'restore-into-empty', 'restore-as-new-workspace'] as const;
 
 /**
- * POST /api/registro/backup-restore
- * Form-data:
- * - `file`: archivo `.zip` generado por `/api/registro/backup-bundle`
- * - `mode`: `'sql-dry-run'` | `'restore-into-empty'` | `'restore-as-new-workspace'`
- * - `targetSchoolYear` (opcional, `YYYY-YYYY` para `restore-as-new-workspace`)
+ * Restaura un respaldo descargado en `/api/registro/backup-bundle`. `mode` elige el destino: el año
+ * escolar abierto, si está vacío, o uno nuevo con `targetSchoolYear`. Con `dryRun=true` hace lo mismo
+ * y lo deshace: sirve para saber antes si se podrá.
  */
 export async function POST(request: NextRequest) {
   try {
-    const { identity, db, owner } = await requestContext(request);
+    const { identity, db, owner, service } = await requestContext(request);
     requireSameOrigin(request);
-
     const form = await readLimitedFormData(request, MAX_BUNDLE_BYTES, TOO_LARGE);
     const file = form.get('file');
-    const rawMode = String(form.get('mode') || 'sql-dry-run').trim();
-    const targetSchoolYear = String(form.get('targetSchoolYear') || '').trim() || undefined;
-
-    if (!(file instanceof File)) {
-      throw new AppError(400, 'Selecciona el archivo .zip de respaldo para restaurar.');
-    }
-    if (file.size > MAX_BUNDLE_BYTES) {
-      throw new AppError(413, TOO_LARGE);
-    }
-    if (
-      rawMode !== 'sql-dry-run' &&
-      rawMode !== 'restore-into-empty' &&
-      rawMode !== 'restore-as-new-workspace'
-    ) {
-      throw new AppError(400, 'Modo de restauración no válido.');
-    }
-
-    const targetWorkspaceOwnerId =
-      rawMode === 'restore-as-new-workspace' ? identity.id : owner;
-
-    const zipBytes = new Uint8Array(await file.arrayBuffer());
-    const result = await restoreAccountBackupBundle(db, zipBytes, {
+    const mode = MODES.find((item) => item === String(form.get('mode') || 'sql-dry-run'));
+    if (!(file instanceof File))
+      throw new AppError(400, 'Selecciona el archivo .zip del respaldo.');
+    if (file.size > MAX_BUNDLE_BYTES) throw new AppError(413, TOO_LARGE);
+    if (!mode) throw new AppError(400, 'Elige dónde restaurar el respaldo.');
+    // La cuenta conserva su registro de siempre aunque la copia vaya a otro año.
+    await service.ensureOwner(identity.id);
+    const data = await restoreAccountBackupBundle(db, new Uint8Array(await file.arrayBuffer()), {
       accountOwnerId: identity.id,
-      targetWorkspaceOwnerId,
-      targetSchoolYear,
-      mode: rawMode as RestoreExecutionMode,
+      targetWorkspaceOwnerId: owner,
+      targetSchoolYear: String(form.get('targetSchoolYear') || '').trim() || undefined,
+      mode,
+      dryRun: form.get('dryRun') === 'true',
+      service,
     });
-
-    return NextResponse.json({ data: result }, { headers });
+    return NextResponse.json({ data }, { headers });
   } catch (error) {
-    return fail(error);
+    return failure(
+      error,
+      'Restauración de respaldo',
+      'No se pudo restaurar el respaldo. No se guardó nada: tu registro sigue igual.',
+    );
   }
 }
