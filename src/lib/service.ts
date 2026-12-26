@@ -142,6 +142,7 @@ import {
 } from './student-profile';
 import { otherEnrolments } from './student-identity';
 import { computeReteachingAnalytics } from './classroom-analytics';
+import type { EvidenceBooklet } from './evidence-booklet';
 import { auditCourseMinerdCompliance, type MinerdComplianceIssue } from './minerd-compliance';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import type { SpecificCompetency } from './model';
@@ -8344,6 +8345,77 @@ export class RegistroService {
       followups: followups.filter((item) => inPeriod(item.entryDate)),
       blockTimes: timetable.blockTimes,
     });
+  }
+
+  /** El informe de cada estudiante del curso en esos períodos, en orden de lista. */
+  async periodReports(ownerId: string, courseId: string, periods: string[]) {
+    const students = await this.roster(ownerId, courseId);
+    const reader = this.forStudents(students);
+    const result = new Map<string, StudentReport[]>();
+    for (const period of periods) {
+      const reports: StudentReport[] = [];
+      for (const student of students)
+        reports.push(await reader.report(ownerId, courseId, student.id, period));
+      result.set(period, reports);
+    }
+    return result;
+  }
+
+  /** Lo que lleva el cuadernillo de evidencias de un período; con ANUAL, de todos los trabajados. */
+  async evidenceBooklet(
+    ownerId: string,
+    courseId: string,
+    requested: string,
+  ): Promise<EvidenceBooklet> {
+    const { activities } = await this.courseEvidence(ownerId, courseId);
+    const [course, plans, teacherProfile, profile, competencies, followups] = await Promise.all([
+      this.db.query('SELECT code,name,subject FROM courses WHERE owner_id=$1 AND id=$2', [
+        ownerId,
+        courseId,
+      ]),
+      this.coursePlans(ownerId, courseId),
+      this.teacherProfile(ownerId),
+      this.courseEvaluationProfileConfig(ownerId, courseId),
+      this.specificCompetencies(ownerId, this.db, courseId),
+      this.allFollowups(ownerId, courseId),
+    ]);
+    const selected = plans.filter((plan) =>
+      requested === 'ANUAL'
+        ? activities.some((activity) => activity.period === plan.period)
+        : plan.period === requested,
+    );
+    if (!selected.length)
+      throw new AppError(
+        404,
+        requested === 'ANUAL'
+          ? 'Este curso todavía no tiene actividades.'
+          : `No hay un plan guardado para ${requested}.`,
+        'NOT_FOUND',
+      );
+    const reports = await this.periodReports(
+      ownerId,
+      courseId,
+      selected.map((plan) => plan.period),
+    );
+    const row = course.rows[0]!;
+    return {
+      course: { code: str(row.code), name: str(row.name), subject: str(row.subject) },
+      schoolYear: yearForWorkspace(ownerId),
+      teacherProfile,
+      passingScore: profile.scale.passingScore,
+      useProfileGrade: profileChangesGrade(profile),
+      competencies,
+      periods: selected.map(({ period, startDate, endDate }) => ({
+        period,
+        startDate,
+        endDate,
+        activities: activities.filter((activity) => activity.period === period),
+        reports: reports.get(period)!,
+        followups: followups.filter(
+          (item) => item.entryDate >= startDate && item.entryDate <= endDate,
+        ),
+      })),
+    };
   }
 
   /** Las actividades de un curso con todas sus notas, leídas de una vez. */

@@ -29,6 +29,12 @@ export default function CourseDownloads({
       href: link('', { action: 'course-family-pdfs-zip', courseId, period }),
     },
     {
+      name: 'Cuadernillo de evidencias',
+      format: 'PDF',
+      detail: `Actividades de ${cut} con su instrumento, criterios y resultados.`,
+      href: link('', { action: 'course-evidence-pdf', courseId, period }),
+    },
+    {
       name: 'Libro de calificaciones',
       format: 'Excel',
       detail: 'Notas por competencia, asistencia y una hoja con enteros para cargar en SIGERD.',

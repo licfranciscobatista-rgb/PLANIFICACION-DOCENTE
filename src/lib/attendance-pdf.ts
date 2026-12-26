@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { CourseRegisterSummary, TeacherProfile } from './model';
+import { fitText, type PdfFont } from './pdf-kit';
 import { defaultTeacherProfile } from './teacher-config';
 
 const PAGE_WIDTH = 612;
@@ -24,25 +25,13 @@ const line = rgb(0.48, 0.52, 0.51);
 const light = rgb(0.91, 0.93, 0.92);
 const warning = rgb(0.68, 0.12, 0.12);
 
-function fitText(value: string, font: Helvetica, size: number, width: number) {
-  const normalized = value.normalize('NFC');
-  if (font.widthOfTextAtSize(normalized, size) <= width) return normalized;
-  let result = normalized;
-  while (result.length && font.widthOfTextAtSize(result, size) > width)
-    result = result.slice(0, -1);
-  return `${result.slice(0, Math.max(0, result.length - 3))}...`;
-}
-
-// A type-only placeholder lets fitText accept both embedded Helvetica faces.
-type Helvetica = Awaited<ReturnType<PDFDocument['embedFont']>>;
-
 function drawCentered(
   page: ReturnType<PDFDocument['addPage']>,
   text: string,
   x: number,
   width: number,
   y: number,
-  font: Helvetica,
+  font: PdfFont,
   size: number,
   color = ink,
 ) {
@@ -65,8 +54,8 @@ function drawPanel(
   page: ReturnType<PDFDocument['addPage']>,
   panel: MonthPanel | undefined,
   x: number,
-  regular: Helvetica,
-  bold: Helvetica,
+  regular: PdfFont,
+  bold: PdfFont,
   rowOffset: number,
 ) {
   const month = panel?.month;
@@ -200,8 +189,8 @@ function drawPanel(
 function drawRosterPage(
   document: PDFDocument,
   summary: CourseRegisterSummary,
-  regular: Helvetica,
-  bold: Helvetica,
+  regular: PdfFont,
+  bold: PdfFont,
   rowOffset: number,
   demo: boolean,
   profile: TeacherProfile,

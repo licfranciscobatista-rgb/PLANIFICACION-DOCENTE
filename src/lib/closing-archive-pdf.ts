@@ -3,6 +3,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf
 import { SCHOOL_SHIFT_LABELS, getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import type { Course, CourseClosingArchive, TeacherProfile } from './model';
 import type { CourseAnnualRecoverySummary } from './recovery';
+import { fitText, pdfText } from './pdf-kit';
 import { round2 } from './rounding';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
 
@@ -90,43 +91,6 @@ const COLOR_ALERT_BG = rgb(0.99, 0.92, 0.92);
 const COLOR_ALERT_TEXT = rgb(0.65, 0.11, 0.11);
 const COLOR_BORDER = rgb(0.76, 0.8, 0.85);
 const COLOR_WHITE = rgb(1, 1, 1);
-
-function sanitizeWinAnsi(raw: string): string {
-  const normalized = raw
-    .normalize('NFC')
-    .replace(/→/g, '->')
-    .replace(/←/g, '<-')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/…/g, '...');
-  let out = '';
-  for (const ch of normalized) {
-    const code = ch.codePointAt(0) ?? 32;
-    if (
-      (code >= 0x20 && code <= 0x7e) ||
-      (code >= 0xa0 && code <= 0xff) ||
-      code === 0x2013 ||
-      code === 0x2014 ||
-      code === 0x2022
-    ) {
-      out += ch;
-    } else if (code >= 0x20) {
-      out += ' ';
-    }
-  }
-  return out;
-}
-
-function fitText(text: string, font: PDFFont, size: number, maxWidth: number): string {
-  const clean = sanitizeWinAnsi(text);
-  if (maxWidth <= 4) return '';
-  if (font.widthOfTextAtSize(clean, size) <= maxWidth) return clean;
-  let trimmed = clean;
-  while (trimmed.length > 0 && font.widthOfTextAtSize(`${trimmed}...`, size) > maxWidth) {
-    trimmed = trimmed.slice(0, -1);
-  }
-  return trimmed.length ? `${trimmed}...` : '';
-}
 
 function formatPeriodCell(
   val: number | string | null | undefined,
@@ -375,9 +339,9 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
   }
 
   const pdf = await PDFDocument.create();
-  pdf.setTitle(sanitizeWinAnsi(`${closureLabel} - ${courseCode} (${schoolYear})`));
-  pdf.setAuthor(sanitizeWinAnsi(teacherProfile.fullName || 'Registro Docente MINERD'));
-  pdf.setSubject(sanitizeWinAnsi(`Acta de calificaciones · ${courseCode}`));
+  pdf.setTitle(pdfText(`${closureLabel} - ${courseCode} (${schoolYear})`));
+  pdf.setAuthor(pdfText(teacherProfile.fullName || 'Registro Docente MINERD'));
+  pdf.setSubject(pdfText(`Acta de calificaciones · ${courseCode}`));
 
   const fontRegular = await pdf.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -396,7 +360,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
       color: COLOR_NAVY,
     });
     page.drawText(
-      sanitizeWinAnsi('ACTA DE CALIFICACIONES · DOCUMENTO INTERNO DE APOYO AL REGISTRO DE GRADO'),
+      pdfText('ACTA DE CALIFICACIONES · DOCUMENTO INTERNO DE APOYO AL REGISTRO DE GRADO'),
       {
         x: MARGIN_X + 10,
         y: PAGE_HEIGHT - 36,
@@ -405,7 +369,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
         color: COLOR_WHITE,
       },
     );
-    page.drawText(sanitizeWinAnsi(closureLabel), {
+    page.drawText(pdfText(closureLabel), {
       x: MARGIN_X + 10,
       y: PAGE_HEIGHT - 48,
       size: 8.5,
@@ -416,7 +380,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     if (demo) {
       const demoTag = 'MODO DEMOSTRACIÓN';
       const w = fontBold.widthOfTextAtSize(demoTag, 8);
-      page.drawText(sanitizeWinAnsi(demoTag), {
+      page.drawText(pdfText(demoTag), {
         x: PAGE_WIDTH - MARGIN_X - w - 10,
         y: PAGE_HEIGHT - 36,
         size: 8,
@@ -638,8 +602,8 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     );
 
     const pageLabel = `Página ${pageIdx + 1} de ${totalPages}`;
-    const pageLabelW = fontBold.widthOfTextAtSize(sanitizeWinAnsi(pageLabel), 7.8);
-    page.drawText(sanitizeWinAnsi(pageLabel), {
+    const pageLabelW = fontBold.widthOfTextAtSize(pdfText(pageLabel), 7.8);
+    page.drawText(pdfText(pageLabel), {
       x: PAGE_WIDTH - MARGIN_X - pageLabelW,
       y: 25,
       size: 7.8,

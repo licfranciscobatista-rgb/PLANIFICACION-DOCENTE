@@ -21,6 +21,7 @@ import {
 import { verifyDocument } from '@/lib/document-verifier';
 import { requestContext } from '@/lib/request-context';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
+import { buildEvidenceBooklet } from '@/lib/evidence-booklet';
 import { buildCourseFinalPdf, buildStudentFamilyPdf } from '@/lib/student-reports-pdf';
 import {
   AppError,
@@ -269,6 +270,15 @@ export async function GET(req: NextRequest) {
           await buildCourseFinalPdf({ executive, teacherProfile, demo: demoMode }),
           'application/pdf',
           `reporte-final-direccion-${fileSlug(executive.course.code)}-${executive.period.toLowerCase()}.pdf`,
+        );
+      }
+      case 'course-evidence-pdf': {
+        const period = q.get('period') || 'ANUAL';
+        const booklet = await service.evidenceBooklet(owner, q.get('courseId') || '', period);
+        return download(
+          await buildEvidenceBooklet(booklet, { demo: demoMode }),
+          'application/pdf',
+          `cuadernillo-evidencias-${fileSlug(booklet.course.code)}-${period.toLowerCase()}.pdf`,
         );
       }
       case 'competency-summary':
