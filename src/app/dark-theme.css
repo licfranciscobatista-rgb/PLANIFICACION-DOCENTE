@@ -221,9 +221,12 @@
 }
 
 /* The toggle is global: it appears on sign-in, the register and the planning previews. */
-.theme-toggle,
+/* Solo la posición lleva dos clases, para ganarle a `.button`. Con el resto no funcionarían los
+   ajustes del teléfono y taparía el botón de «Ir rápido». */
 .button.theme-toggle {
   position: absolute;
+}
+.theme-toggle {
   z-index: 20;
   top: 18px;
   right: 24px;
