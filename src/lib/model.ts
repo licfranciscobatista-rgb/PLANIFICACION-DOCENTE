@@ -91,6 +91,8 @@ export interface Course {
   archived?: boolean;
   schoolYear?: string;
   closedPeriods?: string[];
+  /** Fechas que protege cada período cerrado: las que tenía al cerrarse. */
+  closedRanges?: { period: string; startDate: string; endDate: string }[];
   archivedAt?: string | null;
   lastActivityDate?: string | null;
   inactiveDays?: number;
@@ -108,7 +110,7 @@ export interface RecyclableCourse {
   shift?: import('./minerd').SchoolShiftKey | null;
   schoolYear: string;
   archived: boolean;
-  students: { id: string; number: number; name: string; active: boolean }[];
+  students: Pick<Student, 'id' | 'externalId' | 'number' | 'name' | 'active'>[];
 }
 export type ClosingMetadata = Omit<CourseClosingArchive, 'markdownContent' | 'summary'>;
 /** Resultado de comparar un acta recibida con la que emitió el sistema. */

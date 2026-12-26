@@ -1,4 +1,5 @@
 /** Planes de evaluación de los períodos. */
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { readClosedRules } from '../closed-rules';
 import { AppError, type EvaluationPlan } from '../model';
@@ -102,11 +103,19 @@ export async function activatePlan(
   });
 }
 
+/** Como viaja al navegador y vuelve: sin claves vacías, para poder comparar. */
+const asSent = (value: unknown) => JSON.parse(JSON.stringify(value ?? null)) as unknown;
+
+/**
+ * Guarda el plan de un período. `base` es el plan que el docente tenía a la vista al editar (null si
+ * el período aún no existía): si ya no es el guardado, se avisa en lugar de borrar el otro cambio.
+ */
 export async function updatePlan(
   service: RegistroService,
   ownerId: string,
-  input: EvaluationPlan,
+  input: EvaluationPlan & { base?: EvaluationPlan | null },
 ): Promise<EvaluationPlan> {
+  const { base } = input ?? {};
   const parsed = parse(planSchema, input);
   input = {
     ...parsed,
@@ -195,6 +204,19 @@ export async function updatePlan(
   });
   return service.db.transaction(async (tx) => {
     await tx.query('SELECT owner_id FROM workspaces WHERE owner_id=$1 FOR UPDATE', [ownerId]);
+    if (base !== undefined) {
+      const { rows } = await tx.query(
+        'SELECT config FROM evaluation_plans WHERE owner_id=$1 AND period=$2',
+        [ownerId, clean.period],
+      );
+      const stored = rows[0] ? normalizedPlan(json(rows[0].config, plan())) : null;
+      if (!isDeepStrictEqual(asSent(stored), asSent(base)))
+        throw new AppError(
+          409,
+          `El plan de ${clean.period} cambió en otra pestaña o en otro equipo. Actualiza la página y revisa ese cambio antes de guardar el tuyo.`,
+          'STALE_PLAN',
+        );
+    }
     const before = await service.currentPlan(ownerId, tx);
     const saved =
       clean.period !== before.period && clean.note === before.note

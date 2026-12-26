@@ -119,10 +119,12 @@ export default function QuickJump({
   courses,
   onOpen,
   onSelectCourse,
+  onOpenStudent,
 }: {
   courses: Course[];
   onOpen: (view: View, section?: ActivitySection) => void;
   onSelectCourse: (courseId: string) => void;
+  onOpenStudent: (courseId: string, studentId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -142,7 +144,7 @@ export default function QuickJump({
         className="quick-jump-trigger"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        title="Salto rápido a cualquier módulo o curso (Ctrl+K)"
+        title="Salto rápido a cualquier módulo, curso o estudiante (Ctrl+K)"
       >
         <Search size={14} />
         <span>Ir rápido…</span>
@@ -165,39 +167,68 @@ export default function QuickJump({
               run: () => onSelectCourse(course.id),
             })),
           ]}
+          students={courses.flatMap((course) =>
+            course.students.map((student) => ({
+              id: `student:${student.id}`,
+              group: course.code,
+              label: student.name,
+              hint: `N.º ${student.number}${student.active ? '' : ', inactivo'}`,
+              run: () => onOpenStudent(course.id, student.id),
+            })),
+          )}
         />
       )}
     </>
   );
 }
 
+interface Item {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  run: () => void;
+}
+/** Los estudiantes aparecen al escribir su nombre: con toda la matrícula, la lista no ayudaría. */
+const STUDENT_LETTERS = 2;
+const MAX_STUDENTS = 8;
+/** Compara sin tildes ni mayúsculas: en el teléfono pocas veces se escriben. */
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
 function QuickJumpDialog({
   items,
+  students,
   close,
 }: {
-  items: { id: string; group: string; label: string; hint?: string; run: () => void }[];
+  items: Item[];
+  students: Item[];
   close: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const needle = query.trim().toLowerCase();
+  const needle = plain(query.trim());
   const found = needle
-    ? items.filter((item) =>
-        `${item.label} ${item.group} ${item.hint ?? ''}`.toLowerCase().includes(needle),
-      )
+    ? [
+        ...items.filter((item) =>
+          plain(`${item.label} ${item.group} ${item.hint ?? ''}`).includes(needle),
+        ),
+        ...(needle.length < STUDENT_LETTERS
+          ? []
+          : students.filter((item) => plain(item.label).includes(needle)).slice(0, MAX_STUDENTS)),
+      ]
     : items;
   const choose = (run: () => void) => {
     close();
     run();
   };
   return (
-    <Popup className="quick-jump-modal" label="Salto rápido a módulos y cursos" close={close}>
+    <Popup className="quick-jump-modal" label="Salto rápido" close={close}>
       <div className="quick-jump-head">
         <Search size={16} />
         <input
           type="text"
           className="quick-jump-input"
-          aria-label="Buscar un módulo o un curso"
-          placeholder="Ir a un módulo o curso… (ej. Calificar, Examen, Recuperación, 2.º A)"
+          aria-label="Buscar un módulo, un curso o un estudiante"
+          placeholder="Ir a un módulo, curso o estudiante…"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -233,7 +264,7 @@ function QuickJumpDialog({
         ))}
         {!found.length && (
           <p className="muted quick-jump-empty" role="status">
-            No hay módulos o cursos que coincidan con «{query}».
+            No hay módulos, cursos ni estudiantes que coincidan con «{query}».
           </p>
         )}
       </div>

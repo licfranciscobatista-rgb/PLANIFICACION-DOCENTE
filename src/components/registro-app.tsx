@@ -16,6 +16,7 @@ import { defaultProfileForLevel } from '@/lib/minerd';
 import { EvaluationProfileContext } from './evaluation-profile-context';
 import { EvaluationProfilePanel } from './evaluation-profile-panel';
 import { SpecificCompetenciesPanel } from './specific-competencies-panel';
+import CourseTabs from './course-tabs';
 import CoursesPanel from './courses';
 import CoursesAdvancedPanel from './courses-advanced';
 import CourseConfigurationPanel from './course-configuration';
@@ -257,6 +258,7 @@ export default function RegistroApp({
               setCourseId(id);
               if (view === 'home' || view === 'courses') go('grades', id);
             }}
+            onOpenStudent={openStudentProfile}
           />
           <main className="workspace">
             {demo && (
@@ -286,19 +288,11 @@ export default function RegistroApp({
             {data && course && view !== 'account' && (!globalView || showsPeriod) && (
               <div className="context-bar">
                 {!globalView && (
-                  <div className="course-tabs" aria-label="Seleccionar curso">
-                    {data.courses.map((c) => (
-                      <button
-                        aria-pressed={course.id === c.id}
-                        className={course.id === c.id ? 'selected' : ''}
-                        onClick={() => setCourseId(c.id)}
-                        key={c.id}
-                      >
-                        {c.code}
-                        <span>{c.students.length}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <CourseTabs
+                    courses={data.courses}
+                    selectedId={course.id}
+                    onSelect={setCourseId}
+                  />
                 )}
                 {showsPeriod && (
                   <label className="period-label">
@@ -441,6 +435,7 @@ export default function RegistroApp({
                     onDateChange={setRegisterDate}
                     block={registerBlock}
                     onBlockChange={setRegisterBlock}
+                    onOpenClosing={() => go('course-advanced')}
                   />
                 )}
                 {view === 'attendance-summary' && course && (
@@ -517,6 +512,7 @@ export default function RegistroApp({
                     onOpenActivities={openActivities}
                     onConfigureActivity={openActivityEvaluation}
                     onOpenPlan={() => go('settings')}
+                    onOpenClosing={() => go('course-advanced')}
                     onChange={refresh}
                   />
                 )}
@@ -529,6 +525,7 @@ export default function RegistroApp({
                     onOpenActivities={openActivities}
                     onConfigureActivity={openActivityEvaluation}
                     onOpenPlan={() => go('settings')}
+                    onOpenClosing={() => go('course-advanced')}
                   />
                 )}
                 {view === 'activities' && (
@@ -661,6 +658,7 @@ export default function RegistroApp({
                     today={data.today}
                     initialCourseId={courseId}
                     onOpenAttendance={(id) => go('attendance', id)}
+                    onOpenClosing={() => go('course-advanced')}
                   />
                 )}
                 {view === 'settings' && (

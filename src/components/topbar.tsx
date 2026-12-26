@@ -18,6 +18,7 @@ export default function TopBar({
   onOpen,
   onOpenCourse,
   onSelectCourse,
+  onOpenStudent,
 }: {
   view: View;
   section: ActivitySection;
@@ -29,6 +30,7 @@ export default function TopBar({
   onOpen: (view: View, section?: ActivitySection) => void;
   onOpenCourse: (view: View, courseId: string) => void;
   onSelectCourse: (courseId: string) => void;
+  onOpenStudent: (courseId: string, studentId: string) => void;
 }) {
   return (
     <header className="topbar">
@@ -52,7 +54,12 @@ export default function TopBar({
           onOpenTimetable={() => onOpen('timetable')}
           onOpenAttendance={(id) => onOpenCourse('attendance', id)}
         />
-        <QuickJump courses={courses} onOpen={onOpen} onSelectCourse={onSelectCourse} />
+        <QuickJump
+          courses={courses}
+          onOpen={onOpen}
+          onSelectCourse={onSelectCourse}
+          onOpenStudent={onOpenStudent}
+        />
         <span className="year-pill">{schoolYear.replace('-', '–')}</span>
         <span className="connection">
           <span /> {demo ? 'Base local de prueba' : 'Espacio privado'}

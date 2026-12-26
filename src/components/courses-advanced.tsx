@@ -12,6 +12,7 @@ import {
 import type { ClosingMetadata, Course, CourseHandovers, RecyclableCourse } from '@/lib/model';
 import CourseHandoverPanel from '@/components/course-handover';
 import { DocumentList, LifecycleActions, YearPicker } from '@/components/course-lifecycle';
+import { hasOwnNumber } from '@/lib/student-identity';
 
 export default function CoursesAdvancedPanel({
   courses,
@@ -107,7 +108,8 @@ export default function CoursesAdvancedPanel({
     }
     const kept = sourceCourse.students
       .filter((s) => selectedStudentIds[s.id])
-      .map((s) => ({ name: s.name }));
+      // La matrícula identifica a la persona de un año a otro; la que inventó la app, no.
+      .map((s) => ({ name: s.name, ...(hasOwnNumber(s) ? { externalId: s.externalId } : {}) }));
     const extras = extraStudentsText
       .split(/\r?\n|,/)
       .map((item) => item.trim())

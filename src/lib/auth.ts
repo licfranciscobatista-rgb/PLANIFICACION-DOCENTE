@@ -75,7 +75,3 @@ export function isAdminIdentity(
     .map((item) => item.toLowerCase())
     .includes(email);
 }
-
-export async function requireOwner() {
-  return (await requireOwnerIdentity()).id;
-}

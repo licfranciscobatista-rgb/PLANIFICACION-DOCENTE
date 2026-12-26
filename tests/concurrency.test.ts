@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { failure } from '../src/lib/api-response';
 import { initializeDatabase, type DBAdapter } from '../src/lib/db';
-import { AppError } from '../src/lib/model';
+import { AppError, type EvaluationPlan } from '../src/lib/model';
 import { RegistroService } from '../src/lib/service';
 import { engines, gate, pause, type Engine } from './support/engines';
 
@@ -354,6 +354,39 @@ for (const [name, start] of Object.entries(engines))
       await pause(50);
       const row = await db.query<{ name: string }>('SELECT name FROM courses WHERE id=$1', [c.id]);
       assert.notEqual(row.rows[0]!.name, 'escrito tarde');
+    });
+
+    test('dos pestañas que editan el plan: la segunda no borra lo que guardó la primera', async () => {
+      const owner = `docente-${++sequence}`;
+      // El navegador recibe el plan por JSON y lo devuelve así.
+      const seen = async () =>
+        JSON.parse(JSON.stringify((await service.bootstrap(owner)).plan)) as EvaluationPlan;
+      const base = await seen();
+      const weights = (exam: number) => ({
+        ...base,
+        base,
+        categories: base.categories.map((category) => ({
+          ...category,
+          weight: { exam, homework: 100 - exam }[category.key as 'exam'] ?? 0,
+        })),
+      });
+      const results = await Promise.allSettled([
+        service.updatePlan(owner, weights(40)),
+        service.updatePlan(owner, weights(70)),
+      ]);
+      const saved = results.filter((result) => result.status === 'fulfilled');
+      const refused = results.filter((result) => result.status === 'rejected');
+      assert.equal(saved.length, 1);
+      assert.equal((refused[0]!.reason as AppError).code, 'STALE_PLAN');
+      assert.deepEqual(await seen(), JSON.parse(JSON.stringify(saved[0]!.value)));
+      // Con el plan al día se puede volver a guardar; un período nuevo se crea sin base.
+      const current = await seen();
+      await service.updatePlan(owner, { ...current, note: 'Revisado', base: current });
+      const fresh = { ...current, period: 'P3', startDate: '2027-02-01', endDate: '2027-03-31' };
+      await service.updatePlan(owner, { ...fresh, base: null });
+      await assert.rejects(service.updatePlan(owner, { ...fresh, base: null }), {
+        code: 'STALE_PLAN',
+      });
     });
 
     if (name === 'PostgreSQL') {

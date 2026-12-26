@@ -56,6 +56,8 @@ import {
   monthAlerts,
   monthStanding,
 } from '@/lib/attendance-alerts';
+import { lockedPeriod } from '@/lib/course-lock';
+import LockNotice from './lock-notice';
 import { scaleLabel } from '@/lib/profile-grade';
 import {
   ATTENDANCE_MARKS,
@@ -233,6 +235,7 @@ export function AttendancePanel({
   onDateChange,
   block,
   onBlockChange,
+  onOpenClosing,
 }: {
   course: Course;
   today: string;
@@ -240,12 +243,14 @@ export function AttendancePanel({
   onDateChange: (value: string) => void;
   block: number;
   onBlockChange: (value: number) => void;
+  onOpenClosing: () => void;
 }) {
   const timetable = useRemote<TeacherTimetable>('teacher-timetable');
   const [clockTick, setClockTick] = useState(0);
   const [manualBlockOpen, setManualBlockOpen] = useState(false);
   const manualBlockFor = useRef('');
   const dateKey = `${course.id}:${date}`;
+  const locked = lockedPeriod(course, { date });
   useEffect(() => {
     const timer = window.setInterval(() => setClockTick((value) => value + 1), 60_000);
     return () => window.clearInterval(timer);
@@ -365,6 +370,9 @@ export function AttendancePanel({
           )}
         </div>
       </div>
+      {locked && (
+        <LockNotice period={locked} courseCode={course.code} onOpenClosing={onOpenClosing} />
+      )}
       {view?.unverified && (
         <div className="notice warning" role="status">
           <AlertCircle size={17} />
@@ -382,6 +390,7 @@ export function AttendancePanel({
           today={today}
           onReload={remote.reload}
           mode="attendance"
+          locked={Boolean(locked)}
         />
       ) : (
         <Loader error={remote.error} />
@@ -859,12 +868,15 @@ function AttendanceCapture({
   today,
   onReload,
   mode,
+  locked,
 }: {
   initial: AttendanceView;
   courseCode: string;
   today: string;
   onReload: () => void;
   mode: 'attendance' | 'behavior';
+  /** De un período cerrado: se consulta, pero no se cambia. */
+  locked: boolean;
 }) {
   const sessionKey =
     initial.session.courseId + ':' + initial.session.date + ':' + initial.session.block;
@@ -913,6 +925,7 @@ function AttendanceCapture({
   const [captureMode, setCaptureMode] = useState<'attendance' | 'behavior'>(mode);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const frozen = saving || locked;
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -1273,7 +1286,7 @@ function AttendanceCapture({
       {captureMode === 'attendance' ? (
         <>
           <section className="panel">
-            <fieldset disabled={saving} className="bare-fieldset">
+            <fieldset disabled={frozen} className="bare-fieldset">
               <details className="attendance-class-details">
                 <summary>
                   <span>
@@ -1460,7 +1473,7 @@ function AttendanceCapture({
                 <button
                   className="button primary"
                   type="button"
-                  disabled={saving || attendanceDraft.stale || !canConfirm}
+                  disabled={frozen || attendanceDraft.stale || !canConfirm}
                   onClick={saveAttendance}
                 >
                   {saving ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}{' '}
@@ -1473,7 +1486,7 @@ function AttendanceCapture({
               </div>
             </section>
           )}
-          <div className="save-bar">
+          <div className="save-bar" hidden={locked}>
             <span>
               <strong>{recordedCount}</strong> de {attendanceDraft.value.rows.length} estudiantes
               con estado y <strong>{pendingCount}</strong> pendientes.
@@ -1493,7 +1506,7 @@ function AttendanceCapture({
               <button
                 className="button primary"
                 disabled={
-                  saving ||
+                  frozen ||
                   attendanceDraft.stale ||
                   future ||
                   !canConfirm ||
@@ -1552,7 +1565,7 @@ function AttendanceCapture({
                   type="button"
                   className="button secondary"
                   disabled={
-                    saving ||
+                    frozen ||
                     !behaviorReady ||
                     future ||
                     attendanceDraft.dirty ||
@@ -1598,7 +1611,7 @@ function AttendanceCapture({
             <fieldset
               className="bare-fieldset"
               disabled={
-                saving || !behaviorReady || future || attendanceDraft.dirty || assessmentDraft.stale
+                frozen || !behaviorReady || future || attendanceDraft.dirty || assessmentDraft.stale
               }
             >
               <div className="lesson-template-bar">
@@ -1785,7 +1798,7 @@ function AttendanceCapture({
               </div>
             </fieldset>
           </div>
-          <div className="save-bar">
+          <div className="save-bar" hidden={locked}>
             <span>
               <strong>{behaviorRecordedCount}</strong> de {assessableCount} estudiantes con
               comportamiento registrado y <strong>{completedAssessmentCount}</strong> con la
@@ -1808,7 +1821,7 @@ function AttendanceCapture({
               <button
                 className="button primary"
                 disabled={
-                  saving ||
+                  frozen ||
                   assessmentDraft.stale ||
                   future ||
                   !behaviorReady ||
@@ -1862,6 +1875,7 @@ export function GradesPanel({
   onOpenActivities,
   onConfigureActivity,
   onOpenPlan,
+  onOpenClosing,
   onChange,
 }: {
   mode: 'activities' | 'quick';
@@ -1872,8 +1886,10 @@ export function GradesPanel({
   onOpenActivities: () => void;
   onConfigureActivity: (activityId: string, courseId: string) => void;
   onOpenPlan: () => void;
+  onOpenClosing: () => void;
   onChange?: () => void;
 }) {
+  const locked = lockedPeriod(course, { period });
   const [quickCapture, setQuickCapture] = useState<PeriodSheetCaptureKey | null>(null);
   const profile = useEvaluationProfile();
   const list = activities.filter(
@@ -1921,6 +1937,9 @@ export function GradesPanel({
           </p>
         </div>
       </div>
+      {locked && (mode === 'activities' || !profile.quickCapture.matrix) && (
+        <LockNotice period={locked} courseCode={course.code} onOpenClosing={onOpenClosing} />
+      )}
       {mode === 'quick' ? (
         <>
           {!quickCaptureEnabled(profile) && (
@@ -1930,7 +1949,12 @@ export function GradesPanel({
             </div>
           )}
           {profile.quickCapture.matrix && (
-            <QuickGradeMatrix key={`${course.id}:${period}`} course={course} period={period} />
+            <QuickGradeMatrix
+              key={`${course.id}:${period}`}
+              course={course}
+              period={period}
+              onOpenClosing={onOpenClosing}
+            />
           )}
           {profile.quickCapture.categoryNotes && (
             <div className="panel quick-capture-menu">
@@ -1970,13 +1994,15 @@ export function GradesPanel({
             </div>
           )}
           {profile.quickCapture.categoryNotes && quickCapture && (
-            <PeriodEvaluationPanel
-              courses={[course]}
-              period={period}
-              captureType={quickCapture}
-              sameCategoryActivityCount={sameCategoryActivityCount}
-              onOpenPlan={onOpenPlan}
-            />
+            <fieldset className="bare-fieldset" disabled={Boolean(locked)}>
+              <PeriodEvaluationPanel
+                courses={[course]}
+                period={period}
+                captureType={quickCapture}
+                sameCategoryActivityCount={sameCategoryActivityCount}
+                onOpenPlan={onOpenPlan}
+              />
+            </fieldset>
           )}
         </>
       ) : (
@@ -2093,6 +2119,7 @@ export function GradesPanel({
                   key={id + gradesView.activity.revision}
                   initial={gradesView}
                   course={course}
+                  locked={Boolean(locked)}
                   onOpenActivities={onOpenActivities}
                   onConfigureActivity={onConfigureActivity}
                   onChange={onChange}
@@ -2110,11 +2137,14 @@ export function GradesPanel({
 function GradeCapture({
   initial,
   course,
+  locked,
   onConfigureActivity,
   onChange,
 }: {
   initial: GradesView;
   course: Course;
+  /** De un período cerrado: se consulta, pero no se cambia. */
+  locked: boolean;
   onOpenActivities: () => void;
   onConfigureActivity: (activityId: string, courseId: string) => void;
   onChange?: () => void;
@@ -2470,7 +2500,7 @@ function GradeCapture({
             )}
           </div>
         </div>
-        <fieldset disabled={saving} className="bare-fieldset">
+        <fieldset disabled={saving || locked} className="bare-fieldset">
           {activity.scoringMode !== 'points' && gradeLayout === 'student' ? (
             (() => {
               const listRows = visibleRows.length ? visibleRows : draft.value;
@@ -2966,12 +2996,16 @@ function GradeCapture({
           )}
         </fieldset>
       </section>
-      <div className="save-bar">
+      <div className="save-bar" hidden={locked}>
         <span>
           Una actividad para {course.code}; este guardado incluye las {draft.value.length} filas de
           la lista. Los cambios se aplican únicamente a <strong>{activity.title}</strong>.
         </span>
-        <button className="button primary" onClick={save} disabled={saving || draft.stale}>
+        <button
+          className="button primary"
+          onClick={save}
+          disabled={saving || locked || draft.stale}
+        >
           {saving ? <LoaderCircle className="spin" size={17} /> : <Save size={17} />}{' '}
           {saving ? 'Guardando…' : 'Guardar notas del curso'}
         </button>

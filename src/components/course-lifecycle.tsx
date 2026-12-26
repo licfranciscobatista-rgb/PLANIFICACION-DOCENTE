@@ -129,7 +129,9 @@ function Verified({ doc }: { doc: Doc }) {
           <Download size={15} /> PDF para firmar
         </a>
       </div>
-      <pre className="cycle-text">{doc.markdownContent}</pre>
+      <pre className="cycle-text" tabIndex={0} role="region" aria-label="Texto del acta">
+        {doc.markdownContent}
+      </pre>
       <p className="cycle-hash">
         SHA-256 verificado · {doc.sha256}
         {doc.integritySignature?.startsWith('hmac:') ? ' · HMAC verificado' : ''}
@@ -477,7 +479,14 @@ export function LifecycleActions({
                           )}
                         </div>
                       )}
-                      <pre className="cycle-text">{review.document.markdownContent}</pre>
+                      <pre
+                        className="cycle-text"
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Texto del acta"
+                      >
+                        {review.document.markdownContent}
+                      </pre>
                       {(review.pending > 0 || !review.active) && !freeClose ? (
                         <p>
                           Completa la matrícula y las notas antes de cerrar, o activa «Cierre

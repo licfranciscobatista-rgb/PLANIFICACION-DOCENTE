@@ -20,6 +20,7 @@ export async function bootstrap(service: RegistroService, ownerId: string): Prom
     activityResult,
     teacherProfile,
     activityDatesResult,
+    closedDatesResult,
   ] = await Promise.all([
     service.db.query(
       'SELECT id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile,school_year,closed_periods,COALESCE(archived,false) AS archived,archived_at::text AS archived_at,created_at::date::text AS created_date FROM courses WHERE owner_id=$1 ORDER BY code',
@@ -45,6 +46,14 @@ export async function bootstrap(service: RegistroService, ownerId: string): Prom
        FROM class_sessions s
        WHERE s.owner_id=$1 AND EXISTS (SELECT 1 FROM attendance a WHERE a.owner_id=s.owner_id AND a.session_id=s.id)
        GROUP BY s.course_id`,
+      [ownerId],
+    ),
+    service.db.query<{ course_id: string; period: string; start_date: string; end_date: string }>(
+      `SELECT course_id,period,config->>'startDate' AS start_date,config->>'endDate' AS end_date FROM (
+         SELECT c.id AS course_id,e.period,coalesce(k.plan,e.config) AS config FROM courses c
+         JOIN evaluation_plans e ON e.owner_id=c.owner_id AND e.period=ANY(c.closed_periods)
+         LEFT JOIN course_closed_rules k ON k.owner_id=c.owner_id AND k.course_id=c.id AND k.period=e.period
+         WHERE c.owner_id=$1) closed ORDER BY period`,
       [ownerId],
     ),
   ]);
@@ -88,6 +97,13 @@ export async function bootstrap(service: RegistroService, ownerId: string): Prom
       evaluationProfile: parsedProfile?.success ? parsedProfile.data : null,
       schoolYear: str(row.school_year),
       closedPeriods: row.closed_periods as string[],
+      closedRanges: closedDatesResult.rows
+        .filter((range) => range.course_id === id)
+        .map(({ period, start_date, end_date }) => ({
+          period,
+          startDate: start_date,
+          endDate: end_date,
+        })),
       archived,
       archivedAt: str(row.archived_at) || null,
       lastActivityDate,

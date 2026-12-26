@@ -93,7 +93,7 @@ export function failure(error: unknown, context: string, fallback: string) {
   if (error instanceof Error && /COURSE_LOCKED|PERIOD_LOCKED/.test(error.message))
     return answer(
       409,
-      'El curso o el período está protegido. Revisa el cierre en Administrar cursos.',
+      'El curso o el período está protegido. Revisa el cierre en Ajustes avanzados.',
     );
   if (error instanceof AppError) return answer(error.status, error.message, error.code);
   if (error instanceof AccessError) return answer(error.status, error.message);

@@ -487,3 +487,84 @@ dialog.popup {
 .popup::backdrop {
   background: #071724aa;
 }
+
+/* Un botón sube 1 px bajo el ratón. Sin esta franja, el puntero en su borde inferior deja de tocarlo
+   al subir, el botón baja y vuelve a empezar: parpadea y cuesta pulsarlo. */
+.button {
+  position: relative;
+}
+.button:not(:disabled):hover::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .button,
+    .course-card,
+    .metric-interactive,
+    .grade-chooser-card,
+    .activity-flow-primary,
+    .student-shortcut,
+    .student-period-card,
+    .course-config-course-tabs button,
+    .course-config-period-tabs button
+  ):hover {
+    transform: none !important;
+  }
+}
+
+/* Selector de curso: con muchas secciones ocupa varias filas y en el teléfono se desliza. Antes, los
+   últimos cursos quedaban fuera de la pantalla y no se podían elegir. */
+.course-tabs {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.course-tabs button {
+  flex: none;
+}
+@media (max-width: 800px) {
+  .course-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+}
+
+/* En un período cerrado no hay nada que guardar. */
+.save-bar[hidden] {
+  display: none;
+}
+/* La barra de guardar queda fija abajo. En el teléfono se reduce a lo necesario: antes cubría casi una
+   quinta parte de la pantalla y dejaba ver muy pocos estudiantes. */
+@media (max-width: 800px) {
+  .save-bar {
+    bottom: 8px;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .save-bar > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .save-bar small {
+    display: none;
+  }
+  .save-bar .toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .save-bar .button {
+    min-height: 38px;
+    padding: 7px 12px;
+    white-space: nowrap;
+  }
+}
+
+/* Contraste mínimo de la unidad que acompaña a una cifra («20 puntos»). */
+.metric strong small {
+  color: var(--muted);
+}

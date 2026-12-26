@@ -97,19 +97,17 @@ export async function listRecyclableCourses(
       [ownerIds],
     ),
     service.db.query(
-      'SELECT id,course_id,number,name,active FROM students WHERE owner_id = ANY($1::text[]) ORDER BY course_id,number,id',
+      'SELECT id,course_id,external_id,number,name,active FROM students WHERE owner_id = ANY($1::text[]) ORDER BY course_id,number,id',
       [ownerIds],
     ),
   ]);
-  const byCourse = new Map<
-    string,
-    { id: string; number: number; name: string; active: boolean }[]
-  >();
+  const byCourse = new Map<string, RecyclableCourse['students']>();
   for (const row of studentRows.rows) {
     const cid = str(row.course_id);
     const list = byCourse.get(cid) ?? [];
     list.push({
       id: str(row.id),
+      externalId: str(row.external_id),
       number: Number(row.number),
       name: str(row.name),
       active: Boolean(row.active),

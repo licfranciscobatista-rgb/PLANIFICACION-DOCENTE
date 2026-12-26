@@ -4,13 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus, Save } from 'lucide-react';
 import { errorText, formatDate, useRemote } from '@/lib/client';
 import { saveCapture, useWithPending } from '@/lib/capture-queue';
+import { lockedPeriod } from '@/lib/course-lock';
 import { attendanceWithPending, sessionTarget } from '@/lib/outbox';
-import type {
-  AttendanceView,
-  Course,
-  EvaluationPlan,
-  TeacherTimetable,
-} from '@/lib/model';
+import type { AttendanceView, Course, EvaluationPlan, TeacherTimetable } from '@/lib/model';
+import LockNotice from './lock-notice';
 
 type Rating = { participation: number | null; behavior: number | null; discipline: number | null };
 // Comportamiento y disciplina se valoran juntos; disciplina guarda el mismo valor.
@@ -34,12 +31,14 @@ export default function ParticipationCards({
   today,
   initialCourseId,
   onOpenAttendance,
+  onOpenClosing,
 }: {
   courses: Course[];
   plan: EvaluationPlan;
   today: string;
   initialCourseId?: string;
   onOpenAttendance: (courseId: string) => void;
+  onOpenClosing: () => void;
 }) {
   const [courseId, setCourseId] = useState(initialCourseId || courses[0]?.id || '');
   const [date, setDate] = useState(today);
@@ -93,13 +92,21 @@ export default function ParticipationCards({
 
   const session = view.data?.session;
   const confirmed = session?.status === 'impartida' && Boolean(session.id);
-  const eligible = (view.data?.rows ?? []).filter((row) => row.status === 'P' || row.status === 'T');
+  const eligible = (view.data?.rows ?? []).filter(
+    (row) => row.status === 'P' || row.status === 'T',
+  );
   const others = (view.data?.rows ?? []).length - eligible.length;
   const future = date > today;
+  const course = courses.find((item) => item.id === courseId);
+  const locked = course ? lockedPeriod(course, { date }) : null;
 
   const change = (studentId: string, key: keyof Rating, delta: number) => {
     setRatings((current) => {
-      const rating = current[studentId] ?? { participation: null, behavior: null, discipline: null };
+      const rating = current[studentId] ?? {
+        participation: null,
+        behavior: null,
+        discipline: null,
+      };
       const base = rating[key] ?? (delta > 0 ? max - 1 : max + 1);
       const value = Math.min(max, Math.max(0, base + delta));
       return { ...current, [studentId]: { ...rating, [key]: value } };
@@ -111,7 +118,11 @@ export default function ParticipationCards({
     setRatings((current) => {
       const next = { ...current };
       for (const row of eligible) {
-        const rating = next[row.studentId] ?? { participation: null, behavior: null, discipline: null };
+        const rating = next[row.studentId] ?? {
+          participation: null,
+          behavior: null,
+          discipline: null,
+        };
         next[row.studentId] = {
           participation: rating.participation ?? max,
           behavior: rating.behavior ?? max,
@@ -129,7 +140,6 @@ export default function ParticipationCards({
     setError(null);
     setMessage(null);
     try {
-      const course = courses.find((item) => item.id === courseId);
       const rows = eligible.map((row) => ({
         studentId: row.studentId,
         participation: ratings[row.studentId]?.participation ?? null,
@@ -172,7 +182,11 @@ export default function ParticipationCards({
   }
 
   const rated = eligible.filter((row) =>
-    FIELDS.every((field) => ratings[row.studentId]?.[field.key] !== null && ratings[row.studentId]?.[field.key] !== undefined),
+    FIELDS.every(
+      (field) =>
+        ratings[row.studentId]?.[field.key] !== null &&
+        ratings[row.studentId]?.[field.key] !== undefined,
+    ),
   ).length;
 
   return (
@@ -230,6 +244,9 @@ export default function ParticipationCards({
         </p>
       )}
 
+      {locked && (
+        <LockNotice period={locked} courseCode={course!.code} onOpenClosing={onOpenClosing} />
+      )}
       {view.loading && !view.data ? (
         <p className="muted">Cargando la lista…</p>
       ) : view.error ? (
@@ -246,12 +263,16 @@ export default function ParticipationCards({
             Primero confirma la asistencia de este curso, fecha y bloque. Después vuelve aquí para
             valorar a los presentes.
           </p>
-          <button type="button" className="button primary" onClick={() => onOpenAttendance(courseId)}>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => onOpenAttendance(courseId)}
+          >
             Ir a la asistencia
           </button>
         </div>
       ) : (
-        <>
+        <fieldset className="bare-fieldset" disabled={Boolean(locked)}>
           <div className="participation-toolbar">
             <span>
               <strong>{rated}</strong> de {eligible.length} estudiantes valorados
@@ -321,7 +342,7 @@ export default function ParticipationCards({
               );
             })}
           </ul>
-        </>
+        </fieldset>
       )}
     </div>
   );

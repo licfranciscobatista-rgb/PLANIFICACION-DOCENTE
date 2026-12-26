@@ -30,6 +30,8 @@ export default function PlanPanel({
         }
       : structuredClone(plan),
   );
+  /** El plan guardado del que salió este borrador; null si el período todavía no existe. */
+  const [base, setBase] = useState<EvaluationPlan | null>(targetPeriod ? null : plan);
   const [editing, setEditing] = useState(Boolean(targetPeriod));
   const [planMode, setPlanMode] = useState<'simple' | 'advanced'>('simple');
   const [saving, setSaving] = useState(false);
@@ -57,8 +59,9 @@ export default function PlanPanel({
     setError('');
     setSaved('');
     try {
-      const stored = await apiPost<EvaluationPlan>('plan', draft);
+      const stored = await apiPost<EvaluationPlan>('plan', { ...draft, base });
       setDraft(stored);
+      setBase(stored);
       setEditing(false);
       await onChange();
       setSaved('Plan guardado. Los informes se calcularán con estas reglas.');
