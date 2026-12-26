@@ -18,6 +18,7 @@ import { downloadJson, useRemote } from '@/lib/client';
 import type { Course, CourseCompetencySummary, EvaluationPlan, StudentReport } from '@/lib/model';
 import { EVIDENCE_LABELS, PERIOD_GRADE_LABELS, profileChangesGrade } from '@/lib/profile-grade';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import { plural } from './plural';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number | null) =>
@@ -93,7 +94,7 @@ function CompetencySummary({
       )}
       {loading && !summary && <div className="loading-state">Calculando el resumen del curso…</div>}
       {summary && (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" aria-label="Resumen por competencia" tabIndex={0}>
           <table className="data-table competency-matrix">
             <caption>
               {summary.course.code}, {summary.period}. Valores en puntos obtenidos / posibles.
@@ -121,7 +122,9 @@ function CompetencySummary({
                           ? `${formatNumber(item.points)} / ${formatNumber(item.possible)}`
                           : '—'}
                         {item?.pending ? (
-                          <small className="cell-description">{item.pending} pendiente(s)</small>
+                          <small className="cell-description">
+                            {plural(item.pending, 'pendiente')}
+                          </small>
                         ) : null}
                       </td>
                     );
@@ -325,7 +328,12 @@ function StudentReportPanel({
                 Las categorías y actividades anteriores se conservan como respaldo; no se suman otra
                 vez.
               </p>
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                role="region"
+                aria-label="Cuatro partes de 25"
+                tabIndex={0}
+              >
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -389,7 +397,12 @@ function StudentReportPanel({
                   <strong>{report.directEvaluation.pending}</strong>
                 </div>
               </div>
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                role="region"
+                aria-label="Cuadro del período"
+                tabIndex={0}
+              >
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -461,7 +474,12 @@ function StudentReportPanel({
                     evaluación para calcular la nota por CE.
                   </div>
                 ) : (
-                  <div className="table-wrap">
+                  <div
+                    className="table-wrap"
+                    role="region"
+                    aria-label="Nota por competencia específica"
+                    tabIndex={0}
+                  >
                     <table className="data-table">
                       <thead>
                         <tr>
@@ -502,7 +520,12 @@ function StudentReportPanel({
                   </div>
                 ))}
               {report.profileGrade.competencies && (
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  aria-label="Nota por competencia"
+                  tabIndex={0}
+                >
                   <table className="data-table">
                     <thead>
                       <tr>
@@ -580,8 +603,12 @@ function StudentReportPanel({
                       : `${formatNumber(report.attendance.percent)} %`}
                   </strong>
                   <small>
-                    {report.attendance.sessions} sesiones, {report.attendance.pending} registros
-                    pendientes
+                    {plural(report.attendance.sessions, 'sesión', 'sesiones')},{' '}
+                    {plural(
+                      report.attendance.pending,
+                      'registro pendiente',
+                      'registros pendientes',
+                    )}
                   </small>
                 </div>
               </div>
@@ -716,7 +743,12 @@ function StudentReportPanel({
                 Todavía no hay valoraciones diarias en sesiones impartidas.
               </div>
             )}
-            <div className="table-wrap">
+            <div
+              className="table-wrap"
+              role="region"
+              aria-label="Detalle diario de participación y conducta"
+              tabIndex={0}
+            >
               <table className="data-table">
                 <caption>Detalle diario que alimenta los puntos del período</caption>
                 <thead>
@@ -795,7 +827,12 @@ function StudentReportPanel({
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                role="region"
+                aria-label="Cálculo de cada categoría"
+                tabIndex={0}
+              >
                 <table className="data-table">
                   <caption>Cálculo de cada categoría</caption>
                   <thead>
@@ -853,7 +890,12 @@ function StudentReportPanel({
           )}
           <section className="panel" aria-labelledby="activity-report-title">
             <h3 id="activity-report-title">Actividades y calificaciones</h3>
-            <div className="table-wrap">
+            <div
+              className="table-wrap"
+              role="region"
+              aria-label="Actividades y calificaciones"
+              tabIndex={0}
+            >
               <table className="data-table">
                 <caption>
                   Calificaciones originales del estudiante, sin convertir vacíos en ceros

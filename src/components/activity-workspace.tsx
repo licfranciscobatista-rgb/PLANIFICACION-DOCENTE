@@ -59,6 +59,8 @@ import {
 } from '@/lib/evaluation-profile';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import { ACTIVITY_CATEGORY_LABELS } from '@/lib/activity-labels';
+import { plural, pluralWord } from './plural';
+import { useDialogFocus } from './use-dialog-focus';
 
 type Section = 'all' | 'criteria' | 'indicators' | 'sequence';
 type LevelDraft = { label: string; points: number; description: string };
@@ -1243,7 +1245,7 @@ export function ActivityWorkspace({
       setSequenceMode('review');
       setSequenceNotice(
         proposed.length
-          ? `Extraje ${proposed.length} actividades y ${importedIndicators.length} indicadores. Revisa solo el nombre y el contenido de cada actividad; los indicadores se administran aparte y no se asignan a una evaluación todavía.`
+          ? `Extraje ${plural(proposed.length, 'actividad', 'actividades')} y ${plural(importedIndicators.length, 'indicador', 'indicadores')}. Revisa solo el nombre y el contenido de cada actividad; los indicadores se administran aparte y no se asignan a una evaluación todavía.`
           : 'Extraje el texto. No detecté encabezados numerados con suficiente confianza; añade las actividades manualmente y conserva el texto como referencia.',
       );
     } catch (error) {
@@ -1704,7 +1706,7 @@ export function ActivityWorkspace({
                 </div>
                 <span>
                   {sequenceDraft.activePlanningPeriod
-                    ? `${sequenceDraft.activities.filter((item) => assignedPeriods(sequenceDraft, item).includes(sequenceDraft.activePlanningPeriod!)).length} actividades en ${sequenceDraft.activePlanningPeriod}`
+                    ? `${plural(sequenceDraft.activities.filter((item) => assignedPeriods(sequenceDraft, item).includes(sequenceDraft.activePlanningPeriod!)).length, 'actividad', 'actividades')} en ${sequenceDraft.activePlanningPeriod}`
                     : 'Selecciona P1–P4'}
                 </span>
               </div>
@@ -1769,7 +1771,7 @@ export function ActivityWorkspace({
                               ? 'Lista seleccionada'
                               : 'Abrir lista'}
                           </span>
-                          <small>{count} actividades asignadas</small>
+                          <small>{plural(count, 'actividad asignada', 'actividades asignadas')}</small>
                         </button>
                       );
                     })}
@@ -1943,7 +1945,8 @@ export function ActivityWorkspace({
           setError={setActivityError}
           onClose={() => {
             setShowEvaluation(null);
-            void onChange();
+            // Sin guardar no cambió nada. Solo tras un guardado fallido conviene traer lo último.
+            if (activityError) void onChange();
           }}
           onSaved={async () => {
             await onChange();
@@ -2006,6 +2009,7 @@ function SequenceAssignmentPicker({
   async function save() {
     if (await onSave()) onClose();
   }
+  const dialog = useDialogFocus<HTMLElement>(onClose, busy);
   return (
     <div
       className="modal-backdrop"
@@ -2016,6 +2020,8 @@ function SequenceAssignmentPicker({
     >
       <section
         className="drawer sequence-assignment-picker"
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="sequence-assignment-title"
@@ -2066,8 +2072,9 @@ function SequenceAssignmentPicker({
                   <strong>{item.title}</strong>
                   <p>{item.description || item.theme || 'Sin descripción de contenido.'}</p>
                   <small>
-                    {item.indicatorIds.length} indicadores, {criterionCount} criterios fuente
-                    {item.plannedPoints ? `, ${item.plannedPoints} puntos previstos` : ''}
+                    {plural(item.indicatorIds.length, 'indicador', 'indicadores')},{' '}
+                    {plural(criterionCount, 'criterio')} fuente
+                    {item.plannedPoints ? `, ${plural(item.plannedPoints, 'punto previsto', 'puntos previstos')}` : ''}
                   </small>
                   {periods.length > 0 && <small>En las listas: {periods.join(', ')}</small>}
                 </div>
@@ -2906,7 +2913,7 @@ function CriteriaSection({
     try {
       const result = await onImport(filePreview.criteria);
       setFileNotice(
-        `${result.imported} criterios importados; ${result.unchanged} ya estaban iguales en el catálogo.`,
+        `${plural(result.imported, 'criterio importado', 'criterios importados')}; ${result.unchanged} ya ${pluralWord(result.unchanged, 'estaba igual', 'estaban iguales')} en el catálogo.`,
       );
       setFilePreview(null);
     } catch (error) {
@@ -2996,7 +3003,7 @@ function CriteriaSection({
                         : filePreview.visibility === 'veryHidden'
                           ? 'muy oculta'
                           : 'oculta'},{' '}
-                     {filePreview.criteria.length} criterios
+                     {plural(filePreview.criteria.length, 'criterio')}
                     </p>
                   </div>
                   <details>
@@ -3035,7 +3042,7 @@ function CriteriaSection({
                       onClick={() => void saveWorkbookImport()}
                     >
                       {fileBusy ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}{' '}
-                      Importar {filePreview.criteria.length} criterios
+                      Importar {plural(filePreview.criteria.length, 'criterio')}
                     </button>
                   </div>
                 </div>
@@ -3137,7 +3144,7 @@ function CriteriaSection({
                 <div className="table-toolbar">
                   <div>
                     <h3>{item.label}</h3>
-                    <p className="muted">{item.levels.length} niveles de desempeño</p>
+                    <p className="muted">{plural(item.levels.length, 'nivel', 'niveles')} de desempeño</p>
                   </div>
                   {adminOpen && (
                     <div className="toolbar">
@@ -3683,6 +3690,7 @@ function ActivityDrawer({
       return;
     onClose();
   };
+  const dialog = useDialogFocus<HTMLElement>(close, busy);
 
   return (
     <div
@@ -3694,6 +3702,8 @@ function ActivityDrawer({
     >
       <section
         className="drawer activity-drawer compact-activity-drawer workflow-fullscreen activity-design-workspace"
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-activity-title"
@@ -4192,7 +4202,7 @@ function ActivityDrawer({
                     <strong>{linkedSequence.assessmentInstrument.title}</strong>
                     <span>
                       {linkedSequence.assessmentInstrument.scoringNote ||
-                        `${sourceLabels.length} criterios extraídos del anexo.`}
+                        `${plural(sourceLabels.length, 'criterio extraído', 'criterios extraídos')} del anexo.`}
                     </span>
                     {linkedSequence.assessmentInstrument.relatedIndicatorText && (
                       <small>
@@ -4277,7 +4287,7 @@ function ActivityDrawer({
                 )}
                 <div className="activity-design-criterion-toolbar">
                   <div>
-                    <strong>{activeCriteria.length} criterios incluidos</strong>
+                    <strong>{plural(activeCriteria.length, 'criterio incluido', 'criterios incluidos')}</strong>
                     <small>
                       Al calificar solo aparecerán los criterios de esta matriz. La suma termina en{' '}
                       {max} puntos.
@@ -4660,7 +4670,7 @@ function ActivityList({
           </p>
         </div>
         <span className="pill">
-          {activities.length} evaluaciones, {plannedActivities.length} por preparar
+          {plural(activities.length, 'evaluación', 'evaluaciones')}, {plannedActivities.length} por preparar
         </span>
       </div>
       {gradingError && (
@@ -5347,6 +5357,7 @@ function EvaluationDrawer({
                         : !allocationsValid
                           ? 'Revisa los valores de los criterios para completar la distribución de la actividad.'
                           : null;
+  const dialog = useDialogFocus<HTMLElement>(onClose, busy);
   return (
     <div
       className="modal-backdrop workflow-fullscreen-backdrop"
@@ -5357,6 +5368,8 @@ function EvaluationDrawer({
     >
       <section
         className="drawer evaluation-drawer workflow-fullscreen"
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="evaluation-title"
@@ -5479,7 +5492,7 @@ function EvaluationDrawer({
             <div>
               <strong>
                 Esta actividad está guardada con puntos directos, aunque la secuencia contiene{' '}
-                {sourceCriteria.length} criterios.
+                {plural(sourceCriteria.length, 'criterio')}.
               </strong>
               <span>
                 Si quieres que aparezcan la competencia, el indicador y los niveles
@@ -5597,7 +5610,8 @@ function EvaluationDrawer({
             {canUseSourceRubric && (
               <div className="notice source-criteria-ready">
                 <strong>
-                  {sourceRubricDraft.length} criterios de la secuencia están listos para esta
+                  {plural(sourceRubricDraft.length, 'criterio')} de la secuencia{' '}
+                  {pluralWord(sourceRubricDraft.length, 'está listo', 'están listos')} para esta
                   actividad.
                 </strong>{' '}
                 Puedes editar sus descriptores y asignar los puntos antes de guardar.

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { Check, ClipboardPaste, LoaderCircle, Plus, Save, Tag, Trash2, X } from 'lucide-react';
+import { plural } from './plural';
 import type { ActivityCategoryKey, Course } from '@/lib/model';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
@@ -370,7 +371,7 @@ export function QuickGradeMatrix({
         body,
       );
       setMessage(
-        `“${result.title}” quedó vinculado a ${categoryNames[result.category] ?? result.category} para ${result.savedRows} estudiantes. El puntaje de la parte no se cuenta dos veces.`,
+        `“${result.title}” quedó vinculado a ${categoryNames[result.category] ?? result.category} para ${plural(result.savedRows, 'estudiante')}. El puntaje de la parte no se cuenta dos veces.`,
       );
       setResolveColumn('');
       remote.reload();
@@ -1134,7 +1135,7 @@ export function QuickGradeMatrix({
                               <td>
                                 <strong>{fmt(total)}</strong>
                                 <small>
-                                  {completed}/{batch.columns.length} notas
+                                  {completed}/{plural(batch.columns.length, 'nota')}
                                 </small>
                               </td>
                             </tr>

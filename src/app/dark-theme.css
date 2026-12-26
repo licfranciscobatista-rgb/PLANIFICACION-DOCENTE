@@ -888,6 +888,13 @@ html[data-theme='dark'] .workflow-fullscreen .evaluation-section {
   background: #192327;
   border-color: #354449;
 }
+html[data-theme='dark'] .workflow-fullscreen .evaluation-section h3 {
+  color: #c5e1d7;
+}
+html[data-theme='dark'] .workflow-fullscreen .evaluation-allocation {
+  background: #202d31;
+  border-color: #354449;
+}
 html[data-theme='dark'] .workflow-fullscreen .criterion-level {
   background: #202d31;
   border-color: #354449;

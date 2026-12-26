@@ -13,6 +13,7 @@ import {
   type SchoolShiftKey,
 } from '@/lib/minerd';
 import { apiPost, errorText } from '@/lib/client';
+import { plural } from './plural';
 
 export default function CourseConfigurationPanel({
   courses,
@@ -152,7 +153,7 @@ export default function CourseConfigurationPanel({
             <p className="eyebrow">Cursos creados</p>
             <h2>Selecciona un curso</h2>
           </div>
-          <span className="pill">{courses.length} cursos</span>
+          <span className="pill">{plural(courses.length, 'curso')}</span>
         </div>
         <div className="course-config-course-tabs" role="tablist" aria-label="Cursos">
           {courses.map((item) => {
@@ -192,8 +193,12 @@ export default function CourseConfigurationPanel({
               </p>
             </div>
             <span className="pill">
-              <UsersRound size={14} /> {course.students.filter((student) => student.active).length}{' '}
-              estudiantes activos
+              <UsersRound size={14} />{' '}
+              {plural(
+                course.students.filter((student) => student.active).length,
+                'estudiante activo',
+                'estudiantes activos',
+              )}
             </span>
           </header>
 

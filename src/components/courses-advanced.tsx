@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { plural } from './plural';
 import { ArrowLeft, Clock3, CopyCheck, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { apiGet, apiPost, errorText, useRemote } from '@/lib/client';
 import {
@@ -142,7 +143,7 @@ export default function CoursesAdvancedPanel({
         recycledStudents,
       });
       setRecycleSuccess(
-        `Curso ${created.code} creado con ${recycledStudents.length} estudiantes reciclados (sin notas ni asistencias viejas).`,
+        `Curso ${created.code} creado con ${plural(recycledStudents.length, 'estudiante reciclado', 'estudiantes reciclados')} (sin notas ni asistencias viejas).`,
       );
       setSourceCourseId('');
       setSelectedStudentIds({});
@@ -205,13 +206,13 @@ export default function CoursesAdvancedPanel({
                 <div className="course-overview-head">
                   <span className="course-code-badge">{course.code}</span>
                   <span className="pill-badge warning">
-                    <ShieldAlert size={13} /> Inactivo · {course.inactiveDays ?? 20} días
+                    <ShieldAlert size={13} /> Inactivo · {plural(course.inactiveDays ?? 20, 'día')}
                   </span>
                 </div>
                 <h3>{course.name}</h3>
                 <p className="muted-copy">
                   Último movimiento: {course.lastActivityDate || 'Sin registros'} ·{' '}
-                  {course.students.length} estudiantes
+                  {plural(course.students.length, 'estudiante')}
                 </p>
                 <LifecycleActions
                   course={course}
@@ -258,8 +259,9 @@ export default function CoursesAdvancedPanel({
                 <option value="">Selecciona un curso...</option>
                 {recyclable.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.schoolYear} · {item.code} — {item.name} ({item.students.length}{' '}
-                    estudiantes{item.archived ? ', archivado' : ''})
+                    {item.schoolYear} · {item.code} — {item.name} (
+                    {plural(item.students.length, 'estudiante')}
+                    {item.archived ? ', archivado' : ''})
                   </option>
                 ))}
               </select>
@@ -413,7 +415,7 @@ export default function CoursesAdvancedPanel({
                 </div>
                 <h3>{course.name}</h3>
                 <p className="muted-copy">
-                  {course.students.length} estudiantes · {year}
+                  {plural(course.students.length, 'estudiante')} · {year}
                 </p>
                 <LifecycleActions
                   course={course}

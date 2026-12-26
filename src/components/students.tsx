@@ -7,6 +7,7 @@ import { CalendarCheck2, Check, FileSpreadsheet, LoaderCircle } from 'lucide-rea
 import { apiPost, downloadJson } from '@/lib/client';
 import type { Course, RosterRow } from '@/lib/model';
 import { isGeneratedStudentId } from '@/lib/student-profile';
+import { plural, pluralWord } from './plural';
 
 type RosterWorkbookReview = {
   fileName: string;
@@ -112,7 +113,7 @@ export function RosterWorkbookImportPanel({
         };
       };
       setSuccess(
-        `Se guardaron ${result.result.students} estudiantes en ${result.result.courses.length} cursos. La operación fue atómica; ningún registro anterior se eliminó.`,
+        `${pluralWord(result.result.students, 'Se guardó', 'Se guardaron')} ${plural(result.result.students, 'estudiante')} en ${plural(result.result.courses.length, 'curso')}. La operación fue atómica; ningún registro anterior se eliminó.`,
       );
       setPreview(null);
       setFile(null);
@@ -155,8 +156,11 @@ export function RosterWorkbookImportPanel({
             <FileSpreadsheet size={18} /> Importar o actualizar listas
           </h2>
           <p>
-            {courses.length} cursos, {studentCount} estudiantes cargados
-            {incompleteCount ? `, ${incompleteCount} listas pendientes` : ''}
+            {plural(courses.length, 'curso')},{' '}
+            {plural(studentCount, 'estudiante cargado', 'estudiantes cargados')}
+            {incompleteCount
+              ? `, ${plural(incompleteCount, 'lista pendiente', 'listas pendientes')}`
+              : ''}
           </p>
         </div>
         <span className="button secondary">{importOpen ? 'Cerrar' : 'Importar listas'}</span>
@@ -216,8 +220,11 @@ export function RosterWorkbookImportPanel({
                 <h3>Revisión antes de guardar</h3>
                 <p className="muted">
                   {preview.fileName},{' '}
-                  {preview.parsed.courses.reduce((sum, course) => sum + course.rows.length, 0)}{' '}
-                  estudiantes detectados
+                  {plural(
+                    preview.parsed.courses.reduce((sum, course) => sum + course.rows.length, 0),
+                    'estudiante detectado',
+                    'estudiantes detectados',
+                  )}
                 </p>
               </div>
               <span className={'pill ' + (canImport ? '' : 'provisional')}>
@@ -251,7 +258,7 @@ export function RosterWorkbookImportPanel({
                   <details className="roster-workbook-course" key={item.courseCode}>
                     <summary>
                       <strong>{item.courseCode}</strong>
-                      <span>{item.rows.length} estudiantes</span>
+                      <span>{plural(item.rows.length, 'estudiante')}</span>
                       <small>
                         {stats
                           ? `${stats.added} nuevas, ${stats.updated} actualizaciones, ${stats.retained} anteriores conservados`
@@ -535,7 +542,7 @@ export default function StudentPanel({
           <p className="eyebrow">Lista e identidad</p>
           <h2 id="students-title">Estudiantes de {course.code}</h2>
           <p className="muted">
-            {students.length} estudiantes. Esta lista alimenta el registro diario y las
+            {plural(students.length, 'estudiante')}. Esta lista alimenta el registro diario y las
             calificaciones del curso.
           </p>
         </div>
@@ -658,8 +665,8 @@ export default function StudentPanel({
               <div>
                 <h4>Revisión antes de guardar</h4>
                 <p>
-                  {parsed.rows.length} filas: {newRows} para añadir y {parsed.rows.length - newRows}{' '}
-                  para actualizar.
+                  {plural(parsed.rows.length, 'fila')}: {newRows} para añadir y{' '}
+                  {parsed.rows.length - newRows} para actualizar.
                 </p>
                 {previewErrors.length > 0 && (
                   <div className="notice error" role="alert">
@@ -710,7 +717,7 @@ export default function StudentPanel({
                   >
                     {busy
                       ? 'Guardando lista…'
-                      : `Aplicar ${parsed.rows.length} filas a ${course.code}`}
+                      : `Aplicar ${plural(parsed.rows.length, 'fila')} a ${course.code}`}
                   </button>
                   <button
                     className="button secondary"

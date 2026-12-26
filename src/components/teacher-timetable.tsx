@@ -277,7 +277,12 @@ export default function TeacherTimetablePanel({ courses }: { courses: Course[] }
                   clases
                 </span>
               </div>
-              <div className="teacher-bell-chips">
+              <div
+                className="teacher-bell-chips"
+                role="region"
+                aria-label="Horas de los bloques"
+                tabIndex={0}
+              >
                 {orderedBlocks.map((period) => (
                   <span key={period.block}>
                     <b>{period.block}</b>
