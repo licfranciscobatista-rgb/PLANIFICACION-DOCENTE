@@ -247,6 +247,66 @@ test('el servidor valida métodos y captura directa con las reglas de cada curso
   );
 });
 
+test('los exámenes conservan puntaje directo al crear, compartir y configurar una actividad', async () => {
+  const owner = 'minerd-exam-points-only';
+  const boot0 = await service.bootstrap(owner);
+  const period = boot0.plan.period as 'P1' | 'P2' | 'P3' | 'P4';
+  const course = await service.createCourse(owner, {
+    code: '5A-EX',
+    name: 'Quinto A',
+    educationLevel: 'primaria_c2',
+    gradeLevel: '5.º',
+    startDate: boot0.plan.startDate,
+    endDate: boot0.plan.endDate,
+  });
+  const examDraft = (scoringMode: 'points' | 'rubric') => ({
+    requestId: randomUUID(),
+    period,
+    category: 'exam' as const,
+    title: 'Prueba de unidad',
+    date: boot0.plan.startDate,
+    maxPoints: 20,
+    scoringMode,
+    competency: 'logico_matematica' as const,
+  });
+  const rejectedExamMethod = (error: unknown) =>
+    error instanceof AppError &&
+    error.code === 'EXAM_METHOD_REQUIRED' &&
+    /puntaje directo/.test(error.message);
+
+  await assert.rejects(
+    service.createActivity(owner, { ...examDraft('rubric'), courseId: course.id }),
+    rejectedExamMethod,
+  );
+  await assert.rejects(
+    service.createSharedActivity(owner, {
+      courseIds: [course.id],
+      activity: examDraft('rubric'),
+    }),
+    rejectedExamMethod,
+  );
+
+  const exam = await service.createActivity(owner, {
+    ...examDraft('points'),
+    courseId: course.id,
+  });
+  assert.equal(exam.scoringMode, 'points');
+  await assert.rejects(
+    service.configureActivityEvaluation(owner, {
+      requestId: randomUUID(),
+      activityId: exam.id,
+      revision: exam.revision,
+      scoringMode: 'rubric',
+      instrument: 'Rúbrica',
+      manualIndicators: [],
+      indicatorPoints: [],
+      rubric: [],
+      applyToActivityIds: [],
+    }),
+    rejectedExamMethod,
+  );
+});
+
 test('Técnico-Profesional pre-carga RA1-RA4, permite copiar lista entre asignaturas y actualizar cursos', async () => {
   const owner = 'minerd-tecnico-teacher';
   const boot0 = await service.bootstrap(owner);

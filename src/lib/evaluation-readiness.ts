@@ -10,7 +10,7 @@ import type { Activity } from './model';
 export function isActivityEvaluationReady(
   activity: Pick<
     Activity,
-    'scoringMode' | 'instrument' | 'rubric' | 'indicatorPoints' | 'evaluationConfigured'
+    'scoringMode' | 'category' | 'instrument' | 'rubric' | 'indicatorPoints' | 'evaluationConfigured'
   >,
 ): boolean {
   if (activity.scoringMode === 'rubric') {
@@ -19,7 +19,9 @@ export function isActivityEvaluationReady(
 
   if (activity.scoringMode === 'points')
     return (
-      activity.instrument.trim() === 'Puntaje directo' || activity.evaluationConfigured === true
+      activity.category === 'exam' ||
+      activity.instrument.trim() === 'Puntaje directo' ||
+      activity.evaluationConfigured === true
     );
 
   return activity.rubric.length > 0 && activity.evaluationConfigured === true;

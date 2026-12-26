@@ -1269,6 +1269,15 @@ export class RegistroService {
     });
   }
 
+  async plansForOwner(ownerId: string): Promise<EvaluationPlan[]> {
+    const rows = (
+      await this.db.query('SELECT config FROM evaluation_plans WHERE owner_id=$1 ORDER BY period', [
+        ownerId,
+      ])
+    ).rows;
+    return rows.map((row) => normalizedPlan(json(row.config, plan())));
+  }
+
   async bootstrap(ownerId: string): Promise<Bootstrap> {
     await this.ensureOwner(ownerId);
     const [
@@ -4752,6 +4761,12 @@ export class RegistroService {
     await this.ensureOwner(ownerId);
     const mode = v.scoringMode ?? 'points',
       criteria = v.rubric ?? [];
+    if (v.category === 'exam' && mode !== 'points')
+      throw new AppError(
+        400,
+        'Los exámenes se califican con puntaje directo.',
+        'EXAM_METHOD_REQUIRED',
+      );
     if (mode === 'points' && criteria.length)
       throw new AppError(400, 'Los puntos directos no utilizan criterios por niveles.');
     await this.requireAllowedMethod(ownerId, mode, [v.courseId]);
@@ -4951,7 +4966,13 @@ export class RegistroService {
     const first = parse(activitySchema, { ...v.activity, courseId: v.courseIds[0] });
     const mode = first.scoringMode ?? 'points',
       criteria = first.rubric ?? [];
-    if (mode !== 'rubric' && criteria.length)
+    if (first.category === 'exam' && mode !== 'points')
+      throw new AppError(
+        400,
+        'Los exámenes se califican con puntaje directo.',
+        'EXAM_METHOD_REQUIRED',
+      );
+    if (mode === 'points' && criteria.length)
       throw new AppError(400, 'Una actividad de puntos directos no utiliza criterios de rúbrica.');
     await this.requireAllowedMethod(ownerId, mode, v.courseIds);
     const sharedId = randomUUID();
@@ -4961,12 +4982,17 @@ export class RegistroService {
       { operation: 'activity.create.shared', courseIds: v.courseIds, activity: first },
       async (tx, operationId) => {
         const current = await this.currentPlan(ownerId, tx);
-        const sequence = (await this.curriculumSequence(ownerId, tx)) ?? current.sequence;
+        const targetPeriod = first.period ?? current.period;
+        const targetPlan =
+          targetPeriod === current.period
+            ? current
+            : await this.planForPeriod(ownerId, targetPeriod, tx);
+        const sequence = (await this.curriculumSequence(ownerId, tx)) ?? targetPlan.sequence;
         const linkedSequenceActivity = findLinkedSequenceActivity(
           sequence,
           first.sequenceActivityId,
           first.sequenceCode,
-          current.period,
+          targetPeriod,
         );
         if (first.sequenceActivityId && !linkedSequenceActivity)
           throw new AppError(
@@ -4977,7 +5003,7 @@ export class RegistroService {
         rejectUnscoredDiagnostic(linkedSequenceActivity);
         if (
           first.category === 'notebook' &&
-          (first.date < current.startDate || first.date > current.endDate)
+          (first.date < targetPlan.startDate || first.date > targetPlan.endDate)
         )
           throw new AppError(
             400,
@@ -4985,7 +5011,7 @@ export class RegistroService {
           );
         for (const courseId of v.courseIds) await this.requireCourse(ownerId, courseId, tx);
         const categoryCompetency =
-          current.categories.find((c) => c.key === first.category)?.competency ?? null;
+          targetPlan.categories.find((c) => c.key === first.category)?.competency ?? null;
         const activityCompetency =
           first.competency ?? categoryCompetency ?? defaultForCategory(first.category);
         const preparedCriteria = criteria.map((c) => ({
@@ -5008,7 +5034,7 @@ export class RegistroService {
           throw new AppError(400, 'Asigna una competencia a esta actividad de puntos directos.');
         if (
           first.category === 'notebook' &&
-          first.maxPoints !== (current.categories.find((c) => c.key === 'notebook')?.dailyMax ?? 2)
+          first.maxPoints !== (targetPlan.categories.find((c) => c.key === 'notebook')?.dailyMax ?? 2)
         )
           throw new AppError(
             400,
@@ -5036,7 +5062,7 @@ export class RegistroService {
               ownerId,
               courseId,
               sharedId,
-              current.period,
+              targetPeriod,
               first.category,
               first.title,
               first.date,
@@ -5047,7 +5073,7 @@ export class RegistroService {
               first.description ?? '',
               linkedSequenceActivity?.code ?? first.sequenceCode ?? '',
               linkedSequenceActivity?.id ?? null,
-              plannedPeriodForEvaluation(sequence, linkedSequenceActivity, current.period),
+              plannedPeriodForEvaluation(sequence, linkedSequenceActivity, targetPeriod),
               first.evidence ?? '',
               first.instrument ?? '',
               first.purpose ?? '',
@@ -5107,6 +5133,12 @@ export class RegistroService {
             409,
             'La actividad cambió desde que abriste esta configuración. Recarga y vuelve a revisarla.',
             'STALE_REVISION',
+          );
+        if (current.category === 'exam' && value.scoringMode !== 'points')
+          throw new AppError(
+            400,
+            'Los exámenes se califican con puntaje directo.',
+            'EXAM_METHOD_REQUIRED',
           );
         if (current.gradingStarted)
           throw new AppError(

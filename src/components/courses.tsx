@@ -1,7 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { ListChecks, LoaderCircle, Pencil, Plus, SlidersHorizontal, UsersRound } from 'lucide-react';
+import {
+  LayoutGrid,
+  List,
+  ListChecks,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  UsersRound,
+} from 'lucide-react';
 import { PERIOD_START } from '@/lib/model';
 import type { Course, ClosingMetadata, TeacherProfile } from '@/lib/model';
 import {
@@ -79,7 +89,52 @@ export default function CoursesPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [courseFilter, setCourseFilter] = useState<'active' | 'attention' | 'completed' | 'all'>(
+    'active',
+  );
+  const [courseQuery, setCourseQuery] = useState('');
+  const [courseSort, setCourseSort] = useState<'code' | 'recent'>('code');
+  const [courseView, setCourseView] = useState<'cards' | 'list'>('cards');
   const levelSpec = EDUCATION_LEVEL_SPECS[educationLevel];
+  const allTeacherCourses = [...courses, ...archivedCourses];
+  const isCompleted = (item: Course) =>
+    Boolean(item.archived || item.closedPeriods?.includes('ANUAL'));
+  const needsAttention = (item: Course) =>
+    !isCompleted(item) && (!item.students.length || item.isInactive);
+  const courseCounts = {
+    active: allTeacherCourses.filter((item) => !isCompleted(item)).length,
+    attention: allTeacherCourses.filter(needsAttention).length,
+    completed: allTeacherCourses.filter(isCompleted).length,
+    all: allTeacherCourses.length,
+  };
+  const visibleCourses = allTeacherCourses
+    .filter((item) => {
+      const completed = isCompleted(item);
+      const matchesFilter =
+        courseFilter === 'all' ||
+        (courseFilter === 'active' && !completed) ||
+        (courseFilter === 'attention' && needsAttention(item)) ||
+        (courseFilter === 'completed' && completed);
+      const searchable = [
+        item.code,
+        item.name,
+        item.subject,
+        item.gradeLevel,
+        item.section,
+        item.schoolYear,
+        item.students.map((student) => `${student.number} ${student.name}`).join(' '),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase();
+      return matchesFilter && searchable.includes(courseQuery.trim().toLocaleLowerCase());
+    })
+    .sort((a, b) =>
+      courseSort === 'recent'
+        ? (b.lastActivityDate ?? '').localeCompare(a.lastActivityDate ?? '') ||
+          a.code.localeCompare(b.code)
+        : a.code.localeCompare(b.code),
+    );
 
   function applySuggestedIdentity(
     nextLevel: EducationLevelKey,
@@ -432,16 +487,118 @@ export default function CoursesPanel({
           <div>
             <p className="eyebrow">Selección de curso</p>
             <h2>Tus cursos</h2>
-            <p className="muted">Cada curso con sus datos y su lista de estudiantes.</p>
+            <p className="muted">Encuentra el curso que necesitas preparar, atender o revisar.</p>
           </div>
-          <span className="pill">{courses.length} cursos</span>
+          <span className="pill">
+            {courseCounts.active} en funcionamiento · {courseCounts.completed} cerrados o archivados
+          </span>
         </div>
-        {courses.length ? (
-          <div className="course-manage-grid">
-            {courses.map((course) => {
+        {allTeacherCourses.length ? (
+          <>
+            <div className="course-manager-controls">
+              <div className="course-manager-filters" role="group" aria-label="Filtrar cursos">
+                {(
+                  [
+                    ['active', 'En funcionamiento'],
+                    ['attention', 'Requieren atención'],
+                    ['completed', 'Cerrados / archivados'],
+                    ['all', 'Todos'],
+                  ] as const
+                ).map(([filter, label]) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    className={courseFilter === filter ? 'selected' : ''}
+                    aria-pressed={courseFilter === filter}
+                    onClick={() => setCourseFilter(filter)}
+                  >
+                    {label} <span>{courseCounts[filter]}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="course-manager-tools">
+                <label className="course-manager-search">
+                  <Search size={16} aria-hidden="true" />
+                  <span className="sr-only">Buscar cursos</span>
+                  <input
+                    type="search"
+                    value={courseQuery}
+                    onChange={(event) => setCourseQuery(event.target.value)}
+                    placeholder="Código, curso, asignatura…"
+                    aria-label="Buscar por código, curso, asignatura o estudiante"
+                  />
+                </label>
+                <label className="course-manager-sort">
+                  <span>Ordenar</span>
+                  <select
+                    value={courseSort}
+                    onChange={(event) => setCourseSort(event.target.value as 'code' | 'recent')}
+                    aria-label="Ordenar cursos"
+                  >
+                    <option value="code">Código</option>
+                    <option value="recent">Última clase</option>
+                  </select>
+                </label>
+                <div className="course-manager-view" role="group" aria-label="Vista de cursos">
+                  <button
+                    type="button"
+                    aria-label="Vista de tarjetas"
+                    aria-pressed={courseView === 'cards'}
+                    className={courseView === 'cards' ? 'selected' : ''}
+                    onClick={() => setCourseView('cards')}
+                  >
+                    <LayoutGrid size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Vista de lista"
+                    aria-pressed={courseView === 'list'}
+                    className={courseView === 'list' ? 'selected' : ''}
+                    onClick={() => setCourseView('list')}
+                  >
+                    <List size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p className="course-manager-result-count" role="status">
+              {visibleCourses.length} de {allTeacherCourses.length}{' '}
+              {allTeacherCourses.length === 1 ? 'curso' : 'cursos'}
+            </p>
+          </>
+        ) : null}
+        {visibleCourses.length ? (
+          <div
+            className="course-manage-grid"
+            data-view={courseView}
+            role="list"
+            aria-label="Cursos del docente"
+          >
+            {visibleCourses.map((course) => {
               const active = course.students.filter((student) => student.active).length;
+              const archived = Boolean(course.archived);
+              const annualClosed = Boolean(course.closedPeriods?.includes('ANUAL'));
+              const completed = archived || annualClosed;
+              const attention = needsAttention(course);
+              const statusLabel = archived
+                ? 'Archivado · solo lectura'
+                : annualClosed
+                  ? 'Año culminado'
+                  : !course.students.length
+                    ? 'Lista pendiente'
+                    : course.isInactive
+                      ? `Revisar actividad · ${course.inactiveDays ?? 20} días`
+                      : 'En funcionamiento';
               return (
-                <article className="course-manage-card course-overview-card" key={course.id}>
+                <article
+                  className={
+                    'course-manage-card course-overview-card' +
+                    (archived ? ' is-archived' : '') +
+                    (attention ? ' needs-attention' : '')
+                  }
+                  key={course.id}
+                  role="listitem"
+                >
                   <div className="course-overview-identity">
                     <span className="course-overview-icon">
                       <UsersRound size={19} />
@@ -452,6 +609,7 @@ export default function CoursesPanel({
                       {courseIdentity(course) && (
                         <small className="muted">{courseIdentity(course)}</small>
                       )}
+                      {course.schoolYear && <small className="muted">{course.schoolYear}</small>}
                     </div>
                   </div>
                   <div className="course-overview-stats">
@@ -466,45 +624,61 @@ export default function CoursesPanel({
                   </div>
                   <span
                     className={
-                      'course-list-status ' + (course.students.length ? 'ready' : 'pending')
+                      'course-manager-status' +
+                      (completed ? ' completed' : attention ? ' attention' : ' active')
                     }
                   >
-                    {course.students.length ? 'Lista cargada' : 'Lista pendiente'}
+                    {statusLabel}
                   </span>
-                  {course.isInactive && (
-                    <span className="pill-badge">
-                      Inactivo · {course.inactiveDays ?? 20} días sin clases
-                    </span>
-                  )}
                   <div className="course-overview-actions">
-                    <button
-                      type="button"
-                      className="button secondary"
-                      onClick={() => onOpenRoster(course.id)}
-                      aria-label={`Lista de estudiantes de ${course.code}`}
-                    >
-                      <ListChecks size={15} /> Lista de estudiantes
-                    </button>
-                    <button
-                      type="button"
-                      className="button secondary"
-                      onClick={() => onConfigureCourse(course.id)}
-                      aria-label={`Datos de ${course.code}`}
-                    >
-                      <Pencil size={15} /> Datos
-                    </button>
+                    {completed ? (
+                      <button
+                        type="button"
+                        className="button secondary"
+                        onClick={onOpenAdvanced}
+                        disabled={!onOpenAdvanced}
+                        aria-label={`Administrar cierre o archivo de ${course.code}`}
+                      >
+                        <SlidersHorizontal size={15} /> Administrar cierre
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="button secondary"
+                          onClick={() => onOpenRoster(course.id)}
+                          aria-label={`Lista de estudiantes de ${course.code}`}
+                        >
+                          <ListChecks size={15} /> Lista de estudiantes
+                        </button>
+                        <button
+                          type="button"
+                          className="button secondary"
+                          onClick={() => onConfigureCourse(course.id)}
+                          aria-label={`Datos de ${course.code}`}
+                        >
+                          <Pencil size={15} /> Datos
+                        </button>
+                      </>
+                    )}
                   </div>
-
-                  <LifecycleActions
-                    course={course}
-                    activePeriod={activePeriod}
-                    reload={onReload}
-                    entries={closingArchives}
-                    simpleMode
-                  />
+                  {!completed && (
+                    <LifecycleActions
+                      course={course}
+                      activePeriod={activePeriod}
+                      reload={onReload}
+                      entries={closingArchives}
+                      simpleMode
+                    />
+                  )}
                 </article>
               );
             })}
+          </div>
+        ) : allTeacherCourses.length ? (
+          <div className="empty-state compact course-manager-empty">
+            <strong>No hay cursos en este filtro.</strong>
+            <span>Prueba otro estado o cambia la búsqueda.</span>
           </div>
         ) : (
           <div className="empty-state compact">

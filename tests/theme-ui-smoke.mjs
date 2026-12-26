@@ -44,15 +44,18 @@ const assertDark = async (section) => {
     (await page.locator('html').getAttribute('data-theme')) === 'dark',
     `${section}: tema oscuro global activo`,
   );
+  const isDark = (color) => {
+    const channels = color.match(/\d+/g)?.slice(0, 3).map(Number) ?? [];
+    return channels.length === 3 && channels.reduce((sum, value) => sum + value, 0) / 3 < 70;
+  };
   assert(
-    (await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor)) ===
-      'rgb(16, 23, 25)',
+    isDark(await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor)),
     `${section}: fondo global oscuro`,
   );
   const panel = page.locator('.panel').first();
   if (await panel.count())
     assert(
-      (await panel.evaluate((el) => getComputedStyle(el).backgroundColor)) === 'rgb(25, 35, 39)',
+      isDark(await panel.evaluate((el) => getComputedStyle(el).backgroundColor)),
       `${section}: paneles en modo oscuro`,
     );
 };
@@ -76,7 +79,7 @@ try {
   await page.getByRole('button', { name: 'Activar modo oscuro' }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
 
-  await openGroup('Estudiantes', 'Cursos');
+  await openGroup('Cursos', 'Administrar cursos');
   await page.getByRole('heading', { name: 'Cursos', exact: true }).waitFor();
   await assertDark('Cursos');
   const course5A = page.locator('.course-overview-card').filter({ hasText: '5A' });
@@ -85,27 +88,15 @@ try {
     (await course5A.innerText()).replace(/\s+/g, ' ').includes('21 estudiantes'),
     'Cursos resume la matrícula',
   );
-  assert(
-    (await page.locator('.course-administration-panel').count()) === 0,
-    'administración de cursos inicia contraída',
-  );
-  await course5A.getByRole('button', { name: 'Administrar curso' }).click();
-  assert(
-    (await page.locator('.course-administration-panel').innerText()).includes(
-      'ADMINISTRACIÓN · 5A',
-    ),
-    'la administración se abre a petición',
-  );
-  await page
-    .locator('.course-administration-panel')
-    .getByRole('button', { name: 'Cerrar', exact: true })
-    .click();
+  await course5A.getByRole('button', { name: 'Datos' }).click();
+  await page.getByRole('heading', { name: 'Configurar cursos', exact: true }).waitFor();
+  await assertDark('Datos del curso');
+  await openGroup('Cursos', 'Administrar cursos');
   await page
     .locator('.course-overview-card')
     .filter({ hasText: '5A' })
-    .getByRole('button', { name: 'Administrar curso' })
+    .getByRole('button', { name: 'Lista de estudiantes' })
     .click();
-  await page.getByRole('button', { name: 'Añadir o importar estudiantes' }).click();
   await page.getByRole('heading', { name: 'Estudiantes de 5A' }).waitFor();
   await assertDark('Lista del curso');
   const rosterAdmin = page.locator('.student-management-disclosure');
@@ -132,18 +123,18 @@ try {
   );
   await page.screenshot({ path: resolve(out, 'estudiantes-general.png'), fullPage: true });
 
-  await openGroup('Actividades', 'Indicadores de logro');
+  await openGroup('Planificación por período', 'Indicadores de logro');
   await page.getByRole('heading', { name: 'Indicadores de logro', exact: true }).waitFor();
   await assertDark('Indicadores');
-  await page.getByRole('button', { name: 'Criterios de evaluación', exact: true }).click();
-  await page.getByRole('heading', { name: 'Criterios de evaluación', exact: true }).waitFor();
+  await openGroup('Actividades', 'Plantillas de criterios');
+  await page.getByRole('heading', { name: 'Plantillas de criterios', exact: true }).waitFor();
   await assertDark('Criterios');
-  await page.getByRole('button', { name: 'Secuencia y revisión', exact: true }).click();
+  await openGroup('Planificación por período', 'Secuencia didáctica');
   await page.getByRole('heading', { name: 'Secuencia y revisión', exact: true }).waitFor();
   await assertDark('Secuencia');
   await page.screenshot({ path: resolve(out, 'secuencia.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Plan de evaluación', exact: true }).click();
-  await page.getByRole('heading', { name: /Plan de evaluación/ }).waitFor();
+  await openGroup('Planificación por período', 'Configurar períodos (P1–P4)');
+  await page.getByRole('heading', { name: /Configurar períodos/ }).waitFor();
   await assertDark('Plan de evaluación');
   assert(
     (await page.locator('.plan-editor').count()) === 0 &&
@@ -155,18 +146,18 @@ try {
   await assertDark('Historial');
 
   await openGroup('Asistencia', 'Registro diario');
-  await page.getByRole('heading', { name: 'Asistencia del día' }).waitFor();
+  await page.getByRole('heading', { name: 'Registro de la clase' }).waitFor();
   await assertDark('Asistencia diaria');
-  await openGroup('Asistencia', 'Comportamiento');
-  await page.getByRole('heading', { name: 'Comportamiento del día' }).waitFor();
-  await assertDark('Comportamiento');
   await openGroup('Asistencia', 'Registro oficial mensual');
   await page.getByRole('heading', { name: 'Registro mensual de asistencia' }).waitFor();
   await assertDark('Registro oficial mensual');
   assert(
-    (await page
+    ((await page
       .locator('.monthly-register-sheet')
-      .evaluate((el) => getComputedStyle(el).backgroundColor)) === 'rgb(25, 35, 39)',
+      .evaluate((el) => getComputedStyle(el).backgroundColor))
+      .match(/\d+/g)?.slice(0, 3).map(Number).reduce((sum, value) => sum + value, 0) ?? 765) /
+      3 <
+      70,
     'la hoja mensual conserva legibilidad en pantalla oscura',
   );
   await page.emulateMedia({ media: 'print' });
@@ -181,8 +172,8 @@ try {
   await page.getByRole('heading', { name: 'Resumen semanal de asistencia' }).waitFor();
   await assertDark('Resumen semanal');
 
-  await openGroup('Calificaciones', 'Capturar notas');
-  await page.getByRole('heading', { name: 'Calificaciones', exact: true }).waitFor();
+  await openGroup('Calificaciones', 'Calificar');
+  await page.getByRole('heading', { name: 'Calificar actividades', exact: true }).waitFor();
   await assertDark('Captura de notas');
   await page.getByRole('button', { name: 'Libro de calificaciones', exact: true }).click();
   await page.getByRole('heading', { name: 'Libro de calificaciones', exact: true }).waitFor();

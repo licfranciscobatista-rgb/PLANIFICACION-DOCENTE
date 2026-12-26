@@ -57,6 +57,7 @@ import {
   METHOD_LABELS,
   SCORING_METHODS,
 } from '@/lib/evaluation-profile';
+import { defaultProfileForLevel } from '@/lib/minerd';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import { ACTIVITY_CATEGORY_LABELS } from '@/lib/activity-labels';
 
@@ -112,6 +113,12 @@ const MINERD_LPI_LEVELS: LevelDraft[] = [
   { label: 'Logrado (L)', points: 3, description: '' },
 ];
 const CATEGORY_LABELS: Record<ActivityCategoryKey, string> = ACTIVITY_CATEGORY_LABELS;
+const METHOD_DESCRIPTIONS: Record<ScoringMethod, string> = {
+  points: 'Registra una nota numérica sobre el máximo que definas.',
+  rubric: 'Valora criterios con niveles y descriptores vinculados a competencias e indicadores.',
+  checklist: 'Marca cada criterio como logrado o no logrado y distribuye los puntos.',
+  scale: 'Define niveles ordenados de desempeño y el puntaje correspondiente.',
+};
 const PURPOSE_LABELS: Record<EvaluationPurpose, string> = {
   diagnostica: 'Diagnóstica',
   formativa: 'Formativa',
@@ -3246,17 +3253,46 @@ function ActivityDrawer({
   const isExamCategory = category === 'exam';
   const usesCompetencyGrading =
     profile.periodGrade === 'specific_competencies' || profile.periodGrade === 'by_competency';
-  const allowedMethods = isExamCategory
-    ? (['points'] as ScoringMethod[])
-    : SCORING_METHODS.filter((method) => isMethodAllowed(profile, method));
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(() =>
+    courseScopeId ? [courseScopeId] : courses[0] ? [courses[0].id] : [],
+  );
+  const [selectionCategory, setSelectionCategory] = useState<ActivityCategoryKey | ''>(() =>
+    alreadyCreated || code !== 'MANUAL' ? category : '',
+  );
+  const [selectionMethod, setSelectionMethod] = useState<ScoringMethod | null>(() =>
+    alreadyCreated ? scoringMode : null,
+  );
+  const [showEvaluationChoice, setShowEvaluationChoice] = useState(!alreadyCreated);
+  const selectedTargetCourses = selectedCourseIds
+    .map((id) => courses.find((item) => item.id === id))
+    .filter((item): item is Course => Boolean(item));
+  const targetProfiles = selectedTargetCourses.map(
+    (course) =>
+      course.evaluationProfile ??
+      (course.educationLevel ? defaultProfileForLevel(course.educationLevel) : profile),
+  );
+  if (!targetProfiles.length) targetProfiles.push(profile);
+  const methodAllowedForTargets = (method: ScoringMethod) =>
+    targetProfiles.every((item) => isMethodAllowed(item, method));
+  const allowedTargetMethods = SCORING_METHODS.filter(methodAllowedForTargets);
+  const selectionMethods =
+    selectionCategory === 'exam'
+      ? (['points'] as ScoringMethod[])
+      : allowedTargetMethods;
+  const unavailableTargetCourseCodes = selectedTargetCourses
+    .filter((course) => {
+      const courseProfile =
+        course.evaluationProfile ??
+        (course.educationLevel ? defaultProfileForLevel(course.educationLevel) : profile);
+      return !isMethodAllowed(courseProfile, scoringMode);
+    })
+    .map((course) => course.code);
+  const scoringMethodAvailableForTargets = methodAllowedForTargets(scoringMode);
   useEffect(() => {
     if (isExamCategory && scoringMode !== 'points') {
       setScoringMode('points');
     }
   }, [isExamCategory, scoringMode, setScoringMode]);
-  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(() =>
-    courseScopeId ? [courseScopeId] : courses[0] ? [courses[0].id] : [],
-  );
   const [activeForGrading, setActiveForGrading] = useState(true);
   const options = plan.categories.map((item) => ({ key: item.key, label: item.label }));
   const linkedSequence = sequence.activities.find((item) => item.id === code);
@@ -3423,11 +3459,14 @@ function ActivityDrawer({
     (item) => !selectedCriteria.some((selected) => selected.id === item.id),
   );
 
-  function chooseMode(next: ScoringMethod) {
+  function chooseMode(next: ScoringMethod, categoryForMode: ActivityCategoryKey = category) {
     setScoringMode(next);
+    const competencyForMode =
+      plan.categories.find((item) => item.key === categoryForMode)?.competency ??
+      'logico_matematica';
     if (next === 'rubric' && !sequenceIndicators.length && !manualIndicators.length)
       setManualIndicators([
-        { id: `manual:${newId()}`, code: 'I1', label: '', competency: defaultCompetency },
+        { id: `manual:${newId()}`, code: 'I1', label: '', competency: competencyForMode },
       ]);
     if (next === 'rubric' && !activeCriteria.length && criteria.length) {
       const item = criteria[0]!;
@@ -3629,12 +3668,14 @@ function ActivityDrawer({
         ? 'Añade al menos un criterio (o usa la plantilla MINERD en 1 clic).'
         : incompleteCriterion
           ? 'Cada criterio necesita un nombre y valores de nivel crecientes.'
-          : Math.round(criteriaValueTotal * 100) / 100 !== Math.round(max * 100) / 100
-            ? `Distribuye los ${max} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
-            : !effectiveAllocations.length ||
-                Math.round(effectiveAllocationTotal * 100) / 100 !== Math.round(max * 100) / 100
-              ? 'Revisa la distribución de puntos por indicador.'
-              : null;
+          : activeCriteria.some((item) => item.levels.some((level) => !level.description?.trim()))
+            ? 'Completa el descriptor de cada nivel para guardar la rúbrica.'
+            : Math.round(criteriaValueTotal * 100) / 100 !== Math.round(max * 100) / 100
+              ? `Distribuye los ${max} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
+              : !effectiveAllocations.length ||
+                  Math.round(effectiveAllocationTotal * 100) / 100 !== Math.round(max * 100) / 100
+                ? 'Revisa la distribución de puntos por indicador.'
+                : null;
   const rubricReady = scoringMode === 'rubric' && !rubricProblem;
   const alternativeProblem =
     scoringMode === 'checklist' || scoringMode === 'scale'
@@ -3682,6 +3723,178 @@ function ActivityDrawer({
       return;
     onClose();
   };
+
+  function updateSelectionCategory(value: ActivityCategoryKey | '') {
+    setSelectionCategory(value);
+    setSelectionMethod(null);
+  }
+
+  function continueWithEvaluationChoice() {
+    if (!selectionCategory || !selectionMethod || !methodAllowedForTargets(selectionMethod)) return;
+    setCategory(selectionCategory);
+    setSelectedCompetency(
+      availableCeOptions[0]
+        ? fundamentalForCeCode(availableCeOptions[0].code)
+        : (plan.categories.find((item) => item.key === selectionCategory)?.competency ??
+            'logico_matematica'),
+    );
+    chooseMode(selectionMethod, selectionCategory);
+    setDrawerMode(selectionMethod === 'points' ? 'simple' : 'advanced');
+    setShowEvaluationChoice(false);
+  }
+
+  function openAdvancedToAdjustCourses() {
+    if (selectionCategory) setCategory(selectionCategory);
+    if (selectionMethod) chooseMode(selectionMethod, selectionCategory || category);
+    setDrawerMode('advanced');
+    setShowEvaluationChoice(false);
+  }
+
+  if (showEvaluationChoice && !alreadyCreated) {
+    return (
+      <div className="modal-backdrop workflow-fullscreen-backdrop" role="presentation">
+        <section
+          className="drawer activity-drawer compact-activity-drawer workflow-fullscreen activity-design-workspace"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="activity-choice-title"
+        >
+          <div className="drawer-heading">
+            <div>
+              <p className="eyebrow">
+                Diseño y valoración de actividades, {period}
+                {courseScopeCode ? ` en ${courseScopeCode}` : ''}
+              </p>
+              <h2 id="activity-choice-title">¿Qué vas a evaluar y cómo?</h2>
+              <p className="muted">
+                Elige primero la categoría y la forma de calificar. Después verás los campos
+                necesarios para ese instrumento.
+              </p>
+            </div>
+            <button type="button" aria-label="Cerrar" className="icon-button" onClick={close}>
+              <X />
+            </button>
+          </div>
+          <div className="activity-choice-panel">
+            {code !== 'MANUAL' && (
+              <div className="notice">
+                Esta actividad viene de una secuencia o plan de clase. Revisa la categoría propuesta
+                y confirma la forma de calificar.
+              </div>
+            )}
+            <label>
+              ¿Qué tipo de actividad registrarás?
+              <select
+                value={selectionCategory}
+                onChange={(event) =>
+                  updateSelectionCategory(event.target.value as ActivityCategoryKey | '')
+                }
+              >
+                <option value="">Selecciona una categoría…</option>
+                {options.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
+                ))}
+                <option value="extra">Puntos extra</option>
+              </select>
+              <small>
+                La categoría organiza la nota del período. El vínculo con la secuencia didáctica se
+                configura después.
+              </small>
+            </label>
+            <div className="activity-method-picker">
+              <div>
+                <strong>¿Cómo vas a calificarla?</strong>
+                <p className="muted">
+                  {selectionCategory === 'exam'
+                    ? 'Los exámenes se califican con puntaje directo según la regla MINERD aplicada por el sistema.'
+                    : selectionCategory
+                      ? selectionMethods.length
+                        ? `Formas habilitadas para los cursos seleccionados: ${selectionMethods.map((method) => METHOD_LABELS[method].toLowerCase()).join(', ')}.`
+                        : 'Los cursos seleccionados no comparten una forma de evaluación habilitada.'
+                      : 'Selecciona una categoría para ver las formas disponibles.'}
+                </p>
+              </div>
+              {selectionCategory && (
+                <div
+                  className="activity-method-cards"
+                  role="radiogroup"
+                  aria-label="Forma de evaluación"
+                >
+                  {selectionMethods.map((method) => (
+                    <label
+                      key={method}
+                      className={
+                        'activity-method-card' +
+                        (selectionMethod === method ? ' selected' : '')
+                      }
+                    >
+                      <span className="activity-method-card-heading">
+                        <input
+                          type="radio"
+                          name="activity-evaluation-method"
+                          value={method}
+                          checked={selectionMethod === method}
+                          onChange={() => setSelectionMethod(method)}
+                        />
+                        <strong>{METHOD_LABELS[method]}</strong>
+                      </span>
+                      <span>{METHOD_DESCRIPTIONS[method]}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+            {selectionCategory === 'exam' && !methodAllowedForTargets('points') && (
+              <div className="notice warning" role="alert">
+                El puntaje directo no está habilitado para los cursos seleccionados. Revisa sus
+                reglas de evaluación antes de continuar.
+                <button type="button" className="text-button" onClick={openAdvancedToAdjustCourses}>
+                  Revisar cursos
+                </button>
+              </div>
+            )}
+            {selectionCategory && selectionMethods.length === 0 && (
+              <div className="notice warning" role="alert">
+                No hay una forma de evaluación común para estos cursos. Vuelve al formulario para
+                ajustar los cursos o sus reglas.
+                <button type="button" className="text-button" onClick={openAdvancedToAdjustCourses}>
+                  Revisar cursos
+                </button>
+              </div>
+            )}
+            {error && (
+              <div className="notice warning" role="alert">
+                {error}
+              </div>
+            )}
+            <div className="sequence-save-actions">
+              <button type="button" className="button secondary" onClick={close}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="button primary"
+                disabled={
+                  !selectionCategory ||
+                  !selectionMethod ||
+                  !methodAllowedForTargets(selectionMethod)
+                }
+                onClick={continueWithEvaluationChoice}
+              >
+                Continuar con{' '}
+                {selectionMethod
+                  ? METHOD_LABELS[selectionMethod].toLowerCase()
+                  : 'la evaluación'}
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -3745,24 +3958,21 @@ function ActivityDrawer({
                     <h3>Actividad</h3>
                     <p>
                       {drawerMode === 'simple'
-                        ? 'Modo fácil: crea la actividad con calificación directa en segundos.'
-                        : 'Modo avanzado: configura varios cursos, rúbricas, indicadores y secuencia.'}
+                        ? `Vista básica · ${METHOD_LABELS[scoringMode]}.`
+                        : `Opciones avanzadas · ${METHOD_LABELS[scoringMode]}, cursos, indicadores y secuencia.`}
                     </p>
                   </div>
                 </div>
-                {!alreadyCreated && (
-                  <div className="mode-switch-tabs" role="tablist" aria-label="Modo de actividad">
+                {!alreadyCreated && scoringMode === 'points' && (
+                  <div className="mode-switch-tabs" role="tablist" aria-label="Detalle de la actividad">
                     <button
                       type="button"
                       role="tab"
                       aria-selected={drawerMode === 'simple'}
                       className={drawerMode === 'simple' ? 'active' : ''}
-                      onClick={() => {
-                        setDrawerMode('simple');
-                        if (isMethodAllowed(profile, 'points')) setScoringMode('points');
-                      }}
+                      onClick={() => setDrawerMode('simple')}
                     >
-                      Modo fácil
+                      Básico
                     </button>
                     <button
                       type="button"
@@ -3771,7 +3981,7 @@ function ActivityDrawer({
                       className={drawerMode === 'advanced' ? 'active' : ''}
                       onClick={() => setDrawerMode('advanced')}
                     >
-                      Modo avanzado
+                      Opciones avanzadas
                     </button>
                   </div>
                 )}
@@ -3843,67 +4053,38 @@ function ActivityDrawer({
                     bitácora.
                   </small>
                 </label>
-                <label>
-                  Tipo de actividad
-                  <select
-                    value={category}
-                    disabled={alreadyCreated}
-                    onChange={(event) => setCategory(event.target.value as ActivityCategoryKey)}
-                  >
-                    {options.map((item) => (
-                      <option key={item.key} value={item.key}>
-                        {item.label}
-                      </option>
-                    ))}
-                    <option value="extra">Puntos extra</option>
-                  </select>
-                </label>
+                <div className="activity-choice-current">
+                  <span>Tipo de actividad</span>
+                  <strong>{CATEGORY_LABELS[category]}</strong>
+                </div>
               </div>
-              {drawerMode === 'advanced' &&
-                (allowedMethods.length > 1 ? (
-                  <div className="activity-method-picker">
-                    <span className="muted">
-                      <strong>¿Cómo calificarás esta actividad?</strong> (Al elegir un método, solo
-                      verás sus campos)
-                    </span>
-                    <div
-                      className="rubric-pill-group"
-                      role="radiogroup"
-                      aria-label="Forma de calificar"
-                    >
-                      {allowedMethods.map((method) => (
-                        <button
-                          key={method}
-                          type="button"
-                          role="radio"
-                          aria-checked={scoringMode === method}
-                          disabled={alreadyCreated}
-                          className={
-                            'rubric-level-pill' + (scoringMode === method ? ' selected' : '')
-                          }
-                          onClick={() => chooseMode(method)}
-                        >
-                          {METHOD_LABELS[method]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="muted">
-                    {isExamCategory ? (
-                      <>
-                        <strong>Examen. Calificación directa</strong> (0 a {max} pts, sin rúbrica).{' '}
-                        {usesCompetencyGrading
-                          ? `El sistema convierte automáticamente el puntaje al avance de la competencia seleccionada en ${period}.`
-                          : 'La nota entra directo al registro del período.'}
-                      </>
-                    ) : (
-                      <>
-                        Método activo de tu perfil: <strong>{METHOD_LABELS[scoringMode]}</strong>
-                      </>
-                    )}
-                  </p>
-                ))}
+              <div className="activity-choice-confirmation">
+                <div>
+                  <span>Forma de evaluación</span>
+                  <strong>{METHOD_LABELS[scoringMode]}</strong>
+                </div>
+                {!alreadyCreated && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      setSelectionCategory(category);
+                      setSelectionMethod(scoringMode);
+                      setShowEvaluationChoice(true);
+                    }}
+                  >
+                    Cambiar selección
+                  </button>
+                )}
+              </div>
+              {isExamCategory && (
+                <p className="muted">
+                  <strong>Examen. Calificación directa</strong> (0 a {max} pts, sin rúbrica).{' '}
+                  {usesCompetencyGrading
+                    ? `El sistema convierte automáticamente el puntaje al avance de la competencia seleccionada en ${period}.`
+                    : 'La nota entra directo al registro del período.'}
+                </p>
+              )}
               {drawerMode === 'advanced' && !courseScopeId && courses.length > 1 && !alreadyCreated && (
                 <div className="activity-course-picker">
                   <div className="activity-course-picker-head">
@@ -3950,6 +4131,28 @@ function ActivityDrawer({
                       );
                     })}
                   </div>
+                </div>
+              )}
+              {!alreadyCreated && !scoringMethodAvailableForTargets && (
+                <div className="notice warning" role="status">
+                  {isExamCategory
+                    ? 'El perfil de evaluación de este curso no permite puntaje directo para el examen.'
+                    : `${METHOD_LABELS[scoringMode]} no está habilitada en ${unavailableTargetCourseCodes.length ? unavailableTargetCourseCodes.join(', ') : 'los cursos seleccionados'}.`}{' '}
+                  {isExamCategory ? (
+                    <span>Ajusta las reglas del curso en Cursos → Configurar cursos.</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {
+                        setSelectionCategory(category);
+                        setSelectionMethod(scoringMode);
+                        setShowEvaluationChoice(true);
+                      }}
+                    >
+                      Cambiar forma de evaluación
+                    </button>
+                  )}
                 </div>
               )}
               {!alreadyCreated && (
@@ -4460,8 +4663,7 @@ function ActivityDrawer({
                             open={item.levels.some((level) => Boolean(level.description?.trim()))}
                           >
                             <summary>
-                              Añadir o editar descriptores por nivel (opcional, también puedes
-                              hacerlo después)
+                              Completar descriptores por nivel (obligatorio para guardar la rúbrica)
                             </summary>
                             <div className="activity-design-levels">
                               {item.levels.map((level, levelIndex) => (
@@ -4480,7 +4682,7 @@ function ActivityDrawer({
                                         description: event.target.value,
                                       })
                                     }
-                                    placeholder="Descriptor opcional"
+                                    placeholder="Describe qué muestra el estudiante en este nivel"
                                   />
                                 </label>
                               ))}
@@ -4581,6 +4783,7 @@ function ActivityDrawer({
                 className="button primary"
                 disabled={
                   busy ||
+                  !scoringMethodAvailableForTargets ||
                   (drawerMode === 'advanced' && belongsToSequence && !sequenceNumber.trim()) ||
                   (scoringMode === 'rubric' && !rubricReady) ||
                   ((scoringMode === 'checklist' || scoringMode === 'scale') && !alternativeReady)

@@ -49,30 +49,34 @@ try {
 
   const activitiesMenu = page.getByRole('button', { name: 'Actividades', exact: true });
   if ((await activitiesMenu.getAttribute('aria-expanded')) !== 'true') await activitiesMenu.click();
+  await page.getByRole('button', { name: 'Planificación por período', exact: true }).click();
   await page
-    .locator('#activities-nav-submenu')
-    .getByRole('button', { name: 'Secuencia y revisión', exact: true })
+    .locator('#planning-nav-submenu')
+    .getByRole('button', { name: 'Secuencia didáctica', exact: true })
     .click();
   await page.getByRole('button', { name: 'Continuar manualmente', exact: true }).click();
-  await page.getByRole('heading', { name: 'Períodos', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Mis actividades', exact: true }).waitFor();
 
   const title = 'QA · Criterio por competencias editable';
   await page.getByRole('button', { name: 'Crear actividad', exact: true }).first().click();
-  await page.locator('.activity-drawer details.activity-advanced-options > summary').click();
-  await page.getByLabel('Vínculo con la secuencia').selectOption('MANUAL');
-  await page.getByLabel('Nombre de la actividad').fill(title);
+  await page.getByLabel('¿Qué tipo de actividad registrarás?').selectOption({ label: 'Prácticas para casa' });
+  await page.locator('input[name="activity-evaluation-method"][value="rubric"]').check();
+  await page.getByRole('button', { name: /Continuar con rúbrica por competencias/ }).click();
+  await page.getByRole('textbox', { name: 'Nombre de la actividad', exact: true }).fill(title);
   await page.getByLabel('Máximo de puntos').fill('10');
-  await page.getByRole('button', { name: 'Crear y continuar', exact: true }).click();
-  await page.getByRole('button', { name: /Por competencias/ }).click();
-
-  await page.getByRole('button', { name: 'Añadir criterio', exact: true }).click();
-  await page.getByLabel('Nombre del criterio 1').fill('Resuelve y justifica la suma de vectores');
+  await page.getByLabel(/Indicador 1/).fill('Resuelve y justifica la suma de vectores');
+  await page.locator('.activity-design-manual-indicators select').first().selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Crear criterio', exact: true }).click();
+  const criterion = 'Resuelve y justifica la suma de vectores';
+  await page.getByLabel('Criterio 1').fill(criterion);
+  await page.locator('.activity-design-criterion-indicator select').first().selectOption({ index: 1 });
+  await page.locator('.activity-level-descriptions summary').click();
   for (const level of ['Insuficiente', 'Suficiente', 'Bueno', 'Excelente']) {
     await page
-      .getByLabel(`${level} para el criterio 1`, { exact: true })
+      .getByLabel(`${level}, descripción para ${criterion}`, { exact: true })
       .fill(`Descriptor ${level.toLowerCase()} para la suma de vectores.`);
   }
-  const save = page.getByRole('button', { name: 'Guardar valoración', exact: true });
+  const save = page.getByRole('button', { name: /Guardar actividad y rúbrica por competencias/ });
   assert.equal(
     await save.isDisabled(),
     false,

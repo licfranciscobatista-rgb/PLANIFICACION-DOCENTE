@@ -110,15 +110,17 @@ Un mismo docente puede tener cursos de distintos niveles en la misma cuenta. Cad
 | **Secundaria Técnico-Profesional (ETP)** | Numérica `0–100` | **70** en cada RA | `RA1–RA4` | Acciones de Recuperación por RA, `80 %` asistencia |
 
 ### 4.2 Flujo de creación de actividades y exámenes (`src/components/activity-workspace.tsx`)
-1. **Todos los métodos existen, pero el formulario se enfoca en el elegido:** nunca eliminar métodos (`points`, `rubric`, `checklist`, `scale`); al seleccionar uno, ocultar los campos de los demás.
-2. **Tipo de actividad siempre visible:** el selector (*Secuencia, Tarea, Examen, Puntos extra*) siempre está visible en *Nueva actividad*, tanto en perfiles por categorías como por competencias.
+1. **Elegir antes de configurar:** al crear una actividad, primero se pregunta la categoría y cómo se evaluará. Se muestran los métodos habilitados por las reglas de los cursos seleccionados; luego aparecen los campos del método elegido. La categoría y el método quedan resumidos y se pueden cambiar antes de guardar.
+2. **Métodos y categoría:** conservar `points`, `rubric`, `checklist` y `scale` cuando el perfil del curso los habilite. El tipo de actividad se elige antes del formulario de detalle; cambiar la categoría no crea ni elimina el vínculo opcional con la secuencia didáctica.
 3. **Exámenes (`category === 'exam'`):**
    - Siempre se califican por **Calificación directa (`points`)**, ocultando rúbricas, listas de cotejo y escalas.
    - Se guardan con instrumento `Prueba escrita (calificación directa)`.
+   - La regla se valida tanto al crear como al compartir o reconfigurar la actividad desde el servidor.
    - Cuando el curso evalúa por competencias (`specific_competencies` o `by_competency`), el motor (`profile-grade.ts`) convierte automáticamente la calificación directa (`0–100 %`) al avance de la competencia seleccionada del período.
-4. **Indicadores de logro en 1 clic:** el catálogo maestro vive en *Planificación por período → Indicadores de logro* y aparece en *Nueva actividad* como botones opcionales de 1 clic.
-5. **Secuencia didáctica explícita:** toggle *¿Pertenece a la secuencia didáctica?* (`Sí` exige el número de actividad de la secuencia; `No` la deja libre).
-6. **Fechas propuestas y bitácora:** toda actividad tiene una fecha propuesta orientativa; si vence sin calificar, dispara alerta en *Inicio* con opción de postergar y registrar entrada en `activities.schedule_log`.
+4. **Rúbricas completas antes de guardar:** cada nivel requiere un descriptor; el formulario bloquea el guardado y explica qué completar, igual que la validación del servidor.
+5. **Indicadores de logro en 1 clic:** el catálogo maestro vive en *Planificación por período → Indicadores de logro* y aparece en *Nueva actividad* como botones opcionales de 1 clic.
+6. **Secuencia didáctica explícita:** toggle *¿Pertenece a la secuencia didáctica?* (`Sí` exige el número de actividad de la secuencia; `No` la deja libre).
+7. **Fechas propuestas y bitácora:** toda actividad tiene una fecha propuesta orientativa; si vence sin calificar, dispara alerta en *Inicio* con opción de postergar y registrar entrada en `activities.schedule_log`.
 
 ---
 

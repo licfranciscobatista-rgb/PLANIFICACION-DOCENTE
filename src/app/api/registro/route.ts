@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { yearOwner, schoolYears, startSchoolYear } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
@@ -214,28 +215,31 @@ export async function GET(req: NextRequest) {
         const period = q.get('period') || undefined;
         if (!courseId || !studentId)
           throw new AppError(400, 'Selecciona un curso y un estudiante para generar el PDF.');
-        const [report, followups, teacherProfile, boot, courseProfile] = await Promise.all([
+        const [report, followups, teacherProfile, plans, courseProfile] = await Promise.all([
           service.report(owner, courseId, studentId, period),
           service.studentFollowups(owner, courseId, studentId),
           service.teacherProfile(owner),
-          service.bootstrap(owner),
+          service.plansForOwner(owner),
           service.courseEvaluationProfileConfig(owner, courseId),
         ]);
         // Same rules as the student profile and the report to the principal: those of the course.
         const useProfile = profileChangesGrade(courseProfile);
-        const orderedPlans = [...boot.plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
-        const periodEvolution = [];
-        for (const p of orderedPlans) {
-          const rep =
+        const orderedPlans = [...plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
+        const periodReports = await Promise.all(
+          orderedPlans.map((p) =>
             p.period === report.plan.period
-              ? report
-              : await service.report(owner, courseId, studentId, p.period);
-          periodEvolution.push({
+              ? Promise.resolve(report)
+              : service.report(owner, courseId, studentId, p.period),
+          ),
+        );
+        const periodEvolution = orderedPlans.map((p, idx) => {
+          const rep = periodReports[idx]!;
+          return {
             period: p.period,
             score: numericPeriodScore(rep, useProfile),
             attendance: rep.attendance.percent,
-          });
-        }
+          };
+        });
         const bytes = await buildStudentFamilyPdf({
           report,
           periodEvolution,
@@ -255,6 +259,67 @@ export async function GET(req: NextRequest) {
             'Content-Type': 'application/pdf',
             'Content-Disposition': `attachment; filename="${filename}"`,
             'Content-Length': String(bytes.byteLength),
+          },
+        });
+      }
+      case 'course-family-pdfs-zip': {
+        const courseId = q.get('courseId') || '';
+        const period = q.get('period') || undefined;
+        if (!courseId)
+          throw new AppError(400, 'Selecciona un curso para descargar los boletines en lote.');
+        const [executive, teacherProfile, plans, courseProfile] = await Promise.all([
+          service.courseExecutiveReport(owner, courseId, period),
+          service.teacherProfile(owner),
+          service.plansForOwner(owner),
+          service.courseEvaluationProfileConfig(owner, courseId),
+        ]);
+        const useProfile = profileChangesGrade(courseProfile);
+        const orderedPlans = [...plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
+        const activeStudents = executive.students.map((s) => s.student).filter((s) => s.active);
+        const zip = new JSZip();
+        const safeCode = executive.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+        for (const studentItem of activeStudents) {
+          const [report, followups] = await Promise.all([
+            service.report(owner, courseId, studentItem.id, executive.period),
+            service.studentFollowups(owner, courseId, studentItem.id),
+          ]);
+          const periodReports = await Promise.all(
+            orderedPlans.map((p) =>
+              p.period === report.plan.period
+                ? Promise.resolve(report)
+                : service.report(owner, courseId, studentItem.id, p.period),
+            ),
+          );
+          const periodEvolution = orderedPlans.map((p, idx) => {
+            const rep = periodReports[idx]!;
+            return {
+              period: p.period,
+              score: numericPeriodScore(rep, useProfile),
+              attendance: rep.attendance.percent,
+            };
+          });
+          const pdfBytes = await buildStudentFamilyPdf({
+            report,
+            periodEvolution,
+            followups,
+            teacherProfile,
+            useProfileGrade: useProfile,
+            passingScore: courseProfile.scale.passingScore,
+            demo: demoMode,
+          });
+          const pdfName = `${String(studentItem.number).padStart(2, '0')}-${studentItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'estudiante'}.pdf`;
+          zip.file(pdfName, pdfBytes);
+        }
+        const zipBytes = await zip.generateAsync({ type: 'uint8array' });
+        const zipFilename = `boletines-${safeCode}-${executive.period.toLowerCase()}.zip`;
+        const body = new ArrayBuffer(zipBytes.byteLength);
+        new Uint8Array(body).set(zipBytes);
+        return new NextResponse(body, {
+          headers: {
+            ...headers,
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="${zipFilename}"`,
+            'Content-Length': String(zipBytes.byteLength),
           },
         });
       }
