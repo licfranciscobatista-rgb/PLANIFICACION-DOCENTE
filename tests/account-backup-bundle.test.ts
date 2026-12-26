@@ -173,3 +173,17 @@ test('verifyBackupBundle (dry-run) detecta alteración de bytes (HASH_MISMATCH),
   assert.equal(rep2.restorable, false);
   assert.ok(rep2.issues.some((i) => i.code === 'FK_ORPHAN_GRADE'));
 });
+
+test('un paquete que se infla al abrirlo se rechaza sin agotar la memoria', async () => {
+  const bomb = new JSZip();
+  bomb.file('MANIFEST.sha256', `${'0'.repeat(64)}  relleno.bin\n`);
+  bomb.file('relleno.bin', Buffer.alloc(150 * 1024 * 1024));
+  const bytes = await bomb.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  assert.ok(bytes.byteLength < 1024 * 1024, 'pesa menos de 1 MB comprimido');
+  const report = await verifyBackupBundle(bytes);
+  assert.equal(report.valid, false);
+  assert.deepEqual(
+    report.issues.map((issue) => issue.code),
+    ['INVALID_ZIP'],
+  );
+});

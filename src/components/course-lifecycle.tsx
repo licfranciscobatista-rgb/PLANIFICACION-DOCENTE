@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Archive, CalendarDays, Download, FileCheck2, FileText } from 'lucide-react';
-import { apiGet, apiPost, errorText, useRemote } from '@/lib/client';
+import { apiGet, apiPost, errorText, useRemote, yearUrl } from '@/lib/client';
 import type {
   Course,
   ClosingMetadata,
@@ -11,7 +11,14 @@ import type {
 import DocumentVerifier from './document-verifier';
 import Modal from './modal';
 
-type Review = { document: Doc; active: number; pending: number; previewHash: string };
+type Review = {
+  document: Doc;
+  active: number;
+  pending: number;
+  previewHash: string;
+  warnings: string[];
+};
+const VISIBLE_WARNINGS = 6;
 type Impact = {
   counts: Record<string, number>;
   hasData: boolean;
@@ -114,9 +121,13 @@ function Verified({ doc }: { doc: Doc }) {
         >
           <Download size={15} /> Descargar .md
         </button>
-        <button className="button secondary compact" onClick={() => window.print()}>
-          Imprimir / Guardar PDF
-        </button>
+        <a
+          className="button secondary compact"
+          href={yearUrl(`/api/registro/closing-pdf?${new URLSearchParams({ archiveId: doc.id })}`)}
+          download
+        >
+          <Download size={15} /> PDF para firmar
+        </a>
       </div>
       <pre className="cycle-text">{doc.markdownContent}</pre>
       <p className="cycle-hash">
@@ -453,6 +464,19 @@ export function LifecycleActions({
                       <p role="status">
                         {review.active} estudiantes activos · {review.pending} con notas pendientes
                       </p>
+                      {review.warnings.length > 0 && (
+                        <div className="notice warning">
+                          <p>Conviene revisar antes de cerrar. No impide el cierre:</p>
+                          <ul>
+                            {review.warnings.slice(0, VISIBLE_WARNINGS).map((warning) => (
+                              <li key={warning}>{warning}</li>
+                            ))}
+                          </ul>
+                          {review.warnings.length > VISIBLE_WARNINGS && (
+                            <p>y {review.warnings.length - VISIBLE_WARNINGS} más.</p>
+                          )}
+                        </div>
+                      )}
                       <pre className="cycle-text">{review.document.markdownContent}</pre>
                       {(review.pending > 0 || !review.active) && !freeClose ? (
                         <p>

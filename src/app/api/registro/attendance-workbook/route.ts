@@ -1,9 +1,6 @@
-import { yearOwner } from '@/lib/school-years';
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { demoMode, requireOwner } from '@/lib/auth';
 import { failure, privateHeaders as headers, requireSameOrigin } from '@/lib/api-response';
-import { getDatabase } from '@/lib/db';
 import {
   inspectAttendanceWorkbook,
   normalizeAttendanceImportText,
@@ -11,7 +8,8 @@ import {
   type ParsedAttendanceRecord,
 } from '@/lib/attendance-import';
 import { AppError, PERIOD_START } from '@/lib/model';
-import { RegistroService } from '@/lib/service';
+import { requestContext } from '@/lib/request-context';
+import type { RegistroService } from '@/lib/service';
 import { readLimitedFormData } from '@/lib/limited-form';
 
 export const runtime = 'nodejs';
@@ -33,15 +31,6 @@ const fail = (error: unknown) =>
     'Asistencia importada',
     'No se pudo revisar el Excel. El archivo original y la asistencia guardada permanecen intactos.',
   );
-
-function serviceOptions() {
-  return {
-    demo: demoMode,
-    enforcePlans: !demoMode,
-    ...(demoMode && process.env.DEMO_TODAY ? { today: () => process.env.DEMO_TODAY! } : {}),
-    ...(demoMode && process.env.DEMO_NOTE ? { demoNote: process.env.DEMO_NOTE } : {}),
-  };
-}
 
 function safeFileName(value: string) {
   // oxlint-disable no-control-regex -- quita caracteres de control del nombre del archivo
@@ -325,7 +314,7 @@ async function makePreview(input: {
 
 export async function POST(request: NextRequest) {
   try {
-    const owner = await yearOwner(await getDatabase(), await requireOwner(), request.url);
+    const { owner, service } = await requestContext(request);
     requireSameOrigin(request);
     const form = await readLimitedFormData(
       request,
@@ -333,7 +322,6 @@ export async function POST(request: NextRequest) {
       'El libro supera el límite de 25 MB.',
     );
     const mode = form.get('mode');
-    const service = new RegistroService(await getDatabase(), serviceOptions());
     if (mode === 'revert') {
       const batchId = String(form.get('batchId') ?? '');
       return NextResponse.json(

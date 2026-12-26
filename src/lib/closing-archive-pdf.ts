@@ -3,6 +3,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf
 import { SCHOOL_SHIFT_LABELS, getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import type { Course, CourseClosingArchive, TeacherProfile } from './model';
 import type { CourseAnnualRecoverySummary } from './recovery';
+import { round2 } from './rounding';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
 
 export interface ClosingArchivePdfInput {
@@ -10,7 +11,15 @@ export interface ClosingArchivePdfInput {
   annualSummary?: CourseAnnualRecoverySummary | null;
   course?: Pick<
     Course,
-    'id' | 'code' | 'name' | 'educationLevel' | 'gradeLevel' | 'section' | 'subject' | 'shift' | 'schoolYear'
+    | 'id'
+    | 'code'
+    | 'name'
+    | 'educationLevel'
+    | 'gradeLevel'
+    | 'section'
+    | 'subject'
+    | 'shift'
+    | 'schoolYear'
   > | null;
   teacherProfile: TeacherProfile;
   schoolYear?: string;
@@ -36,14 +45,23 @@ interface NormalizedPdfRow {
   status: string;
 }
 
+/** Lo que el acta guardó del curso el día en que se emitió. */
+interface ArchiveSummaryShape {
+  rows?: ArchiveSummaryRowShape[];
+  teacher?: Partial<TeacherProfile>;
+  subject?: string;
+  shift?: string;
+  handover?: { recipientEmail: string };
+}
 interface ArchiveSummaryRowShape {
   student?: { id?: string; number?: number; name?: string; active?: boolean };
   matricula?: string;
   periods?: {
     period?: string;
     label?: string;
-    effective?: number | null;
+    original?: number | null;
     recovery?: number | null;
+    inProgress?: boolean;
   }[];
   marks?: Record<string, number>;
   final?: string | number | null;
@@ -110,14 +128,18 @@ function fitText(text: string, font: PDFFont, size: number, maxWidth: number): s
   return trimmed.length ? `${trimmed}...` : '';
 }
 
-function formatPeriodCell(val: number | string | null | undefined, rp: number | null | undefined): string {
+function formatPeriodCell(
+  val: number | string | null | undefined,
+  rp: number | null | undefined,
+): string {
   if (val === null || val === undefined || val === '') return '—';
   const base = String(val);
   if (rp !== null && rp !== undefined) return `${base} (RP:${rp})`;
   return base;
 }
 
-function extractRows(
+/** Las filas del PDF. Las de un acta emitida dicen lo mismo que su documento .md. */
+export function closingPdfRows(
   archive: CourseClosingArchive | null | undefined,
   annualSummary: CourseAnnualRecoverySummary | null | undefined,
   course: ClosingArchivePdfInput['course'],
@@ -130,10 +152,7 @@ function extractRows(
   }
 
   // Si viene un acta cerrada con summary JSON, priorizar el snapshot inmutable del acta
-  const summaryObj =
-    archive?.summary && typeof archive.summary === 'object'
-      ? (archive.summary as { rows?: ArchiveSummaryRowShape[] })
-      : null;
+  const summaryObj = archivedSummary(archive);
 
   if (summaryObj?.rows && Array.isArray(summaryObj.rows)) {
     return summaryObj.rows.map((r, idx) => {
@@ -141,8 +160,10 @@ function extractRows(
       const findP = (key: string) => {
         const p = periods.find((item) => item.period === key);
         if (!p) return '—';
-        const val = p.effective ?? p.label ?? '—';
-        return formatPeriodCell(val, p.recovery ?? null);
+        // Una suma parcial no es la nota del período; solo el acta de entrega dice cuánto llevaba.
+        const partial =
+          archive!.archiveType === 'handover' ? `${p.original} (en curso)` : 'En curso';
+        return formatPeriodCell(p.inProgress ? partial : p.label, p.recovery ?? null);
       };
       const attNum = typeof r.attendance === 'number' ? r.attendance : null;
       let computedAtt = attNum;
@@ -152,10 +173,9 @@ function extractRows(
         const tCount = Number(r.marks.T ?? 0);
         const eCount = Number(r.marks.E ?? 0);
         const total = pCount + aCount + tCount + eCount;
-        if (total > 0) {
-          const effectiveAbsences = aCount + Math.floor(tCount / 3);
-          computedAtt = Math.max(0, Math.round(((total - effectiveAbsences) / total) * 100));
-        }
+        // La misma regla del registro; con clases sin marcar, el porcentaje sigue pendiente.
+        if (total > 0 && !r.marks.pendiente)
+          computedAtt = round2(((pCount + tCount - Math.floor(tCount / 3)) / total) * 100);
       }
       return {
         number: Number(r.student?.number ?? idx + 1),
@@ -166,8 +186,12 @@ function extractRows(
         p2: findP('P2'),
         p3: findP('P3'),
         p4: findP('P4'),
-        cf: r.final !== undefined && r.final !== null ? String(r.final) : '—',
-        completivo: r.completivo !== undefined && r.completivo !== null ? String(r.completivo) : '—',
+        cf:
+          r.final === undefined || r.final === null || r.final === 'Pendiente'
+            ? '—'
+            : String(r.final),
+        completivo:
+          r.completivo !== undefined && r.completivo !== null ? String(r.completivo) : '—',
         extraordinario:
           r.extraordinario !== undefined && r.extraordinario !== null
             ? String(r.extraordinario)
@@ -217,7 +241,17 @@ function extractRows(
   return [];
 }
 
-const COLUMNS: { key: keyof NormalizedPdfRow; label: string; width: number; align?: 'left' | 'center' }[] = [
+const archivedSummary = (archive: CourseClosingArchive | null | undefined) =>
+  archive?.summary && typeof archive.summary === 'object'
+    ? (archive.summary as ArchiveSummaryShape)
+    : null;
+
+const COLUMNS: {
+  key: keyof NormalizedPdfRow;
+  label: string;
+  width: number;
+  align?: 'left' | 'center';
+}[] = [
   { key: 'number', label: 'N.º', width: 24, align: 'center' },
   { key: 'matricula', label: 'Matrícula', width: 64, align: 'left' },
   { key: 'name', label: 'Nombre del Estudiante', width: 172, align: 'left' },
@@ -259,18 +293,23 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     archive = null,
     annualSummary = null,
     course = null,
-    teacherProfile,
     demo = false,
     now = new Date(),
     timeZone = DEFAULT_SCHOOL_TIMEZONE,
   } = input;
 
+  // Un acta emitida conserva los datos del docente y del centro de ese día.
+  const snapshot = archivedSummary(archive);
+  const teacherProfile: TeacherProfile = { ...input.teacherProfile, ...snapshot?.teacher };
   if (!archive && !annualSummary) {
-    throw new Error('Se requiere un acta de cierre o un resumen anual del curso para generar el PDF.');
+    throw new Error(
+      'Se requiere un acta de cierre o un resumen anual del curso para generar el PDF.',
+    );
   }
 
   const courseCode = archive?.courseCode || course?.code || annualSummary?.course.code || 'CURSO';
-  const courseName = archive?.courseName || course?.name || annualSummary?.course.name || 'Sin nombre';
+  const courseName =
+    archive?.courseName || course?.name || annualSummary?.course.name || 'Sin nombre';
   const eduLevel = (archive?.educationLevel ||
     course?.educationLevel ||
     annualSummary?.course.educationLevel ||
@@ -278,20 +317,32 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
   const levelSpec = getEducationLevelSpec(eduLevel);
   const levelLabel = levelSpec?.label || eduLevel || 'Nivel general';
   const schoolYear =
-    archive?.schoolYear || input.schoolYear || course?.schoolYear || teacherProfile.schoolYear || '2026-2027';
+    archive?.schoolYear ||
+    input.schoolYear ||
+    course?.schoolYear ||
+    teacherProfile.schoolYear ||
+    '2026-2027';
+  const shift = snapshot?.shift ?? course?.shift;
   const shiftLabel =
-    course?.shift && course.shift in SCHOOL_SHIFT_LABELS
-      ? SCHOOL_SHIFT_LABELS[course.shift]
+    shift && shift in SCHOOL_SHIFT_LABELS
+      ? SCHOOL_SHIFT_LABELS[shift as keyof typeof SCHOOL_SHIFT_LABELS]
       : teacherProfile.shift || 'Ordinaria';
-  const subjectLabel = course?.subject || annualSummary?.course.subject || teacherProfile.subject || 'General';
+  const subjectLabel =
+    snapshot?.subject ||
+    course?.subject ||
+    annualSummary?.course.subject ||
+    teacherProfile.subject ||
+    'General';
 
   const closureLabel = archive
     ? archive.archiveType === 'backup'
-      ? `RESPALDO PREVENTIVO · v${archive.version}`
-      : archive.period === 'ANUAL' || archive.archiveType === 'annual'
-        ? `ACTA OFICIAL DE CIERRE ANUAL · v${archive.version}`
-        : `ACTA OFICIAL DE CIERRE · PERÍODO ${archive.period} · v${archive.version}`
-    : 'SÁBANA OFICIAL DE CALIFICACIONES Y RECUPERACIÓN (EN VIVO)';
+      ? `Respaldo preventivo, sin certificación · versión ${archive.version}`
+      : archive.archiveType === 'handover'
+        ? `Entrega parcial del curso a otro docente · versión ${archive.version}`
+        : archive.period === 'ANUAL' || archive.archiveType === 'annual'
+          ? `Cierre anual · versión ${archive.version}`
+          : `Cierre del período ${archive.period} · versión ${archive.version}`
+    : 'Sábana de calificaciones y recuperación, sin cerrar';
 
   const computedSha256 = archive
     ? createHash('sha256').update(archive.markdownContent, 'utf8').digest('hex')
@@ -313,7 +364,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     ? formatReportTimestamp(new Date(archive.closedAt), timeZone)
     : emittedStamp;
 
-  const rows = extractRows(archive, annualSummary, course);
+  const rows = closingPdfRows(archive, annualSummary, course);
   const chunks: NormalizedPdfRow[][] = [];
   if (rows.length === 0) {
     chunks.push([]);
@@ -326,7 +377,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
   const pdf = await PDFDocument.create();
   pdf.setTitle(sanitizeWinAnsi(`${closureLabel} - ${courseCode} (${schoolYear})`));
   pdf.setAuthor(sanitizeWinAnsi(teacherProfile.fullName || 'Registro Docente MINERD'));
-  pdf.setSubject(sanitizeWinAnsi(`Acta y Sábana Oficial MINERD · ${courseCode}`));
+  pdf.setSubject(sanitizeWinAnsi(`Acta de calificaciones · ${courseCode}`));
 
   const fontRegular = await pdf.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -345,7 +396,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
       color: COLOR_NAVY,
     });
     page.drawText(
-      sanitizeWinAnsi('MINISTERIO DE EDUCACIÓN (MINERD) · REGISTRO DE GRADO Y ACTA DE CALIFICACIONES'),
+      sanitizeWinAnsi('ACTA DE CALIFICACIONES · DOCUMENTO INTERNO DE APOYO AL REGISTRO DE GRADO'),
       {
         x: MARGIN_X + 10,
         y: PAGE_HEIGHT - 36,
@@ -391,7 +442,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     const line2Left = `Curso: ${courseCode} — ${courseName}  ·  Asignatura: ${subjectLabel}`;
     const line2Right = `Nivel: ${levelLabel}`;
     const line3Left = `Docente: ${teacherProfile.fullName || 'Sin especificar'}  ·  Matrícula: ${rows.length} estudiantes (${rows.filter((r) => r.active).length} activos)`;
-    const line3Right = `Cerrado: ${closedStamp}`;
+    const line3Right = `${archive ? 'Emitida' : 'Calculada'}: ${closedStamp}`;
 
     page.drawText(fitText(line1Left, fontBold, 8, 460), {
       x: MARGIN_X + 8,
@@ -531,9 +582,14 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     const sigWidth = 210;
     const sigGap = (TABLE_WIDTH - sigWidth * 3) / 2;
     const signatures = [
-      { label: 'Firma del Docente Responsable', sub: teacherProfile.fullName || 'Docente' },
-      { label: 'Coordinación Pedagógica', sub: 'Revisión técnica y curricular' },
-      { label: 'Dirección del Centro Educativo', sub: 'Sello y validación oficial' },
+      {
+        label: snapshot?.handover ? 'Entrega' : 'Docente',
+        sub: teacherProfile.fullName || 'Docente',
+      },
+      snapshot?.handover
+        ? { label: 'Recibe', sub: snapshot.handover.recipientEmail }
+        : { label: 'Coordinación pedagógica', sub: 'Revisión' },
+      { label: 'Dirección del centro', sub: 'Firma y sello' },
     ];
 
     signatures.forEach((sig, sIdx) => {
@@ -566,7 +622,12 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     });
 
     page.drawText(
-      fitText(`Impreso: ${emittedStamp}  ·  Regla asistencia MINERD: mín. 80% (3 tardanzas = 1 ausencia)`, fontRegular, 6.8, TABLE_WIDTH - 120),
+      fitText(
+        `Impreso: ${emittedStamp}  ·  Regla asistencia MINERD: mín. 80% (3 tardanzas = 1 ausencia)`,
+        fontRegular,
+        6.8,
+        TABLE_WIDTH - 120,
+      ),
       {
         x: MARGIN_X,
         y: 19,

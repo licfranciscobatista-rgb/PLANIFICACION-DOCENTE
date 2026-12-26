@@ -9,6 +9,7 @@ import {
   FOLLOWUP_KIND_LABELS,
   RISK_LEVEL_META,
   filterFollowupsForAudience,
+  riskStatus,
   gradedActivities,
   numericPeriodScore,
   periodGrade,
@@ -992,7 +993,7 @@ export async function buildCourseFinalPdf(input: {
         fmt(row.finalAverage),
         row.attendancePercent === null ? '—' : `${fmt(row.attendancePercent)}%`,
         `${row.absences}/${row.tardies}`,
-        RISK_LEVEL_META[row.riskLevel].shortLabel,
+        riskStatus(row),
       ];
       let rx = M + 4;
       values.forEach((val, vIdx) => {

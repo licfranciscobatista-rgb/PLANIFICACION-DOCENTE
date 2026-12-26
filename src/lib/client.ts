@@ -77,6 +77,10 @@ export async function apiPost<T>(
   );
 }
 
+/** Envía un archivo a una ruta propia y devuelve su respuesta, con los mismos avisos de error. */
+export const uploadForm = <T>(path: string, form: FormData) =>
+  request<T>(yearUrl(path), { method: 'POST', body: form });
+
 /**
  * Conserva los objetos que no cambiaron. Así una actualización silenciosa no reinicia los formularios
  * que dependen de ellos ni borra lo que se está escribiendo.

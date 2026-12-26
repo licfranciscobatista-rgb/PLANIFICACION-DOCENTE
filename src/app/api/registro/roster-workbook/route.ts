@@ -1,11 +1,8 @@
-import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
-import { demoMode, requireOwner } from '@/lib/auth';
 import { failure, privateHeaders as headers, requireSameOrigin } from '@/lib/api-response';
-import { getDatabase } from '@/lib/db';
 import { AppError } from '@/lib/model';
 import { parseRosterWorkbook } from '@/lib/roster-import';
-import { RegistroService } from '@/lib/service';
+import { requestContext } from '@/lib/request-context';
 import { readLimitedFormData } from '@/lib/limited-form';
 
 export const runtime = 'nodejs';
@@ -19,18 +16,9 @@ const fail = (error: unknown) =>
     'No se pudo analizar el libro. El archivo original permanece intacto.',
   );
 
-function serviceOptions() {
-  return {
-    demo: demoMode,
-    enforcePlans: !demoMode,
-    ...(demoMode && process.env.DEMO_TODAY ? { today: () => process.env.DEMO_TODAY! } : {}),
-    ...(demoMode && process.env.DEMO_NOTE ? { demoNote: process.env.DEMO_NOTE } : {}),
-  };
-}
-
 export async function POST(request: NextRequest) {
   try {
-    const owner = await yearOwner(await getDatabase(), await requireOwner(), request.url);
+    const { owner, service } = await requestContext(request);
     requireSameOrigin(request);
     const form = await readLimitedFormData(
       request,
@@ -46,7 +34,6 @@ export async function POST(request: NextRequest) {
     if (mode !== 'preview' && mode !== 'import')
       throw new AppError(400, 'Selecciona analizar o importar la nómina.');
 
-    const service = new RegistroService(await getDatabase(), serviceOptions());
     const bootstrap = await service.bootstrap(owner);
     if (!bootstrap.courses.length)
       throw new AppError(409, 'Primero crea los cursos que recibirán la nómina.');

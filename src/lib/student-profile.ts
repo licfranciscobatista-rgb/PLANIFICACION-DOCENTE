@@ -1,5 +1,6 @@
 import type {
   AttendanceMark,
+  CourseExecutiveReport,
   FollowupKind,
   FollowupVisibility,
   StudentCourseBenchmark,
@@ -206,6 +207,16 @@ export function pendingActivities(grades: StudentReport['grades']): GradedActivi
   return grades
     .filter((grade) => grade.score === null && grade.included)
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
+}
+
+/** Situación de una fila del reporte del curso. Sin notas ni clases no se afirma que va bien. */
+export function riskStatus(row: CourseExecutiveReport['students'][number]) {
+  const empty =
+    row.riskLevel === 'en_ruta' &&
+    row.selectedGradeLabel === 'Pendiente' &&
+    row.attendancePercent === null &&
+    !(row.gradedActivities + row.absences + row.tardies);
+  return empty ? 'Sin datos' : RISK_LEVEL_META[row.riskLevel].shortLabel;
 }
 
 /** Si el período tiene algún dato. Uno vacío no se interpreta como buen ni mal rendimiento. */

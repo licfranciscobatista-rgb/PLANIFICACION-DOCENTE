@@ -375,7 +375,7 @@ export function computeReteachingAnalytics(
     string,
     { weekday: number; block: number; total: number; absences: number; tardies: number }
   >();
-  const studentAttCounts = new Map<string, { total: number; absences: number; tardies: number }>();
+  const studentAttCounts = new Map<string, { total: number; present: number; tardies: number }>();
 
   for (const rec of attendanceRecords) {
     if (!activeMap.has(rec.studentId) || !rec.status || rec.status === 'R') continue;
@@ -393,17 +393,17 @@ export function computeReteachingAnalytics(
     if (rec.status === 'T') slot.tardies += 1;
     slotMap.set(key, slot);
 
-    const stCount = studentAttCounts.get(rec.studentId) ?? { total: 0, absences: 0, tardies: 0 };
+    const stCount = studentAttCounts.get(rec.studentId) ?? { total: 0, present: 0, tardies: 0 };
     stCount.total += 1;
-    if (rec.status === 'A') stCount.absences += 1;
+    if (rec.status === 'P') stCount.present += 1;
     if (rec.status === 'T') stCount.tardies += 1;
     studentAttCounts.set(rec.studentId, stCount);
   }
 
   const byWeekdayAndBlock: WeekdayBlockAbsenceStat[] = [...slotMap.values()]
     .map((slot) => {
-      const effectiveAbs = slot.absences + Math.floor(slot.tardies / 3);
-      const rate = slot.total > 0 ? round1((effectiveAbs / slot.total) * 100) : 0;
+      // Tres tardanzas valen una ausencia para un mismo estudiante, no entre varios.
+      const rate = slot.total > 0 ? round1((slot.absences / slot.total) * 100) : 0;
       return {
         weekday: slot.weekday,
         weekdayLabel: WEEKDAY_LABELS[slot.weekday] ?? `Día ${slot.weekday}`,
@@ -438,8 +438,9 @@ export function computeReteachingAnalytics(
     if (attPct === null) {
       const counts = studentAttCounts.get(st.id);
       if (counts && counts.total > 0) {
-        const effAbs = Math.min(counts.total, counts.absences + Math.floor(counts.tardies / 3));
-        attPct = round1(((counts.total - effAbs) / counts.total) * 100);
+        // Igual que el registro: una excusa no cuenta como asistencia.
+        const credited = counts.present + counts.tardies - Math.floor(counts.tardies / 3);
+        attPct = round1((credited / counts.total) * 100);
       }
     }
 

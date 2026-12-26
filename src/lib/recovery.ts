@@ -1,3 +1,4 @@
+import { csvCell } from './csv';
 import { z } from 'zod';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
@@ -341,13 +342,6 @@ export function computeAnnualStudentRow(input: {
     statusLabel,
     needsAttention,
   };
-}
-
-function csvCell(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  const text = String(value);
-  if (/[",\r\n;]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
 }
 
 /** Genera la Sábana Anual (P1–P4, RP1–RP4, CF, Completivo/Extraordinario, Asistencia y Situación) en CSV para Excel. */

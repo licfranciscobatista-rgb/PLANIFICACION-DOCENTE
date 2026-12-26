@@ -1,3 +1,4 @@
+import { csvCell } from './csv';
 import type { TeacherLedgerSummary } from './model';
 import { comparablePeriodScore } from './profile-grade';
 import { parseScore, round2 } from './rounding';
@@ -65,13 +66,6 @@ export function parseScoreColumnPaste(
     updates.push({ studentId: target.studentId, score: round2(parsed) });
   }
   return { updates };
-}
-
-function csvCell(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  const text = String(value);
-  if (/[",\r\n;]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
 }
 
 /** Genera un CSV con BOM UTF-8 listo para abrirse en Excel con tildes y eñes correctas. */

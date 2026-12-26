@@ -1,14 +1,12 @@
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
-import {
-  EDUCATION_LEVEL_SPECS,
-  SCHOOL_SHIFT_LABELS,
-  getEducationLevelSpec,
-} from './minerd';
+import { EDUCATION_LEVEL_SPECS, SCHOOL_SHIFT_LABELS, getEducationLevelSpec } from './minerd';
+import { attendanceTally } from './course-attendance';
 import type {
   Activity,
   Course,
+  CourseAttendance,
   GradeRow,
   SpecificCompetency,
   TeacherProfile,
@@ -20,6 +18,7 @@ import {
   type CourseAnnualRecoverySummary,
   type RecoveryPeriodKey,
 } from './recovery';
+import { round2 } from './rounding';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
 
 export interface PeriodStudentExtraMetrics {
@@ -39,6 +38,8 @@ export interface GradebookWorkbookInput {
   dailyMetricsByPeriod?: Partial<
     Record<RecoveryPeriodKey, Record<string, PeriodStudentExtraMetrics>>
   >;
+  /** Marcas del curso: con ellas el libro incluye la asistencia por período. */
+  attendance?: CourseAttendance;
   now?: Date;
   timeZone?: string;
 }
@@ -57,7 +58,7 @@ export interface InspectedGradebookWorkbook {
   };
 }
 
-type CellStyleKind = 'normal' | 'title' | 'header' | 'muted' | 'alert' | 'number';
+type CellStyleKind = 'normal' | 'title' | 'header' | 'muted' | 'alert' | 'number' | 'integer';
 
 interface SheetCell {
   value: string | number | null;
@@ -78,6 +79,7 @@ const STYLE_INDEX: Record<CellStyleKind, number> = {
   muted: 3,
   alert: 4,
   number: 5,
+  integer: 6,
 };
 
 function escapeXml(value: string): string {
@@ -106,10 +108,7 @@ function colLetters(colIndexOneBased: number): string {
 function buildWorksheetXml(sheet: SheetSpec): string {
   const colsXml = sheet.colWidths.length
     ? `<cols>${sheet.colWidths
-        .map(
-          (w, idx) =>
-            `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`,
-        )
+        .map((w, idx) => `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`)
         .join('')}</cols>`
     : '';
 
@@ -173,7 +172,7 @@ function buildStylesXml(): string {
     `</border>` +
     `</borders>` +
     `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-    `<cellXfs count="6">` +
+    `<cellXfs count="7">` +
     // 0: normal
     `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>` +
     // 1: title
@@ -186,6 +185,8 @@ function buildStylesXml(): string {
     `<xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>` +
     // 5: number
     `<xf numFmtId="2" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>` +
+    // 6: integer
+    `<xf numFmtId="1" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>` +
     `</cellXfs>` +
     `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
     `</styleSheet>`
@@ -257,16 +258,22 @@ export async function buildGradebookWorkbook(
     specificCompetencies = [],
     gradesByActivity = {},
     dailyMetricsByPeriod = {},
+    attendance,
     now = new Date(),
     timeZone = DEFAULT_SCHOOL_TIMEZONE,
   } = input;
 
   const stamp = formatReportTimestamp(now, timeZone);
   const integritySha256 = computeIntegrityPayload(input);
-  const levelSpec = getEducationLevelSpec(course.educationLevel ?? annualSummary.course.educationLevel);
+  const levelSpec = getEducationLevelSpec(
+    course.educationLevel ?? annualSummary.course.educationLevel,
+  );
   const levelLabel = levelSpec?.label ?? (course.educationLevel || 'No especificado');
-  const shiftLabel = course.shift ? SCHOOL_SHIFT_LABELS[course.shift] : (teacherProfile.shift || 'No especificada');
-  const isTechnical = (course.educationLevel ?? annualSummary.course.educationLevel) === 'secundaria_c2_tecnico';
+  const shiftLabel = course.shift
+    ? SCHOOL_SHIFT_LABELS[course.shift]
+    : teacherProfile.shift || 'No especificada';
+  const isTechnical =
+    (course.educationLevel ?? annualSummary.course.educationLevel) === 'secundaria_c2_tecnico';
   const qualitativeOnly = annualSummary.qualitativeOnly;
 
   const courseCompetencies = specificCompetencies.length
@@ -281,15 +288,18 @@ export async function buildGradebookWorkbook(
 
   const studentById = new Map(course.students.map((s) => [s.id, s]));
 
-  // 1. Pestaña Portada Oficial
+  // 1. Portada
   const coverSheet: SheetSpec = {
     name: 'Portada',
     colWidths: [30, 56],
     rows: [
-      [{ value: 'MINISTERIO DE EDUCACIÓN (MINERD) · LIBRO OFICIAL DE CALIFICACIONES', style: 'title' }],
-      [{ value: 'Registro Docente Digital · Documento de Respaldo y Auditoría', style: 'muted' }],
+      [{ value: `Libro de calificaciones · ${course.code}`, style: 'title' }],
+      [{ value: 'Documento interno de apoyo al Registro de Grado', style: 'muted' }],
       [],
-      [{ value: 'Campo Institucional', style: 'header' }, { value: 'Valor Registrado', style: 'header' }],
+      [
+        { value: 'Campo Institucional', style: 'header' },
+        { value: 'Valor Registrado', style: 'header' },
+      ],
       [{ value: 'Centro Educativo' }, { value: teacherProfile.schoolName || 'Sin especificar' }],
       [{ value: 'Código de Centro' }, { value: teacherProfile.schoolCode || 'Sin especificar' }],
       [
@@ -300,9 +310,15 @@ export async function buildGradebookWorkbook(
       ],
       [{ value: 'Docente Responsable' }, { value: teacherProfile.fullName || 'Sin especificar' }],
       [{ value: 'Curso / Código' }, { value: `${course.code} — ${course.name}` }],
-      [{ value: 'Asignatura / Módulo' }, { value: course.subject || annualSummary.course.subject || 'Sin especificar' }],
+      [
+        { value: 'Asignatura / Módulo' },
+        { value: course.subject || annualSummary.course.subject || 'Sin especificar' },
+      ],
       [{ value: 'Nivel / Ciclo / Modalidad' }, { value: levelLabel }],
-      [{ value: 'Grado y Sección' }, { value: `${course.gradeLevel || '—'} ${course.section || ''}`.trim() }],
+      [
+        { value: 'Grado y Sección' },
+        { value: `${course.gradeLevel || '—'} ${course.section || ''}`.trim() },
+      ],
       [{ value: 'Tanda / Jornada' }, { value: shiftLabel }],
       [{ value: 'Año Escolar' }, { value: schoolYear }],
       [
@@ -323,6 +339,16 @@ export async function buildGradebookWorkbook(
       ],
       [{ value: 'Emitido (Hora Escolar RD)' }, { value: stamp }],
       [{ value: 'Huella de Integridad (SHA-256)' }, { value: integritySha256 }],
+      ...(attendance
+        ? [
+            [],
+            ...[
+              'Hoja «Carga»: un estudiante por fila, con enteros para digitar o pegar en SIGERD.',
+              'La nota exacta va al lado. «Revisar» avisa si redondear cambia la condición.',
+              'Compara los encabezados con la plantilla vigente antes de cargar.',
+            ].map((value): SheetCell[] => [{ value, style: 'muted' }]),
+          ]
+        : []),
     ],
   };
 
@@ -333,7 +359,9 @@ export async function buildGradebookWorkbook(
       .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 
     const compHeaders = courseCompetencies.map((c) =>
-      isTechnical && !c.code.startsWith('RA') ? `RA (${c.code})` : `${c.code} · ${c.label.slice(0, 22)}`,
+      isTechnical && !c.code.startsWith('RA')
+        ? `RA (${c.code})`
+        : `${c.code} · ${c.label.slice(0, 22)}`,
     );
     const actHeaders = periodActs.map(
       (a, idx) => `Act.${idx + 1}: ${a.title.slice(0, 24)} (${a.maxPoints}p)`,
@@ -346,8 +374,12 @@ export async function buildGradebookWorkbook(
       { value: 'Estado', style: 'header' },
       ...actHeaders.map((h): SheetCell => ({ value: h, style: 'header' })),
       ...compHeaders.map((h): SheetCell => ({ value: h, style: 'header' })),
-      { value: 'Participación', style: 'header' },
-      { value: 'Conducta', style: 'header' },
+      ...(dailyMetricsByPeriod[period]
+        ? [
+            { value: 'Participación', style: 'header' as const },
+            { value: 'Conducta', style: 'header' as const },
+          ]
+        : []),
       { value: qualitativeOnly ? `Valoración ${period}` : `Nota ${period}`, style: 'header' },
       { value: qualitativeOnly ? 'Observación' : `RP ${period}`, style: 'header' },
       { value: qualitativeOnly ? `Nivel ${period}` : `Efectiva ${period}`, style: 'header' },
@@ -391,33 +423,34 @@ export async function buildGradebookWorkbook(
         pCell.effective < annualSummary.passingScore;
 
       return [
-        { value: row.student.number, style: 'number' },
+        { value: row.student.number, style: 'integer' },
         { value: rosterStudent?.externalId || row.student.id },
         { value: row.student.name },
         { value: row.student.active ? 'Activo' : 'Retirado (R)' },
         ...actCells,
         ...compCells,
-        {
-          value:
-            extras?.participation !== null && extras?.participation !== undefined
-              ? extras.participation
-              : '—',
-        },
-        {
-          value:
-            extras?.behavior !== null && extras?.behavior !== undefined ? extras.behavior : '—',
-        },
+        ...(dailyMetricsByPeriod[period]
+          ? [{ value: extras?.participation ?? '—' }, { value: extras?.behavior ?? '—' }]
+          : []),
         {
           value: qualitativeOnly
             ? formatCellPeriodValue(pCell, true, course)
             : (pCell?.original ?? '—'),
         },
         {
-          value: qualitativeOnly ? (pCell?.inProgress ? 'En curso' : 'Cualitativo') : (pCell?.recovery ?? '—'),
+          value: qualitativeOnly
+            ? pCell?.inProgress
+              ? 'En curso'
+              : 'Cualitativo'
+            : (pCell?.recovery ?? '—'),
         },
         {
           value: formatCellPeriodValue(pCell, qualitativeOnly, course),
-          style: belowMin ? 'alert' : typeof formatCellPeriodValue(pCell, qualitativeOnly, course) === 'number' ? 'number' : 'normal',
+          style: belowMin
+            ? 'alert'
+            : typeof formatCellPeriodValue(pCell, qualitativeOnly, course) === 'number'
+              ? 'number'
+              : 'normal',
         },
       ];
     });
@@ -429,8 +462,7 @@ export async function buildGradebookWorkbook(
       13,
       ...actHeaders.map(() => 18),
       ...compHeaders.map(() => 18),
-      14,
-      12,
+      ...(dailyMetricsByPeriod[period] ? [14, 12] : []),
       14,
       14,
       15,
@@ -514,7 +546,7 @@ export async function buildGradebookWorkbook(
       row.attendanceWarning || row.status === 'aplazado' || row.status === 'reprobado_asistencia';
 
     return [
-      { value: row.student.number, style: 'number' },
+      { value: row.student.number, style: 'integer' },
       { value: rosterStudent?.externalId || row.student.id },
       { value: row.student.name },
       { value: row.student.active ? 'Activo' : 'Retirado (R)' },
@@ -528,9 +560,7 @@ export async function buildGradebookWorkbook(
       { value: qualitativeOnly ? 'N/A' : (row.recovery.rp4 ?? '—') },
       ...compFinals,
       {
-        value: qualitativeOnly
-          ? row.finalLabel || 'Cualitativo'
-          : (row.annualAverage ?? '—'),
+        value: qualitativeOnly ? row.finalLabel || 'Cualitativo' : (row.annualAverage ?? '—'),
       },
       {
         value:
@@ -615,12 +645,18 @@ export async function buildGradebookWorkbook(
     hidden: true,
     colWidths: [24, 80],
     rows: [
-      [{ value: 'key', style: 'header' }, { value: 'value', style: 'header' }],
+      [
+        { value: 'key', style: 'header' },
+        { value: 'value', style: 'header' },
+      ],
       [{ value: 'format' }, { value: 'registro-docente-gradebook/v1' }],
       [{ value: 'courseId' }, { value: course.id }],
       [{ value: 'courseCode' }, { value: course.code }],
       [{ value: 'schoolYear' }, { value: schoolYear }],
-      [{ value: 'educationLevel' }, { value: course.educationLevel ?? annualSummary.course.educationLevel ?? '' }],
+      [
+        { value: 'educationLevel' },
+        { value: course.educationLevel ?? annualSummary.course.educationLevel ?? '' },
+      ],
       [{ value: 'exportedAt' }, { value: now.toISOString() }],
       [{ value: 'integritySha256' }, { value: integritySha256 }],
       [
@@ -640,14 +676,180 @@ export async function buildGradebookWorkbook(
         { value: 'activityIdsJson' },
         {
           value: JSON.stringify(
-            activities.map((a) => ({ id: a.id, period: a.period, title: a.title, maxPoints: a.maxPoints })),
+            activities.map((a) => ({
+              id: a.id,
+              period: a.period,
+              title: a.title,
+              maxPoints: a.maxPoints,
+            })),
           ),
         },
       ],
     ],
   };
 
-  const allSheets: SheetSpec[] = [coverSheet, ...periodSheets, annualSheet, metaSheet];
+  const students = annualSummary.rows.map((row) => row.student.id);
+  const matricula = (id: string) => studentById.get(id)?.externalId ?? id;
+  const header = (value: string): SheetCell => ({ value, style: 'header' });
+  const whole = (value: number | null) => (value === null ? null : Math.round(round2(value)));
+  const integer = (value: number | null): SheetCell => ({ value: whole(value), style: 'integer' });
+
+  // Asistencia de cada período y del año, con las mismas cuentas que el informe del estudiante.
+  const yearTally = attendance && attendanceTally(attendance, students);
+  const tallies = attendance
+    ? [
+        ...attendance.periods.map((range) => ({
+          label: range.period,
+          byStudent: attendanceTally(attendance, students, range),
+        })),
+        { label: 'Año', byStudent: yearTally! },
+      ].filter(({ byStudent }) => [...byStudent.values()].some((item) => item.sessions))
+    : [];
+  const attendanceSheet: SheetSpec = {
+    name: 'Asistencia',
+    colWidths: [6, 18, 30, 13, ...tallies.flatMap(() => [10, 8, 8, 8, 8, 10])],
+    rows: [
+      [
+        header('N.º'),
+        header('Matrícula'),
+        header('Estudiante'),
+        header('Estado'),
+        ...tallies.flatMap(({ label }) =>
+          ['clases', 'P', 'T', 'A', 'E', '%'].map((name) => header(`${label} ${name}`)),
+        ),
+      ],
+      ...annualSummary.rows.map((row): SheetCell[] => [
+        { value: row.student.number, style: 'integer' },
+        { value: matricula(row.student.id) },
+        { value: row.student.name },
+        { value: row.student.active ? 'Activo' : 'Retirado (R)' },
+        ...tallies.flatMap(({ byStudent }): SheetCell[] => {
+          const item = byStudent.get(row.student.id)!;
+          return [
+            ...[item.sessions, item.present, item.late, item.absent, item.excused].map(
+              (value): SheetCell => ({ value, style: 'integer' }),
+            ),
+            {
+              value: item.percent,
+              style:
+                item.percent !== null && item.percent < annualSummary.minAttendancePercent
+                  ? 'alert'
+                  : 'number',
+            },
+          ];
+        }),
+      ]),
+    ],
+  };
+
+  // Hoja para digitar o pegar en otro sistema: encabezados en la primera fila, un estudiante por
+  // fila, sin celdas combinadas. Cada nota va en entero y, donde decide la promoción, también exacta.
+  const finalKeys = [
+    ...new Map(
+      annualSummary.rows.flatMap((row) =>
+        row.periods
+          .flatMap((cell) => cell.competencies)
+          .map((item) => [item.key, item.label] as const),
+      ),
+    ),
+  ];
+  const uploadSheet: SheetSpec = {
+    name: 'Carga',
+    colWidths: [
+      6,
+      18,
+      30,
+      13,
+      ...finalKeys.flatMap(() => [10, 10, 10, 10, 12]),
+      ...RECOVERY_PERIODS.map(() => 9),
+      9,
+      11,
+      13,
+      15,
+      24,
+      9,
+      9,
+      9,
+      9,
+      9,
+      12,
+      46,
+    ],
+    rows: [
+      [
+        header('N.º'),
+        header('Matrícula'),
+        header('Estudiante'),
+        header('Estado'),
+        ...finalKeys.flatMap(([, label]) =>
+          [...RECOVERY_PERIODS, 'final'].map((part) => header(`${label} ${part}`)),
+        ),
+        ...RECOVERY_PERIODS.map((period) => header(period)),
+        header('CF'),
+        header('CF exacta'),
+        header('Completivo'),
+        header('Extraordinario'),
+        header('Situación'),
+        ...['Clases', 'Presente', 'Tardanza', 'Ausente', 'Excusa', '% asistencia'].map(header),
+        header('Revisar'),
+      ],
+      ...annualSummary.rows.map((row): SheetCell[] => {
+        const cell = (period: string) => row.periods.find((item) => item.period === period);
+        const closed = (period: string) => (cell(period)?.inProgress ? undefined : cell(period));
+        const shownAs = (value: number | null | undefined): SheetCell =>
+          value === null || value === undefined
+            ? { value: null }
+            : qualitativeOnly && course.evaluationProfile
+              ? { value: scaleLabel(course.evaluationProfile.scale, value).label }
+              : integer(value);
+        const marks = yearTally?.get(row.student.id);
+        const rounded = whole(row.annualAverage);
+        return [
+          { value: row.student.number, style: 'integer' },
+          { value: matricula(row.student.id) },
+          { value: row.student.name },
+          { value: row.student.active ? 'Activo' : 'Retirado (R)' },
+          ...finalKeys.flatMap(([key]) => [
+            ...RECOVERY_PERIODS.map((period) =>
+              shownAs(closed(period)?.competencies.find((item) => item.key === key)?.effective),
+            ),
+            shownAs(row.competencyFinals.find((item) => item.key === key)?.score),
+          ]),
+          ...RECOVERY_PERIODS.map((period) => shownAs(closed(period)?.effective)),
+          shownAs(row.annualAverage),
+          { value: qualitativeOnly ? null : row.annualAverage, style: 'number' },
+          shownAs(row.completivoFinal),
+          shownAs(row.extraordinarioFinal),
+          { value: row.statusLabel },
+          ...[marks?.sessions, marks?.present, marks?.late, marks?.absent, marks?.excused].map(
+            (value): SheetCell => ({ value: value ?? null, style: 'integer' }),
+          ),
+          { value: row.attendancePercent, style: 'number' },
+          {
+            value: [
+              row.annualProvisional ? 'Faltan períodos por calificar' : '',
+              !qualitativeOnly &&
+              row.annualAverage !== null &&
+              row.annualAverage < annualSummary.passingScore &&
+              rounded! >= annualSummary.passingScore
+                ? `La exacta (${row.annualAverage}) no llega a ${annualSummary.passingScore}; el entero sí`
+                : '',
+            ]
+              .filter(Boolean)
+              .join('. '),
+          },
+        ];
+      }),
+    ],
+  };
+
+  const allSheets: SheetSpec[] = [
+    coverSheet,
+    ...periodSheets,
+    annualSheet,
+    ...(attendance ? [attendanceSheet, uploadSheet] : []),
+    metaSheet,
+  ];
 
   const zip = new JSZip();
 

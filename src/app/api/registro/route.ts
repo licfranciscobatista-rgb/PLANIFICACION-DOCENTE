@@ -1,13 +1,7 @@
 import JSZip from 'jszip';
-import { yearOwner, schoolYears, startSchoolYear } from '@/lib/school-years';
+import { schoolYears, startSchoolYear } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  AccessError,
-  demoMode,
-  isAdminIdentity,
-  requireOwnerIdentity,
-  type OwnerIdentity,
-} from '@/lib/auth';
+import { AccessError, demoMode, isAdminIdentity, type OwnerIdentity } from '@/lib/auth';
 import {
   download,
   failure,
@@ -15,7 +9,6 @@ import {
   privateHeaders as headers,
   requireSameOrigin,
 } from '@/lib/api-response';
-import { getDatabase } from '@/lib/db';
 import {
   acceptHandover,
   cancelHandover,
@@ -26,7 +19,7 @@ import {
   followOwnRules,
 } from '@/lib/course-handover';
 import { verifyDocument } from '@/lib/document-verifier';
-import { RegistroService } from '@/lib/service';
+import { requestContext } from '@/lib/request-context';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
 import { buildCourseFinalPdf, buildStudentFamilyPdf } from '@/lib/student-reports-pdf';
 import {
@@ -51,18 +44,6 @@ import { linkQuickGradeParts } from '@/lib/course-period-parts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-function serviceOptions() {
-  const simulatedToday = demoMode ? process.env.DEMO_TODAY : undefined;
-  const demoNote = demoMode ? process.env.DEMO_NOTE : undefined;
-  const seedDemoRoster = demoMode && process.env.DEMO_SEED_ROSTER !== 'false';
-  return {
-    demo: demoMode,
-    enforcePlans: !demoMode,
-    ...(demoMode ? { seedDemoRoster } : {}),
-    ...(simulatedToday ? { today: () => simulatedToday } : {}),
-    ...(demoNote ? { demoNote } : {}),
-  };
-}
 function requireAdmin(identity: OwnerIdentity) {
   if (!isAdminIdentity(identity))
     throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
@@ -82,9 +63,7 @@ function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unk
 }
 export async function GET(req: NextRequest) {
   try {
-    const identity = await requireOwnerIdentity();
-    const owner = await yearOwner(await getDatabase(), identity.id, req.url);
-    const service = new RegistroService(await getDatabase(), serviceOptions());
+    const { identity, db, owner, service } = await requestContext(req);
     const q = req.nextUrl.searchParams;
     const action = q.get('action');
     let data: unknown;
@@ -106,7 +85,7 @@ export async function GET(req: NextRequest) {
         const boot = await service.bootstrap(owner);
         data = {
           ...boot,
-          schoolYears: await schoolYears(await getDatabase(), identity.id),
+          schoolYears: await schoolYears(db, identity.id),
           account: await service.accountPlan(owner),
           isAdmin: isAdminIdentity(identity),
         };
@@ -190,17 +169,24 @@ export async function GET(req: NextRequest) {
         );
         break;
       case 'handovers':
-        data = await listHandovers(await getDatabase(), owner);
+        data = await listHandovers(db, owner);
         break;
       case 'handover-private-notes': {
         const id = q.get('handoverId');
-        const notes = await privateNotesDocument(await getDatabase(), owner, id);
+        const notes = await privateNotesDocument(db, owner, id);
         return download(
           new TextEncoder().encode(notes.content),
           'text/markdown; charset=utf-8',
           `observaciones-privadas-${fileSlug(notes.code)}.md`,
         );
       }
+      case 'course-insights':
+        data = await service.courseInsights(
+          owner,
+          q.get('courseId') || '',
+          q.get('period') || 'P1',
+        );
+        break;
       case 'student-across-courses':
         data = await service.studentAcrossCourses(
           owner,
@@ -304,7 +290,7 @@ export async function GET(req: NextRequest) {
       case 'quick-grades':
         await service.requireQuickCapture(owner, 'matrix', { courseId: q.get('courseId') });
         data = await getQuickGradeSheet(
-          await getDatabase(),
+          db,
           owner,
           q.get('courseId') || '',
           q.get('period') || 'P2',
@@ -331,8 +317,7 @@ export async function GET(req: NextRequest) {
 }
 export async function POST(req: NextRequest) {
   try {
-    const identity = await requireOwnerIdentity();
-    const owner = await yearOwner(await getDatabase(), identity.id, req.url);
+    const { identity, db, owner, service } = await requestContext(req);
     requireSameOrigin(req);
     const text = await req.text();
     if (text.length > 500_000) throw new AccessError(413, 'El archivo supera el tamaño permitido.');
@@ -342,7 +327,6 @@ export async function POST(req: NextRequest) {
     } catch {
       throw new AccessError(400, 'El contenido enviado no es válido.');
     }
-    const service = new RegistroService(await getDatabase(), serviceOptions());
     let data: unknown;
     switch (body.action) {
       case 'attendance':
@@ -396,7 +380,7 @@ export async function POST(req: NextRequest) {
         data = await service.configureCourse(owner, body.input);
         break;
       case 'start-school-year':
-        data = await startSchoolYear(await getDatabase(), identity.id, owner, body.input);
+        data = await startSchoolYear(db, identity.id, owner, body.input);
         break;
       case 'preview-closing':
         data = await service.prepareClosing(owner, body.input);
@@ -412,7 +396,7 @@ export async function POST(req: NextRequest) {
         break;
       case 'verify-document': {
         const input = body.input as { content?: unknown } | null;
-        data = await verifyDocument(await getDatabase(), identity.id, input?.content);
+        data = await verifyDocument(db, identity.id, input?.content);
         break;
       }
       case 'delete-course':
@@ -455,31 +439,31 @@ export async function POST(req: NextRequest) {
         break;
       case 'quick-grade-create':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await createQuickGradeBatch(await getDatabase(), owner, body.input);
+        data = await createQuickGradeBatch(db, owner, body.input);
         break;
       case 'quick-grade-add-column':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await addQuickGradeColumn(await getDatabase(), owner, body.input);
+        data = await addQuickGradeColumn(db, owner, body.input);
         break;
       case 'quick-grade-save':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await saveQuickGradeScores(await getDatabase(), owner, body.input);
+        data = await saveQuickGradeScores(db, owner, body.input);
         break;
       case 'quick-grade-save-student':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await saveQuickGradeStudentScores(await getDatabase(), owner, body.input);
+        data = await saveQuickGradeStudentScores(db, owner, body.input);
         break;
       case 'quick-grade-edit-column':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await editQuickGradeColumn(await getDatabase(), owner, body.input);
+        data = await editQuickGradeColumn(db, owner, body.input);
         break;
       case 'quick-grade-assign':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await resolveQuickGradeColumn(await getDatabase(), owner, body.input);
+        data = await resolveQuickGradeColumn(db, owner, body.input);
         break;
       case 'quick-grade-link-parts':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await linkQuickGradeParts(await getDatabase(), owner, body.input);
+        data = await linkQuickGradeParts(db, owner, body.input);
         break;
       case 'curriculum-sequence':
         data = await service.saveCurriculumSequence(owner, body.input);
@@ -512,19 +496,19 @@ export async function POST(req: NextRequest) {
         break;
       }
       case 'create-handover':
-        data = await createHandover(await getDatabase(), service, owner, identity, body.input);
+        data = await createHandover(db, service, owner, identity, body.input);
         break;
       case 'cancel-handover':
-        data = await cancelHandover(await getDatabase(), owner, body.input);
+        data = await cancelHandover(db, owner, body.input);
         break;
       case 'preview-handover':
-        data = await previewHandover(await getDatabase(), service, identity, body.input);
+        data = await previewHandover(db, service, identity, body.input);
         break;
       case 'accept-handover':
-        data = await acceptHandover(await getDatabase(), service, identity, body.input);
+        data = await acceptHandover(db, service, identity, body.input);
         break;
       case 'use-own-rules':
-        data = await followOwnRules(await getDatabase(), owner, body.input);
+        data = await followOwnRules(db, owner, body.input);
         break;
       case 'save-student-followup':
         data = await service.saveStudentFollowup(owner, body.input);

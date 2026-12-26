@@ -126,6 +126,49 @@ test('ninguna escritura alcanza a otra cuenta ni enlaza datos ajenos', async (co
   assert.deepEqual(await dump(db, mine.owner), ours, 'un rechazo dejó cambios en la propia cuenta');
 });
 
+test('las descargas en Excel, PDF y .zip solo entregan lo propio', async () => {
+  const { GET: workbook } = await import('../src/app/api/registro/gradebook-workbook/route');
+  const { GET: pdf } = await import('../src/app/api/registro/closing-pdf/route');
+  const { GET: backup, POST: check } = await import('../src/app/api/registro/backup-bundle/route');
+  const ask = (path: string) => new NextRequest(`${url}/${path}`);
+  const files = (d: Dataset) =>
+    [
+      ['libro', () => workbook(ask(`gradebook-workbook?courseId=${d.main.id}`))],
+      ['sábana', () => pdf(ask(`closing-pdf?courseId=${d.main.id}`))],
+      ['acta', () => pdf(ask(`closing-pdf?archiveId=${d.acta.id}`))],
+    ] as const;
+  for (const [name, request] of files(mine)) assert.equal((await request()).status, 200, name);
+  for (const [name, request] of files(other)) {
+    const response = await request();
+    assert.equal(response.status, 404, name);
+    assert.ok(!(await response.text()).includes(FOREIGN_MARK), name);
+  }
+
+  const zip = Buffer.from(await (await backup(ask('backup-bundle'))).arrayBuffer());
+  const { openWorkbookArchive } = await import('../src/lib/workbook-archive');
+  const archive = await openWorkbookArchive(zip);
+  for (const file of archive.names)
+    assert.ok(!(await archive.text(file))!.includes(FOREIGN_MARK), file);
+
+  const verify = (content: Buffer, origin = 'http://127.0.0.1:3000') => {
+    const form = new FormData();
+    form.set('file', new File([new Uint8Array(content)], 'respaldo.zip'));
+    return check(
+      new NextRequest(`${url}/backup-bundle`, {
+        method: 'POST',
+        headers: { origin, host: '127.0.0.1:3000' },
+        body: form,
+      }),
+    );
+  };
+  assert.equal((await verify(zip, 'https://sitio-ajeno.do')).status, 403);
+  const { data: good } = await (await verify(zip)).json();
+  assert.deepEqual(good.issues, []);
+  assert.equal(good.valid, true);
+  const { data: bad } = await (await verify(Buffer.from('no es un zip'))).json();
+  assert.equal(bad.valid, false);
+});
+
 test('las acciones de administrador se niegan a un docente', async () => {
   assert.equal((await get('admin-accounts', new URLSearchParams())).status, 403);
   assert.equal((await post('find-accounts', { query: '' })).status, 403);

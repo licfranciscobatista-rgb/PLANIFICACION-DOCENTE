@@ -969,6 +969,26 @@ export interface CourseFamilyReports {
     followups: StudentFollowup[];
   }[];
 }
+/** Actividades de un curso y, por cada una, la nota de cada estudiante. */
+export interface CourseEvidence {
+  activities: Activity[];
+  gradesByActivity: Record<string, GradeRow[]>;
+}
+export interface CourseAttendance {
+  periods: { period: string; startDate: string; endDate: string }[];
+  /** Solo clases impartidas. Desde la fecha de retiro, la marca es R. */
+  records: {
+    studentId: string;
+    date: string;
+    block: number;
+    status: AttendanceMark;
+    behavior: number | null;
+    behaviorMax: number;
+    participation: number | null;
+    participationMax: number;
+    comment: string;
+  }[];
+}
 export interface HandoverCreated {
   id: string;
   /** Solo se muestra una vez; la base guarda su huella. */

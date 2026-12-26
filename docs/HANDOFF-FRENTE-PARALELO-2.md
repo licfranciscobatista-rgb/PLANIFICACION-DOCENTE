@@ -1,8 +1,24 @@
 # Handoff Técnico — Frente Paralelo 2 (Arquitectura Cero-Colisión)
 
+> **Estado: integrado.** Los cinco módulos ya están conectados a la interfaz (sección 4). Al
+> integrarlos cambiaron algunos contratos; esta versión describe cómo quedaron:
+>
+> - Las tres rutas usan `requestContext` (`src/lib/request-context.ts`), leen el curso con un número
+>   fijo de consultas y responden los errores como el resto de la API. Ya no envían cabeceras `X-…`.
+> - El `POST` de respaldo solo acepta `multipart/form-data` con el campo `file` y responde siempre
+>   `200` con el informe; `valid` dice si el paquete está completo. Un `.zip` que se infla al abrirlo
+>   se rechaza sin agotar la memoria.
+> - El libro de Excel trae además las hojas `Asistencia` y `Carga` (enteros para digitar en SIGERD,
+>   con la nota exacta al lado) y neutraliza textos que Excel leería como fórmula.
+> - El PDF de un acta dice lo mismo que su documento `.md`, con los datos del día en que se emitió.
+> - Los documentos se presentan como apoyo interno al Registro de Grado, no como formato oficial del
+>   ministerio: la plantilla vigente de SIGERD no se pudo comprobar.
+> - La asistencia sigue una sola regla en toda la aplicación (tres tardanzas valen una ausencia y una
+>   excusa no cuenta como asistencia).
+
 ## 1. Garantía de Aislamiento (Cero Conflictos de Merge con el Frente 1)
 
-Ninguno de los 5 archivos reservados para la refactorización del Frente 1 fue modificado:
+En el momento de crearlos, ninguno de los 5 archivos reservados para la refactorización del Frente 1 fue modificado:
 - `src/lib/service.ts` — **intacto** (consumido únicamente en modo lectura a través de sus métodos públicos).
 - `src/components/registro-app.tsx` — **intacto**.
 - `src/components/student-profile.tsx` — **intacto**.
@@ -28,7 +44,7 @@ Tampoco se instalaron dependencias externas nuevas; todo opera sobre `jszip`, `@
 ## 3. Especificación de Endpoints HTTP (`GET` / `POST`)
 
 ### 3.1 `GET /api/registro/gradebook-workbook`
-Exporta el Libro Oficial de Calificaciones en OpenXML `.xlsx` nativo con 7 pestañas (`Portada`, `P1`, `P2`, `P3`, `P4`, `Sabana_Anual` y hoja oculta `_meta` con IDs estables y hash `SHA-256`). Adapta automáticamente Inicial/Primaria C1 (`I/P/L`), Primaria C2, Secundaria Académica (`CE`) y Técnico-Profesional (`RA1–RA4`), funcionando tanto en cursos activos como archivados.
+Exporta el Libro Oficial de Calificaciones en OpenXML `.xlsx` nativo con 9 pestañas (`Portada`, `P1`, `P2`, `P3`, `P4`, `Sabana_Anual`, `Asistencia`, `Carga` y hoja oculta `_meta` con IDs estables y hash `SHA-256`). Adapta automáticamente Inicial/Primaria C1 (`I/P/L`), Primaria C2, Secundaria Académica (`CE`) y Técnico-Profesional (`RA1–RA4`), funcionando tanto en cursos activos como archivados.
 
 - **Parámetros query:**
   - `courseId` *(obligatorio, UUID)*: identificador del curso.
@@ -36,7 +52,6 @@ Exporta el Libro Oficial de Calificaciones en OpenXML `.xlsx` nativo con 7 pesta
 - **Respuesta (`200 OK`):**
   - `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
   - `Content-Disposition: attachment; filename="libro-calificaciones-<codigo>-<schoolYear>.xlsx"`
-  - `X-Workbook-SHA256: <hex-64>`
 - **Ejemplo:**
   ```text
   GET /api/registro/gradebook-workbook?courseId=7237cad2-5c17-4dba-85c8-92febc76208e&schoolYear=2026-2027
@@ -53,9 +68,7 @@ Genera en formato Carta Horizontal (`792 × 612 pt`) el PDF oficial foliado para
   - `schoolYear` *(opcional, `YYYY-YYYY`)*.
 - **Respuesta (`200 OK`):**
   - `Content-Type: application/pdf`
-  - `Content-Disposition: attachment; filename="acta-cierre-<codigo>-<periodo-vN|sabana-anual>.pdf"`
-  - `X-Document-SHA256: <hex-64>`
-  - `X-Document-Pages: <N>`
+  - `Content-Disposition: attachment; filename="acta-<codigo>-<periodo>-v<N>.pdf"` o `sabana-anual-<codigo>.pdf`
 - **Ejemplos:**
   ```text
   GET /api/registro/closing-pdf?archiveId=d290f1ee-6c54-4b01-90e6-d701748f0851&schoolYear=2026-2027
@@ -74,79 +87,24 @@ Empaqueta y audita en seco (*dry-run*) la portabilidad completa de un año escol
     - `sabanas/*-sabana-anual.csv`
     - `bundle-metadata.json` (sello `America/Santo_Domingo`)
     - `MANIFEST.sha256`
-  - Cabecera: `X-Backup-Manifest-SHA256: <hex-64>`.
 - **`POST /api/registro/backup-bundle`** *(Verificador Dry-Run, 0 escrituras en BD)*
-  - Acepta `multipart/form-data` con campo `file` (`.zip`, máx. `50 MB`) o cuerpo binario `application/zip`, validando cabecera `Origin`.
+  - Acepta `multipart/form-data` con campo `file` (`.zip`, máx. `50 MB`), validando cabecera `Origin`.
   - Valida hashes contra `MANIFEST.sha256`, detecta archivos faltantes o inyectados, valida esquema Zod, verifica integridad referencial cruzada (`courses ↔ students ↔ activities ↔ grades ↔ sessions ↔ attendance ↔ recoveries ↔ followups`) y recalcula el `SHA-256` de cada acta `.md`.
-  - Responde `200 OK` (`{ data: BackupVerificationReport }`) si `valid === true`, o `422 Unprocessable Entity` con la lista detallada de `issues` si detecta corrupción o alteración.
+  - Responde `200 OK` (`{ data: BackupVerificationReport }`). Si detecta corrupción o alteración, `valid` es `false` e `issues` trae la lista detallada.
 
 ---
 
-## 4. Guía Rápida de Conexión en UI (< 10 minutos tras finalizar Frente 1)
+## 4. Dónde está conectado cada módulo
 
-### 4.1 Botón «Libro Excel Oficial (.xlsx)» (ej. en `executive-report.tsx` o `ledger.tsx`)
-```tsx
-const workbookUrl = yearUrl(
-  `/api/registro/gradebook-workbook?${new URLSearchParams({
-    courseId: course.id,
-  }).toString()}`,
-);
-// En la barra de herramientas (.toolbar):
-<a className="button secondary" href={workbookUrl} download>
-  <Download size={16} /> Libro Excel (.xlsx)
-</a>
-```
+| Módulo | Pantalla | Archivo |
+| :--- | :--- | :--- |
+| Libro de Excel | Informes → Reporte a Dirección → «Libro de calificaciones» | `src/components/course-downloads.tsx` |
+| Sábana anual en PDF | Informes → Reporte a Dirección → «Sábana anual para firmar» | `src/components/course-downloads.tsx` |
+| Acta en PDF | Cursos → Ajustes avanzados → «Verificar y abrir» → «PDF para firmar» | `src/components/course-lifecycle.tsx` |
+| Respaldo `.zip` y su comprobación | Herramientas → Historial y respaldo | `src/components/history.tsx` |
+| Diagnóstico de reenseñanza | Informes → Reporte a Dirección → «Ver el diagnóstico» | `src/components/course-insights.tsx`, `GET /api/registro?action=course-insights` |
+| Avisos normativos | Al revisar un cierre, como advertencias que no lo impiden | `service.prepareClosing` (`warnings`), `course-lifecycle.tsx` |
 
-### 4.2 Botón «Imprimir Acta Oficial PDF» (en `course-lifecycle.tsx` dentro de `DocumentList` / `Verified` y Sábana Anual)
-```tsx
-// Para un acta emitida (ClosingMetadata / CourseClosingArchive):
-const closingPdfUrl = yearUrl(
-  `/api/registro/closing-pdf?${new URLSearchParams({ archiveId: entry.id }).toString()}`,
-);
-<a className="button secondary compact" href={closingPdfUrl} download>
-  <Download size={14} /> PDF firmable
-</a>
-```
-
-### 4.3 Botón «Respaldo Integral Verificable (.zip)» y Verificación Dry-Run (en `preferences.tsx` o `courses-advanced.tsx`)
-```tsx
-const bundleUrl = yearUrl('/api/registro/backup-bundle');
-<a className="button secondary" href={bundleUrl} download>
-  <Download size={16} /> Respaldo integral (.zip + SHA-256)
-</a>
-```
-Para verificar un `.zip` antes de restaurar:
-```tsx
-const form = new FormData();
-form.set('file', selectedZipFile);
-const res = await fetch(yearUrl('/api/registro/backup-bundle'), { method: 'POST', body: form });
-const { data: report } = await res.json(); // report.valid, report.restorable, report.issues
-```
-
-### 4.4 Panel «Analítica de Reenseñanza e Incidencias» (en `executive-report.tsx` o `statistics.tsx`)
-```tsx
-import ReteachingInsightsPanel from '@/components/reteaching-insights';
-
-<ReteachingInsightsPanel
-  input={{
-    course,
-    period,
-    activities: data.activities.filter((a) => a.courseId === course.id),
-    gradesByActivity,
-    specificCompetencies: data.specificCompetencies.filter((c) => c.courseId === course.id),
-    blockTimes: timetable?.blockTimes ?? [],
-  }}
-/>
-```
-
-### 4.5 Pre-auditoría Normativa MINERD opcional antes de cierres oficiales
-```tsx
-import { auditCourseMinerdCompliance } from '@/lib/minerd-compliance';
-
-const compliance = auditCourseMinerdCompliance({
-  course,
-  annualSummary,
-  specificCompetencies,
-});
-// compliance.canFreeClose === true siempre; compliance.issues lista errores/advertencias Ordenanza 04-2023.
-```
+`report.restorable` de `BackupVerificationReport` indica que las referencias del paquete están
+completas. La aplicación todavía no restaura respaldos: la interfaz solo afirma que el archivo está
+completo y sin cambios.

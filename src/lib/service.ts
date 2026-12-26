@@ -54,6 +54,7 @@ import {
   AttendanceImportRecord,
   AttendanceImportReceipt,
   AttendanceInput,
+  AttendanceMark,
   AttendanceRow,
   AttendanceView,
   AuditEntry,
@@ -67,6 +68,8 @@ import {
   Course,
   RecyclableCourse,
   CourseExecutiveReport,
+  CourseAttendance,
+  CourseEvidence,
   CourseFamilyReports,
   StudentAcrossCourses,
   CourseRegisterSummary,
@@ -132,11 +135,14 @@ import {
   closedPeriodScore,
   computeCourseBenchmark,
   hasEvidence,
+  riskStatus,
   numericPeriodScore,
   periodGrade,
   studentRiskAssessment,
 } from './student-profile';
 import { otherEnrolments } from './student-identity';
+import { computeReteachingAnalytics } from './classroom-analytics';
+import { auditCourseMinerdCompliance, type MinerdComplianceIssue } from './minerd-compliance';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import type { SpecificCompetency } from './model';
 import {
@@ -956,6 +962,19 @@ const PLANS_STARTED_MS = Date.parse('2026-12-16T16:44:43Z');
 
 /** Cuentas cuyo registro ya se comprobó, por conexión a la base. */
 const knownOwners = new WeakMap<DBAdapter, Set<string>>();
+
+/** Los avisos que tocan al período que se cierra, sin repetir por estudiante lo que es general. */
+function closingWarnings(issues: MinerdComplianceIssue[], period: string) {
+  return issues
+    .filter(
+      (issue) =>
+        issue.severity !== 'info' &&
+        // Los períodos sin nota ya se cuentan como pendientes en la misma revisión.
+        issue.code !== 'PENDING_PERIOD_GRADES' &&
+        (period === 'ANUAL' || issue.period === period || !issue.studentId),
+    )
+    .map((issue) => issue.message);
+}
 
 export class RegistroService {
   constructor(
@@ -2752,7 +2771,13 @@ export class RegistroService {
           },
         );
       }
-      return { ...bundle, previewHash };
+      const { issues } = auditCourseMinerdCompliance({ annualSummary: results });
+      return {
+        ...bundle,
+        previewHash,
+        // Avisan, no impiden cerrar: la decisión es del docente.
+        warnings: backup ? [] : closingWarnings(issues, v.period),
+      };
     });
   }
 
@@ -8219,7 +8244,9 @@ export class RegistroService {
         scheduledSessions: registerSummary.totals.scheduled,
         atRiskCount: activeRows.filter((row) => row.riskLevel === 'apoyo_prioritario').length,
         attentionCount: activeRows.filter((row) => row.riskLevel === 'atencion').length,
-        onTrackCount: activeRows.filter((row) => row.riskLevel === 'en_ruta').length,
+        onTrackCount: activeRows.filter(
+          (row) => row.riskLevel === 'en_ruta' && riskStatus(row) !== 'Sin datos',
+        ).length,
       },
       gradeDistribution,
       competencyAverages,
@@ -8285,6 +8312,130 @@ export class RegistroService {
       useProfileGrade,
       passingScore: courseProfile.scale.passingScore,
       reports,
+    };
+  }
+
+  /** Qué competencias e indicadores conviene volver a enseñar en un período, y quién lo necesita. */
+  async courseInsights(ownerId: string, courseId: string, period: string) {
+    const annualSummary = await this.annualRecovery(ownerId, courseId);
+    const [evidence, attendance, followups, timetable, competencies, students] = await Promise.all([
+      this.courseEvidence(ownerId, courseId),
+      this.courseAttendance(ownerId, courseId),
+      this.allFollowups(ownerId, courseId),
+      this.teacherTimetable(ownerId),
+      this.specificCompetencies(ownerId, this.db, courseId),
+      this.roster(ownerId, courseId),
+    ]);
+    const range = attendance.periods.find((item) => item.period === period);
+    if (!range) throw new AppError(404, `No hay un plan guardado para ${period}.`, 'NOT_FOUND');
+    const inPeriod = (date: string) => date >= range.startDate && date <= range.endDate;
+    return computeReteachingAnalytics({
+      course: {
+        ...annualSummary.course,
+        educationLevel: annualSummary.course.educationLevel ?? null,
+        subject: annualSummary.course.subject ?? '',
+        students,
+      },
+      period,
+      ...evidence,
+      specificCompetencies: competencies,
+      annualSummary,
+      attendanceRecords: attendance.records.filter((item) => inPeriod(item.date)),
+      followups: followups.filter((item) => inPeriod(item.entryDate)),
+      blockTimes: timetable.blockTimes,
+    });
+  }
+
+  /** Las actividades de un curso con todas sus notas, leídas de una vez. */
+  async courseEvidence(ownerId: string, courseId: string): Promise<CourseEvidence> {
+    await this.ensureOwner(ownerId);
+    await this.requireCourse(ownerId, courseId);
+    const [roster, activityRows, gradeRows, ratingRows] = await Promise.all([
+      this.roster(ownerId, courseId),
+      this.db.query(
+        `SELECT ${activityFields} FROM activities WHERE owner_id=$1 AND course_id=$2 ORDER BY period,activity_date,title,id`,
+        [ownerId, courseId],
+      ),
+      this.db.query(
+        'SELECT activity_id,student_id,score,criterion_levels,comment FROM grades WHERE owner_id=$1 AND course_id=$2',
+        [ownerId, courseId],
+      ),
+      this.db.query(
+        `SELECT r.activity_id,r.student_id,jsonb_object_agg(r.criterion_key,r.level_position) AS levels
+         FROM grade_criterion_ratings r JOIN activities a ON a.id=r.activity_id AND a.owner_id=r.owner_id
+         WHERE r.owner_id=$1 AND a.course_id=$2 GROUP BY r.activity_id,r.student_id`,
+        [ownerId, courseId],
+      ),
+    ]);
+    const key = (row: Row) => `${str(row.activity_id)}:${str(row.student_id)}`;
+    const saved = new Map(gradeRows.rows.map((row) => [key(row), row]));
+    const levels = new Map(ratingRows.rows.map((row) => [key(row), row.levels]));
+    const activities = await this.activitiesWithCriteria(ownerId, activityRows.rows);
+    return {
+      activities,
+      gradesByActivity: Object.fromEntries(
+        activities.map((item) => [
+          item.id,
+          roster
+            .filter((person) => person.active || saved.has(`${item.id}:${person.id}`))
+            .map((person): GradeRow => {
+              const row = saved.get(`${item.id}:${person.id}`);
+              return {
+                studentId: person.id,
+                number: person.number,
+                name: person.name,
+                score: num(row?.score),
+                criterionLevels: json(
+                  levels.get(`${item.id}:${person.id}`) ?? row?.criterion_levels,
+                  null,
+                ),
+                comment: str(row?.comment),
+              };
+            }),
+        ]),
+      ),
+    };
+  }
+
+  /**
+   * Marcas de cada estudiante por período, en orden de fecha. El período de una clase lo dan las
+   * fechas con las que se calcula ese curso.
+   */
+  async courseAttendance(ownerId: string, courseId: string): Promise<CourseAttendance> {
+    await this.ensureOwner(ownerId);
+    await this.requireCourse(ownerId, courseId);
+    const [plans, marks] = await Promise.all([
+      this.coursePlans(ownerId, courseId),
+      this.db.query(
+        `SELECT s.session_date::text AS date,s.block,a.student_id,
+           CASE WHEN w.date IS NOT NULL AND s.session_date>=w.date THEN 'R' ELSE a.status END AS status,
+           a.behavior,a.behavior_max,a.participation,a.participation_max,a.comment
+         FROM attendance a JOIN class_sessions s ON s.id=a.session_id AND s.owner_id=a.owner_id
+         LEFT JOIN (SELECT x.student_id,min(y.session_date) AS date FROM attendance x JOIN class_sessions y ON y.id=x.session_id AND y.owner_id=x.owner_id
+           WHERE x.owner_id=$1 AND x.course_id=$2 AND x.status='R' GROUP BY x.student_id) w ON w.student_id=a.student_id
+         WHERE a.owner_id=$1 AND a.course_id=$2 ORDER BY s.session_date,s.block,a.student_id`,
+        [ownerId, courseId],
+      ),
+    ]);
+    const records = marks.rows.map((row) => ({
+      studentId: str(row.student_id),
+      date: str(row.date),
+      block: Number(row.block),
+      status: (row.status ?? null) as AttendanceMark,
+      behavior: num(row.behavior),
+      behaviorMax: Number(row.behavior_max),
+      participation: num(row.participation),
+      participationMax: Number(row.participation_max),
+      comment: str(row.comment),
+    }));
+    // Una clase cuenta como impartida cuando alguien tiene una marca que no sea retiro.
+    const slot = (item: { date: string; block: number }) => `${item.date}:${item.block}`;
+    const taught = new Set(
+      records.filter((item) => item.status && item.status !== 'R').map((item) => slot(item)),
+    );
+    return {
+      periods: plans.map(({ period, startDate, endDate }) => ({ period, startDate, endDate })),
+      records: records.filter((item) => taught.has(slot(item))),
     };
   }
 

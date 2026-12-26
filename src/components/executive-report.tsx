@@ -1,17 +1,8 @@
 'use client';
-import { yearUrl } from '@/lib/client';
 
 import { useMemo, useState } from 'react';
 import { formatReportTimestamp } from '@/lib/school-clock';
-import {
-  AlertTriangle,
-  Building2,
-  CheckCircle2,
-  Download,
-  Info,
-  Printer,
-  RefreshCw,
-} from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, Info, Printer, RefreshCw } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -31,7 +22,9 @@ import {
 } from 'recharts';
 import { useRemote } from '@/lib/client';
 import type { Course, CourseExecutiveReport, TeacherProfile } from '@/lib/model';
-import { RISK_LEVEL_META } from '@/lib/student-profile';
+import { RISK_LEVEL_META, riskStatus } from '@/lib/student-profile';
+import CourseDownloads from './course-downloads';
+import CourseInsights from './course-insights';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
 const formatNum = (value: number | null | undefined) =>
@@ -82,21 +75,6 @@ export default function ExecutiveReportPanel({
     params,
   );
 
-  const pdfUrl = yearUrl(
-    `/api/registro?${new URLSearchParams({
-      action: 'course-final-pdf',
-      courseId: course.id,
-      period,
-    }).toString()}`,
-  );
-  const zipUrl = yearUrl(
-    `/api/registro?${new URLSearchParams({
-      action: 'course-family-pdfs-zip',
-      courseId: course.id,
-      period,
-    }).toString()}`,
-  );
-
   return (
     <section className="executive-report" aria-labelledby="executive-report-title">
       <div className="section-heading no-print">
@@ -117,12 +95,6 @@ export default function ExecutiveReportPanel({
           >
             <RefreshCw size={16} className={loading ? 'spin' : ''} /> Actualizar
           </button>
-          <a className="button primary" href={pdfUrl} download>
-            <Download size={16} /> Descargar PDF oficial
-          </a>
-          <a className="button secondary" href={zipUrl} download>
-            <Download size={16} /> Boletines del curso (.zip)
-          </a>
           <button
             type="button"
             className="button secondary"
@@ -159,6 +131,15 @@ export default function ExecutiveReportPanel({
           </label>
         </div>
       </div>
+
+      <section className="panel no-print" aria-label="Descargas del curso">
+        <CourseDownloads courseId={course.id} period={period} />
+      </section>
+      <CourseInsights
+        key={course.id + period}
+        courseId={course.id}
+        period={period === 'ANUAL' ? activePeriod : period}
+      />
 
       {error && (
         <div className="notice error" role="alert">
@@ -340,8 +321,9 @@ export function ExecutiveReportView({
             </div>
           ) : (
             <p className="muted student-chart-empty">
-              Todavía no hay notas cerradas en {periodTitle.toLowerCase()}. La distribución aparece
-              cuando cada estudiante tenga todas sus notas del período.
+              Todavía no hay notas cerradas en{' '}
+              {report.period === 'ANUAL' ? 'el año' : report.period}. La distribución aparece cuando
+              cada estudiante tenga todas sus notas del período.
             </p>
           )}
         </section>
@@ -635,15 +617,17 @@ export function ExecutiveReportView({
                     {row.absences} / {row.tardies}
                   </td>
                   <td>
-                    <span className={`risk-pill risk-${row.riskLevel}`}>
-                      {row.riskLevel === 'en_ruta' ? (
+                    <span
+                      className={`risk-pill risk-${row.riskLevel}${riskStatus(row) === 'Sin datos' ? ' is-empty' : ''}`}
+                    >
+                      {riskStatus(row) === 'Sin datos' ? null : row.riskLevel === 'en_ruta' ? (
                         <CheckCircle2 size={12} aria-hidden="true" />
                       ) : row.riskLevel === 'atencion' ? (
                         <Info size={12} aria-hidden="true" />
                       ) : (
                         <AlertTriangle size={12} aria-hidden="true" />
                       )}{' '}
-                      {RISK_LEVEL_META[row.riskLevel].shortLabel}
+                      {riskStatus(row)}
                     </span>
                   </td>
                   <td>{row.directionFollowups > 0 ? row.directionFollowups : '—'}</td>

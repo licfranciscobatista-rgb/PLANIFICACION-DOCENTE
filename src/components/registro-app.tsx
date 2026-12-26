@@ -1,5 +1,4 @@
 'use client';
-import { yearUrl } from '@/lib/client';
 import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import dynamic from 'next/dynamic';
 import { createAuthClient } from '@neon/auth/next';
@@ -37,7 +36,6 @@ import {
 } from 'lucide-react';
 import { COMPETENCY_GROUPS, PERIOD_START } from '@/lib/model';
 import type {
-  AuditEntry,
   Bootstrap,
   Category,
   CategoryKey,
@@ -87,6 +85,7 @@ import ResourceLibrary from './resource-library';
 import ImportWizard from './import-wizard';
 import ParticipationCards from './participation-cards';
 import SyncStatus from './sync-status';
+import HistoryPanel from './history';
 import { isGeneratedStudentId } from '@/lib/student-profile';
 
 // El informe trae la librería de gráficos: se descarga solo al abrir la sección.
@@ -3220,85 +3219,6 @@ function StudentDirectory({
             </div>
           )}
         </div>
-      </section>
-    </>
-  );
-}
-function HistoryPanel() {
-  const remote = useRemote<AuditEntry[]>('audit');
-  return (
-    <>
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">Trazabilidad</p>
-          <h1>Historial y respaldo</h1>
-          <p className="muted">
-            Consulta las operaciones confirmadas y conserva una copia de los datos.
-          </p>
-        </div>
-        <a className="button primary" href={yearUrl('/api/registro?action=export')} download>
-          <Download size={18} /> Descargar respaldo
-        </a>
-      </div>
-      <section className="panel">
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Operación</th>
-                <th>Fecha y hora</th>
-                <th>Comprobante</th>
-                <th>Detalle</th>
-              </tr>
-            </thead>
-            <tbody>
-              {remote.data?.map((a) => (
-                <tr key={a.id}>
-                  <td>
-                    <span className="pill">
-                      {(
-                        {
-                          attendance: 'Asistencia y conducta',
-                          grades: 'Calificaciones',
-                          activity: 'Actividad',
-                          roster: 'Lista de estudiantes',
-                          'student-followup.created': 'Anotación de seguimiento',
-                          'student-followup.updated': 'Anotación de seguimiento editada',
-                          'student-followup.deleted': 'Anotación de seguimiento eliminada',
-                          'course.recoveries.saved': 'Recuperación y completivos',
-                          'course.academic-configuration-updated': 'Datos del curso',
-                        } as Record<string, string>
-                      )[a.operation] || a.operation}
-                    </span>
-                  </td>
-                  <td>{new Date(a.createdAt).toLocaleString('es-DO')}</td>
-                  <td className="mono">{a.id.slice(0, 8)}</td>
-                  <td>
-                    <details>
-                      <summary>Ver cambio</summary>
-                      <pre className="audit-detail">
-                        {JSON.stringify({ antes: a.before, despues: a.after }, null, 2)}
-                      </pre>
-                    </details>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {remote.loading ? (
-          <div className="loading-state">
-            <LoaderCircle className="spin" /> Cargando historial…
-          </div>
-        ) : remote.error ? (
-          <div className="notice warning">{remote.error}</div>
-        ) : (
-          !remote.data?.length && (
-            <div className="empty-state">
-              Las operaciones aparecerán aquí después del primer guardado.
-            </div>
-          )
-        )}
       </section>
     </>
   );
