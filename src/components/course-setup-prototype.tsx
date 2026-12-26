@@ -1897,7 +1897,7 @@ export default function CourseSetupPrototype() {
                       <span>
                         <strong>Asistencia</strong>
                         <small>
-                          {presentCount} presentes o tardanzas ·{' '}
+                          {plural(presentCount, 'presente o tardanza', 'presentes o tardanzas')} ·{' '}
                           {plural(course.students.length, 'estudiante')} en la lista
                         </small>
                       </span>
@@ -2226,11 +2226,11 @@ function ActivityGradeWorkspace({
                 : 'Registra el puntaje directo'}
             </h2>
           </div>
-          <span className="course-prototype-count">{completed} completas</span>
+          <span className="course-prototype-count">{plural(completed, 'completa')}</span>
         </div>
         <p className="course-prototype-grade-help">
-          La nota se calcula desde los niveles seleccionados y se escala sobre {activity.maxPoints}{' '}
-          puntos. Las competencias se toman del criterio evaluado.
+          La nota se calcula desde los niveles seleccionados y se escala sobre{' '}
+          {plural(activity.maxPoints, 'punto')}. Las competencias se toman del criterio evaluado.
         </p>
         <div className="course-prototype-grade-table-wrap">
           <table className="course-prototype-grade-table">

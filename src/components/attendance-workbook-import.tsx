@@ -633,8 +633,8 @@ export function AttendanceWorkbookImportPanel({
                 <summary>
                   <strong>Filas que requieren revisión</strong>
                   <span>
-                    {preview.fileSummary.blockedRows} bloqueadas, {preview.fileSummary.reviewRows}{' '}
-                    avisos
+                    {plural(preview.fileSummary.blockedRows, 'bloqueada')},{' '}
+                    {plural(preview.fileSummary.reviewRows, 'aviso')}
                   </span>
                 </summary>
                 <div
