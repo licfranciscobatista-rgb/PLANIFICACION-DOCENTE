@@ -516,6 +516,10 @@ small {
   justify-content: flex-end;
   max-width: 70%;
 }
+/* Este título es largo: se apilan los botones antes que partirlo. */
+section[aria-labelledby='recovery-panel-title'] > .section-heading > .toolbar {
+  flex-shrink: 1;
+}
 .toolbar {
   display: flex;
   gap: 11px;
