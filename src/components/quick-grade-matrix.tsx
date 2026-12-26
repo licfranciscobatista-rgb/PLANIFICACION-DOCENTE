@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { Check, ClipboardPaste, LoaderCircle, Plus, Save, Tag, Trash2, X } from 'lucide-react';
+import { plural } from './plural';
 import type { ActivityCategoryKey, Course } from '@/lib/model';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
 import { quickGradeHeaderChanged } from '@/lib/quick-grade-headers';
-import { plural } from './plural';
 
 type QuickColumn = {
   id: string;

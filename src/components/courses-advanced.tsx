@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock3, CopyCheck, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
+import { plural } from './plural';
 import { apiGet, apiPost, errorText } from '@/lib/client';
 import {
   EDUCATION_LEVEL_KEYS,
@@ -11,7 +12,6 @@ import {
 } from '@/lib/minerd';
 import type { ClosingMetadata, Course, RecyclableCourse } from '@/lib/model';
 import { DocumentList, LifecycleActions, YearPicker } from '@/components/course-lifecycle';
-import { plural } from './plural';
 
 export default function CoursesAdvancedPanel({
   courses,

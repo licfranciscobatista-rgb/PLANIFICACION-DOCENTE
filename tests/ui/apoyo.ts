@@ -192,7 +192,7 @@ export async function crearActividad(
   niveles: [string, number][] = [],
 ) {
   const rubric = niveles.length
-    ? ['Procedimiento', 'Presentación'].map((label) => ({
+    ? [`Procedimiento de ${title}`, `Presentación de ${title}`].map((label) => ({
         id: crypto.randomUUID() as string,
         label,
         competency: INDICADOR.competency,
