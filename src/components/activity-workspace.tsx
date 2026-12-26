@@ -719,7 +719,8 @@ export function ActivityWorkspace({
   onPeriod: (period: string) => void;
   onSection: (section: Section) => void;
   onConfigure: (period: string) => void;
-  onChange: () => void;
+  /** Termina cuando la pantalla ya muestra los datos nuevos. */
+  onChange: () => Promise<void>;
   onGrade: (activityId: string, courseId: string) => void;
 }) {
   const periodPlan = plans.find((item) => item.period === period);
@@ -1104,9 +1105,9 @@ export function ActivityWorkspace({
           }
         }
       }
+      await onChange();
       setShowActivity(false);
       setPendingCreatedActivities(null);
-      onChange();
       onCoursePlanPrepared?.();
       resetActivity();
     } catch (error) {
@@ -1129,11 +1130,11 @@ export function ActivityWorkspace({
           latestCopies.length === expectedCopyCount &&
           latestCopies.every(isActivityEvaluationReady)
         ) {
+          await onChange();
           setShowActivity(false);
           setPendingCreatedActivities(null);
           setActivityError('');
           resetActivity();
-          onChange();
           return;
         }
         const retryCopies = new Map(
@@ -1148,7 +1149,7 @@ export function ActivityWorkspace({
           'La actividad quedó guardada. Confirma la misma matriz para todos los cursos antes de volver a calificar. ' +
             errorText(error),
         );
-        onChange();
+        await onChange();
       } else setActivityError(errorText(error));
     } finally {
       setActivityBusy(false);
@@ -1165,7 +1166,7 @@ export function ActivityWorkspace({
         active,
         requestId: newId(),
       });
-      onChange();
+      await onChange();
     } catch (error) {
       setGradingError(errorText(error));
     } finally {
@@ -1299,7 +1300,7 @@ export function ActivityWorkspace({
         'Captura manual activada. La secuencia no se usará; podrás crear actividades por período y definir sus indicadores al evaluarlas.',
       );
       onSection('all');
-      onChange();
+      await onChange();
     } catch (error) {
       setSequenceError(errorText(error));
     } finally {
@@ -1340,7 +1341,7 @@ export function ActivityWorkspace({
             : 'Borrador de secuencia guardado.',
       );
       if (reviewed && !wasReviewed && reason !== 'indicators') onSection('all');
-      onChange();
+      await onChange();
       return true;
     } catch (error) {
       setSequenceError(errorText(error));
@@ -1418,7 +1419,7 @@ export function ActivityWorkspace({
       setCriterionLevels(LEVELS.map((item) => ({ ...item })));
       setShowCriterionForm(false);
       setCriteriaLoaded(true);
-      onChange();
+      await onChange();
     } catch (error) {
       setCriterionError(errorText(error));
     } finally {
@@ -1449,7 +1450,7 @@ export function ActivityWorkspace({
     try {
       await apiPost('archive-criterion', { id });
       setCriteria((current) => current.filter((item) => item.id !== id));
-      onChange();
+      await onChange();
     } catch (error) {
       setCriterionError(errorText(error));
     } finally {
@@ -1907,7 +1908,7 @@ export function ActivityWorkspace({
           alreadyCreated={Boolean(pendingCreatedActivity)}
           onClose={() => {
             setShowActivity(false);
-            if (pendingCreatedActivity) onChange();
+            if (pendingCreatedActivity) void onChange();
           }}
           onSubmit={createActivity}
         />
@@ -1942,12 +1943,12 @@ export function ActivityWorkspace({
           setError={setActivityError}
           onClose={() => {
             setShowEvaluation(null);
-            onChange();
+            void onChange();
           }}
-          onSaved={() => {
+          onSaved={async () => {
+            await onChange();
             setShowEvaluation(null);
             onSection('all');
-            onChange();
           }}
         />
       )}
@@ -4934,7 +4935,7 @@ export function ActivityEvaluationEditor({
   courseCode: string;
   linkedCourses: LinkedEvaluationCourse[];
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -4979,7 +4980,7 @@ function EvaluationDrawer({
   error: string;
   setError: (value: string) => void;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => void | Promise<void>;
 }) {
   const matchingSequence =
     sequence.activities.find((item) => item.id === activity.sequenceActivityId) ??
@@ -5268,7 +5269,7 @@ function EvaluationDrawer({
         rubric,
         applyToActivityIds,
       });
-      onSaved();
+      await onSaved();
     } catch (error) {
       setError(errorText(error));
     } finally {

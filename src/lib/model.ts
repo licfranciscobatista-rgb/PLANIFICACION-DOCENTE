@@ -383,6 +383,8 @@ export interface ClassSession {
 export interface AttendanceView {
   session: ClassSession;
   rows: AttendanceRow[];
+  /** Lista armada en este equipo sin internet: no se sabe si la clase ya tenía marcas. */
+  unverified?: true;
 }
 export interface CourseRegisterSummary {
   course: Pick<Course, 'id' | 'code' | 'name'>;
@@ -964,6 +966,21 @@ export interface CourseFamilyReports {
   reports: {
     report: StudentReport;
     periodEvolution: { period: string; score: number | null; attendance: number | null }[];
+    followups: StudentFollowup[];
+  }[];
+}
+/** Un estudiante en cada lista del docente donde aparece. */
+export interface StudentAcrossCourses {
+  period: string;
+  courses: {
+    course: { id: string; code: string; name: string; subject: string; archived: boolean };
+    student: { id: string; number: number; name: string; active: boolean };
+    /** `actual`: el curso desde el que se consultó. */
+    matchedBy: 'actual' | 'matricula' | 'nombre';
+    passingScore: number;
+    periods: { period: string; value: string; score: number | null; inProgress: boolean }[];
+    attendance: StudentReport['attendance'];
+    risk: { level: StudentRiskLevel; reasons: string[] } | null;
     followups: StudentFollowup[];
   }[];
 }

@@ -181,3 +181,104 @@
     gap: 1px;
   }
 }
+
+/* Guardados sin conexión. El aviso queda fijo en la barra lateral: se ve a mitad de la lista y no
+   tapa los controles con los que se está trabajando. */
+.sync-pill {
+  position: fixed;
+  bottom: 92px;
+  left: 16px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 215px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.sync-pill svg {
+  flex: none;
+}
+.sync-pill.is-problem {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-text);
+}
+.sync-pill.is-done {
+  background: var(--status-success-bg);
+  color: var(--status-success-text);
+}
+.sync-pill:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.sync-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sync-list li {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.sync-list small {
+  color: var(--muted);
+}
+.sync-problem {
+  margin: 4px 0 6px !important;
+  color: var(--status-danger-text);
+  line-height: 1.5;
+}
+@media (max-width: 800px) {
+  /* En el teléfono la barra lateral es angosta: flota arriba, al centro. */
+  .sync-pill {
+    top: 10px;
+    bottom: auto;
+    left: 50%;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    min-height: 34px;
+    border-radius: 999px;
+    box-shadow: 0 6px 20px #0004;
+    transform: translateX(-50%);
+  }
+}
+
+.sync-changes {
+  margin: 4px 0 8px;
+}
+.sync-changes table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.sync-changes :is(th, td) {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.sync-changes thead th {
+  color: var(--muted);
+  font-size: 11px;
+}
+.sync-changes tbody th {
+  font-weight: 600;
+}
+.sync-changes tbody th small {
+  display: block;
+  font-weight: 400;
+}

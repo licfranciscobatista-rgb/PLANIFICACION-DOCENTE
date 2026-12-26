@@ -48,6 +48,7 @@ import type {
   TeacherTimetable,
 } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
+import { forgetLocalWork, pendingBeforeSignOut, startOutbox } from '@/lib/capture-queue';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
 import TeacherLedgerPanel from './ledger';
 import StudentPanel, { RosterWorkbookImportPanel } from './students';
@@ -85,6 +86,7 @@ import AttendanceRiskPanel from './attendance-risk';
 import ResourceLibrary from './resource-library';
 import ImportWizard from './import-wizard';
 import ParticipationCards from './participation-cards';
+import SyncStatus from './sync-status';
 import { isGeneratedStudentId } from '@/lib/student-profile';
 
 // El informe trae la librería de gráficos: se descarga solo al abrir la sección.
@@ -215,6 +217,23 @@ export default function RegistroApp({
   const [registerBlock, setRegisterBlock] = useState(1);
   const data = boot.data;
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
+  // Pone al día los datos sin desmontar la pantalla: siguen a la vista el aviso de lo guardado, el
+  // lugar de la página y lo que esté abierto.
+  const refresh = () => boot.refresh().catch(() => boot.reload());
+  useEffect(() => startOutbox(accountId || 'demo'), [accountId]);
+  async function signOut() {
+    const pending = await pendingBeforeSignOut();
+    if (
+      pending &&
+      !window.confirm(
+        `${pending === 1 ? 'Queda 1 guardado' : `Quedan ${pending} guardados`} sin enviar por falta de conexión. Si cierras sesión se perderá lo que escribiste. ¿Cerrar sesión de todos modos?`,
+      )
+    )
+      return;
+    await createAuthClient().signOut();
+    forgetLocalWork();
+    window.location.assign('/auth/sign-in');
+  }
   const globalView =
     view === 'home' ||
     view === 'accounts' ||
@@ -431,7 +450,7 @@ export default function RegistroApp({
     setPeriodError('');
     try {
       await apiPost<EvaluationPlan>('activate-plan', { period });
-      boot.reload();
+      await refresh();
     } catch (e) {
       setPeriodError(errorText(e));
     } finally {
@@ -1025,10 +1044,7 @@ export default function RegistroApp({
                 aria-label="Cerrar sesión"
                 title="Cerrar sesión"
                 className="icon-button"
-                onClick={async () => {
-                  await createAuthClient().signOut();
-                  window.location.assign('/auth/sign-in');
-                }}
+                onClick={() => void signOut()}
               >
                 <LogOut size={17} />
               </button>
@@ -1207,12 +1223,12 @@ export default function RegistroApp({
                     teacherProfile={data.teacherProfile}
                     onCreated={(created) => {
                       setCourseId(created.id);
-                      boot.reload();
+                      void refresh();
                     }}
                     onConfigureCourse={openCourseConfiguration}
                     onOpenRoster={(id) => go('students', id)}
                     onOpenAdvanced={() => go('course-advanced')}
-                    onReload={boot.reload}
+                    onReload={refresh}
                   />
                 )}
                 {view === 'course-advanced' && (
@@ -1225,7 +1241,7 @@ export default function RegistroApp({
                     endDate={data.plan.endDate}
                     year={data.teacherProfile.schoolYear}
                     schoolYears={data.schoolYears ?? []}
-                    onReload={boot.reload}
+                    onReload={refresh}
                     onBackToSimple={() => go('courses')}
                   />
                 )}
@@ -1233,7 +1249,7 @@ export default function RegistroApp({
                   <CourseConfigurationPanel
                     courses={data.courses}
                     initialCourseId={courseId}
-                    onChange={boot.reload}
+                    onChange={refresh}
                     onBackToCourses={() => go('courses', courseId)}
                   />
                 )}
@@ -1242,7 +1258,7 @@ export default function RegistroApp({
                   <TeacherProfilePanel
                     profile={data.teacherProfile}
                     fallbackName={teacherName}
-                    onChange={boot.reload}
+                    onChange={refresh}
                   />
                 )}
                 {view === 'students-general' && (
@@ -1251,10 +1267,10 @@ export default function RegistroApp({
                       courses={data.courses}
                       onOpenCourse={(id) => go('students', id)}
                       onOpenProfile={openStudentProfile}
-                      onReload={boot.reload}
+                      onReload={refresh}
                     />
                     <div id="roster-workbook-import-anchor">
-                      <RosterWorkbookImportPanel courses={data.courses} onChange={boot.reload} />
+                      <RosterWorkbookImportPanel courses={data.courses} onChange={refresh} />
                     </div>
                   </>
                 )}
@@ -1264,7 +1280,7 @@ export default function RegistroApp({
                     course={course}
                     go={go}
                     onGradeActivity={openActivityGrades}
-                    onReload={boot.reload}
+                    onReload={refresh}
                   />
                 )}
                 {view === 'general' && (
@@ -1360,7 +1376,7 @@ export default function RegistroApp({
                     onOpenActivities={openActivities}
                     onConfigureActivity={openActivityEvaluation}
                     onOpenPlan={() => go('settings')}
-                    onChange={boot.reload}
+                    onChange={refresh}
                   />
                 )}
                 {view === 'quick-grades' && course && (
@@ -1392,14 +1408,14 @@ export default function RegistroApp({
                     onPeriod={selectActivityPeriod}
                     onSection={setActivitySection}
                     onConfigure={configureActivityPeriod}
-                    onChange={boot.reload}
+                    onChange={refresh}
                     onGrade={openActivityGrades}
                   />
                 )}
                 {view === 'students' && course && (
                   <StudentPanel
                     course={course}
-                    onChange={boot.reload}
+                    onChange={refresh}
                     onOpenAttendance={() => go('attendance', course.id)}
                     onOpenProfile={(studentId) => openStudentProfile(course.id, studentId)}
                   />
@@ -1483,11 +1499,11 @@ export default function RegistroApp({
                   <FamilyMessagesPanel courses={data.courses} activePeriod={data.plan.period} />
                 )}
                 {view === 'resources' && <ResourceLibrary courses={data.courses} />}
-                {view === 'accounts' && data.isAdmin && <AccountsAdmin today={data.today} onChange={boot.refresh} />}
+                {view === 'accounts' && data.isAdmin && <AccountsAdmin today={data.today} onChange={refresh} />}
                 {view === 'imports' && (
                   <ImportWizard
                     courses={data.courses}
-                    onChange={boot.reload}
+                    onChange={refresh}
                     onOpenCriteria={() => openActivitySection('criteria')}
                     onOpenSequence={() => openActivitySection('sequence')}
                     onOpenExports={() => go('preferences')}
@@ -1506,7 +1522,7 @@ export default function RegistroApp({
                   <EvaluationProfilePanel
                     key={data.evaluationProfile.version}
                     profile={data.evaluationProfile}
-                    onSaved={boot.reload}
+                    onSaved={refresh}
                   />
                 )}
                 {view === 'settings' && profileConfig.periodGrade === 'specific_competencies' && (
@@ -1516,14 +1532,12 @@ export default function RegistroApp({
                     plans={data.plans}
                     currentPeriod={data.plan.period}
                     competencies={data.specificCompetencies ?? []}
-                    onSaved={boot.refresh}
+                    onSaved={refresh}
                   />
                 )}
                 {view === 'settings' && (
                   <PlanPanel
-                    key={
-                      data.plan.period + data.plan.startDate + data.plan.status + planTargetPeriod
-                    }
+                    key={data.plan.period + planTargetPeriod}
                     plan={data.plan}
                     plans={data.plans}
                     targetPeriod={planTargetPeriod || undefined}
@@ -1536,10 +1550,10 @@ export default function RegistroApp({
                         setPlanTargetPeriod(nextPeriod);
                       }
                     }}
-                    onChange={() => {
+                    onChange={async () => {
                       const target = planTargetPeriod;
+                      await refresh();
                       setPlanTargetPeriod('');
-                      boot.reload();
                       if (target) {
                         setActivityPeriod(target);
                         go('activities');
@@ -1555,6 +1569,7 @@ export default function RegistroApp({
             <span>Los guardados se confirman con un comprobante.</span>
           </footer>
         </div>
+        <SyncStatus onSent={refresh} />
         {quickJumpOpen && (
           <div
             className="modal-backdrop workflow-fullscreen-backdrop"
@@ -1815,7 +1830,7 @@ function Home({
   course: Course;
   go: (v: View, id?: string) => void;
   onGradeActivity: (activityId: string, courseId: string) => void;
-  onReload: () => void;
+  onReload: () => Promise<void>;
 }) {
   const timetable = useRemote<TeacherTimetable>('teacher-timetable');
   const overview = useRemote<HomeScheduleOverview>('home-schedule-overview');
@@ -2197,7 +2212,7 @@ function OverdueActivitiesPanel({
 }: {
   data: Bootstrap;
   onGradeActivity: (activityId: string, courseId: string) => void;
-  onReload: () => void;
+  onReload: () => Promise<void>;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [postponingId, setPostponingId] = useState<string | null>(null);
@@ -2235,9 +2250,9 @@ function OverdueActivitiesPanel({
         reason,
         applyToShared,
       });
+      await onReload();
       setPostponingId(null);
       setReason('');
-      onReload();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -3297,7 +3312,7 @@ function PlanPanel({
   plans: EvaluationPlan[];
   targetPeriod?: string;
   onSelectPeriod: (period: string) => void;
-  onChange: () => void;
+  onChange: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<EvaluationPlan>(() =>
     targetPeriod
@@ -3341,8 +3356,8 @@ function PlanPanel({
       const stored = await apiPost<EvaluationPlan>('plan', draft);
       setDraft(stored);
       setEditing(false);
+      await onChange();
       setSaved('Plan guardado. Los informes se calcularán con estas reglas.');
-      onChange();
     } catch (e) {
       setError(errorText(e));
     } finally {

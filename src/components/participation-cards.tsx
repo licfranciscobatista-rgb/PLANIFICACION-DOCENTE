@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus, Save } from 'lucide-react';
-import { apiPost, errorText, useRemote } from '@/lib/client';
+import { errorText, formatDate, useRemote } from '@/lib/client';
+import { saveCapture, useWithPending } from '@/lib/capture-queue';
+import { attendanceWithPending, sessionTarget } from '@/lib/outbox';
 import type {
   AttendanceView,
   Course,
   EvaluationPlan,
-  SaveReceipt,
   TeacherTimetable,
 } from '@/lib/model';
 
@@ -59,11 +60,14 @@ export default function ParticipationCards({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dayBlocks]);
 
-  const view = useRemote<AttendanceView>(
+  const remote = useRemote<AttendanceView>(
     'attendance',
     { courseId, date, block },
     Boolean(courseId && date),
   );
+  const target = sessionTarget(courseId, date, block);
+  const data = useWithPending(remote, target, attendanceWithPending);
+  const view = { ...remote, data };
   const max = plan.categories.find((category) => category.key === 'participation')?.dailyMax ?? 10;
   const [ratings, setRatings] = useState<Record<string, Rating>>({});
   const [dirty, setDirty] = useState(false);
@@ -73,7 +77,7 @@ export default function ParticipationCards({
 
   useEffect(() => {
     const next: Record<string, Rating> = {};
-    for (const row of view.data?.rows ?? [])
+    for (const row of data?.rows ?? [])
       next[row.studentId] = {
         participation: row.participation,
         behavior: row.behavior,
@@ -81,7 +85,7 @@ export default function ParticipationCards({
       };
     setRatings(next);
     setDirty(false);
-  }, [view.data]);
+  }, [data]);
   useEffect(() => {
     setMessage(null);
     setError(null);
@@ -125,24 +129,41 @@ export default function ParticipationCards({
     setError(null);
     setMessage(null);
     try {
-      const receipt = await apiPost<SaveReceipt>('daily-assessment', {
-        requestId: crypto.randomUUID(),
-        courseId,
-        date,
-        block,
-        revision: session.revision,
-        assessmentRevision: session.assessmentRevision,
-        rows: eligible.map((row) => ({
-          studentId: row.studentId,
-          participation: ratings[row.studentId]?.participation ?? null,
-          behavior: ratings[row.studentId]?.behavior ?? null,
-          discipline: ratings[row.studentId]?.behavior ?? null,
-          comment: row.comment,
-        })),
-      });
+      const course = courses.find((item) => item.id === courseId);
+      const rows = eligible.map((row) => ({
+        studentId: row.studentId,
+        participation: ratings[row.studentId]?.participation ?? null,
+        behavior: ratings[row.studentId]?.behavior ?? null,
+        discipline: ratings[row.studentId]?.behavior ?? null,
+        comment: row.comment,
+      }));
+      const receipt = await saveCapture(
+        'daily-assessment',
+        {
+          requestId: crypto.randomUUID(),
+          courseId,
+          date,
+          block,
+          revision: session.revision,
+          assessmentRevision: session.assessmentRevision,
+          rows,
+          // Lo que la clase marcó como no evaluado sigue así, salvo que aquí se haya valorado.
+          skip: (session.skippedDimensions ?? []).filter((key) =>
+            rows.every((row) => row[key] === null),
+          ),
+        },
+        {
+          target,
+          label: `Valoración de ${course?.code ?? 'la clase'}, ${formatDate(date)}, bloque ${block}`,
+        },
+      );
       // Recargar la lista limpia los avisos; el de éxito se muestra después.
       await view.refresh();
-      setMessage(`Valoración guardada, comprobante ${receipt.operationId.slice(0, 8)}.`);
+      setMessage(
+        receipt.queued
+          ? 'Valoración guardada en este equipo. Se enviará sola cuando vuelva el internet.'
+          : `Valoración guardada, comprobante ${receipt.operationId.slice(0, 8)}.`,
+      );
     } catch (cause) {
       setError(errorText(cause));
     } finally {

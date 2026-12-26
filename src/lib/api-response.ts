@@ -44,8 +44,8 @@ export function fileSlug(value: string) {
     .replace(/^-|-$/g, '');
 }
 
-const answer = (status: number, error: string) =>
-  NextResponse.json({ error }, { status, headers: privateHeaders });
+const answer = (status: number, error: string, code?: string) =>
+  NextResponse.json({ error, ...(code ? { code } : {}) }, { status, headers: privateHeaders });
 
 /** Errores de PostgreSQL que tienen una explicación útil para el docente. */
 function databaseAnswer(error: unknown) {
@@ -68,6 +68,8 @@ function databaseAnswer(error: unknown) {
       return answer(
         409,
         'Hay otro guardado en curso sobre los mismos datos. Conserva el borrador e inténtalo otra vez.',
+        // El navegador puede repetirlo solo: no hay nada que corregir.
+        'BUSY',
       );
   }
   // 08*: conexión; 53*: sin recursos; 57P*: el servidor se está reiniciando.
@@ -93,8 +95,8 @@ export function failure(error: unknown, context: string, fallback: string) {
       409,
       'El curso o el período está protegido. Revisa el cierre en Administrar cursos.',
     );
-  if (error instanceof AccessError || error instanceof AppError)
-    return answer(error.status, error.message);
+  if (error instanceof AppError) return answer(error.status, error.message, error.code);
+  if (error instanceof AccessError) return answer(error.status, error.message);
   const { code } = (error ?? {}) as { code?: unknown };
   console.error(
     `${context}: fallo interno`,

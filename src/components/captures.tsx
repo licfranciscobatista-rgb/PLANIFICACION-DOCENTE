@@ -20,18 +20,25 @@ import {
 import { COMPETENCY_GROUPS, PERIOD_START } from '@/lib/model';
 import type {
   Activity,
-  AttendanceMark,
   AttendanceView,
   ClassLessonType,
   Course,
   CourseRegisterSummary,
   GradesView,
   PeriodSheetCaptureKey,
-  SaveReceipt,
   TeacherProfile,
   TeacherTimetable,
 } from '@/lib/model';
-import { apiPost, downloadJson, errorText, useRemote } from '@/lib/client';
+import { downloadJson, errorText, formatDate, useRemote } from '@/lib/client';
+import { saveCapture, useWithPending } from '@/lib/capture-queue';
+import {
+  activityTarget,
+  attendanceWithPending,
+  blankAttendance,
+  gradesWithPending,
+  sessionTarget,
+} from '@/lib/outbox';
+import { statusWithMarks } from '@/lib/session-status';
 import { AttendanceWorkbookImportPanel } from './attendance-workbook-import';
 import PeriodEvaluationPanel from './period-evaluation';
 import { QuickGradeMatrix } from './quick-grade-matrix';
@@ -51,6 +58,12 @@ import {
 } from '@/lib/attendance-alerts';
 import { scaleLabel } from '@/lib/profile-grade';
 import {
+  ATTENDANCE_MARKS,
+  QUALITATIVE_DAILY_LEVELS,
+  qualitativeLevelForScore,
+  scoreForQualitativeLevel,
+} from '@/lib/daily-ratings';
+import {
   lpiCodeFromScore,
   lpiScoreFor,
   parseScoreColumnPaste,
@@ -58,39 +71,7 @@ import {
 } from '@/lib/grade-capture-helpers';
 import { useEvaluationProfile } from './evaluation-profile-context';
 
-const marks: [AttendanceMark, string][] = [
-  ['P', 'Presente'],
-  ['A', 'Ausente'],
-  ['T', 'Tardanza'],
-  ['E', 'Excusa'],
-  ['R', 'Retiro voluntario'],
-];
-const QUALITATIVE_DAILY_LEVELS = [
-  { key: 'destacado', short: 'D', label: 'Destacado', ratio: 1 },
-  { key: 'adecuado', short: 'A', label: 'Adecuado', ratio: 0.8 },
-  { key: 'proceso', short: 'P', label: 'En proceso', ratio: 0.6 },
-  { key: 'apoyo', short: 'R', label: 'Requiere apoyo', ratio: 0.3 },
-] as const;
-
-function qualitativeLevelForScore(
-  value: number | null | undefined,
-  max: number,
-): (typeof QUALITATIVE_DAILY_LEVELS)[number] | null {
-  if (value === null || value === undefined || max <= 0) return null;
-  const ratio = value / max;
-  if (ratio >= 0.9) return QUALITATIVE_DAILY_LEVELS[0];
-  if (ratio >= 0.7) return QUALITATIVE_DAILY_LEVELS[1];
-  if (ratio >= 0.45) return QUALITATIVE_DAILY_LEVELS[2];
-  return QUALITATIVE_DAILY_LEVELS[3];
-}
-
-function scoreForQualitativeLevel(
-  level: (typeof QUALITATIVE_DAILY_LEVELS)[number],
-  max: number,
-): number {
-  return Math.round(max * level.ratio * 10) / 10;
-}
-
+const marks = ATTENDANCE_MARKS;
 type AssessmentDimension = 'participation' | 'behavior' | 'discipline';
 /**
  * Comportamiento y disciplina se valoran juntos: el mismo valor se guarda en los dos campos,
@@ -278,11 +259,18 @@ export function AttendancePanel({
   );
   const autoBlock = manualBlockFor.current === dateKey ? null : suggestedBlock;
   const selectedBlock = autoBlock ?? block;
-  const remote = useRemote<AttendanceView>('attendance', {
-    courseId: course.id,
-    date,
-    block: selectedBlock,
-  });
+  const remote = useRemote<AttendanceView>(
+    'attendance',
+    { courseId: course.id, date, block: selectedBlock },
+    true,
+    // Sin internet y sin haber abierto antes esta clase, se pasa lista con los estudiantes cargados.
+    () => blankAttendance(course, date, selectedBlock, today),
+  );
+  const view = useWithPending(
+    remote,
+    sessionTarget(course.id, date, selectedBlock),
+    attendanceWithPending,
+  );
   useEffect(() => {
     if (manualBlockFor.current === dateKey || suggestedBlock === null) return;
     onBlockChange(suggestedBlock);
@@ -377,10 +365,19 @@ export function AttendancePanel({
           )}
         </div>
       </div>
-      {remote.data ? (
+      {view?.unverified && (
+        <div className="notice warning" role="status">
+          <AlertCircle size={17} />
+          <span>
+            No hay internet y esta clase no se había abierto. Puedes pasar lista; si ya tenía
+            marcas, al volver la conexión podrás comparar y elegir.
+          </span>
+        </div>
+      )}
+      {view ? (
         <AttendanceCapture
-          key={course.id + date + selectedBlock + remote.data.session.revision}
-          initial={remote.data}
+          key={course.id + date + selectedBlock + view.session.revision}
+          initial={view}
           courseCode={course.code}
           today={today}
           onReload={remote.reload}
@@ -917,8 +914,14 @@ function AttendanceCapture({
   const [error, setError] = useState('');
   const [reviewOpen, setReviewOpen] = useState(false);
   const [assessmentAutoSave, setAssessmentAutoSave] = useState<
-    'idle' | 'pending' | 'saved' | 'error'
+    'idle' | 'pending' | 'saved' | 'queued' | 'error'
   >('idle');
+  const target = sessionTarget(
+    initial.session.courseId,
+    initial.session.date,
+    initial.session.block,
+  );
+  const sessionLabel = `${courseCode}, ${formatDate(initial.session.date)}, bloque ${initial.session.block}`;
   const assessmentSavingRef = useRef(false);
   const assessmentSaveRef = useRef<() => Promise<void>>(async () => {});
   const [status, setStatus] = useState(initial.session.status);
@@ -1002,18 +1005,28 @@ function AttendanceCapture({
     setError('');
     setMessage('');
     try {
-      const receipt = await apiPost<SaveReceipt>('attendance', {
-        ...attendanceDraft.value,
-        rows: attendanceDraft.value.rows.map(({ studentId, status }) => ({ studentId, status })),
-        requestId: attendanceDraft.operation(),
-        courseId: initial.session.courseId,
-        date: initial.session.date,
-        block: initial.session.block,
-        revision: attendanceDraft.revision,
-      });
+      const receipt = await saveCapture(
+        'attendance',
+        {
+          ...attendanceDraft.value,
+          rows: attendanceDraft.value.rows.map(({ studentId, status }) => ({ studentId, status })),
+          requestId: attendanceDraft.operation(),
+          courseId: initial.session.courseId,
+          date: initial.session.date,
+          block: initial.session.block,
+          revision: attendanceDraft.revision,
+        },
+        { target, label: `Asistencia de ${sessionLabel}` },
+      );
       attendanceDraft.saved(receipt.revision);
       setSessionRevision(receipt.revision);
-      if (receipt.status) setStatus(receipt.status);
+      const savedStatus =
+        receipt.status ??
+        statusWithMarks(
+          { status, scheduled: initial.session.scheduled },
+          attendanceDraft.value.rows.map((row) => row.status),
+        );
+      setStatus(savedStatus);
       const refreshedRatings = {
         ...assessmentDraft.value,
         rows: assessmentDraft.value.rows.map((row) => {
@@ -1033,17 +1046,16 @@ function AttendanceCapture({
       };
       assessmentDraft.rebase(refreshedRatings, assessmentDraft.revision);
       setReviewOpen(false);
-      if (receipt.status === 'impartida') changeCaptureMode('behavior', true);
+      if (savedStatus === 'impartida') changeCaptureMode('behavior', true);
+      const students = `${receipt.savedRows} ${receipt.savedRows === 1 ? 'estudiante' : 'estudiantes'}`;
       setMessage(
-        'Asistencia confirmada, ' +
-          receipt.savedRows +
-          ' estudiantes, ' +
-          pendingCount +
-          ' pendiente(s)' +
-          (receipt.status === 'impartida'
-            ? ', sesión impartida, completa la valoración del bloque'
-            : ', sesión no impartida') +
-          '.',
+        receipt.queued
+          ? `Asistencia de ${students} guardada en este equipo. Se enviará sola cuando vuelva el internet.`
+          : `Asistencia confirmada: ${students}` +
+              (pendingCount ? `, ${pendingCount} sin marcar` : '') +
+              (savedStatus === 'impartida'
+                ? '. Completa ahora la valoración del bloque.'
+                : '. La sesión queda como no impartida.'),
       );
     } catch (e) {
       setError(errorText(e));
@@ -1062,27 +1074,34 @@ function AttendanceCapture({
     )
       return;
     assessmentSavingRef.current = true;
-    setSaving(true);
+    // El guardado automático no detiene a quien sigue marcando: lo nuevo sale en el siguiente envío.
+    if (!automatic) setSaving(true);
     setError('');
     setMessage('');
     try {
-      const receipt = await apiPost<SaveReceipt>('daily-assessment', {
-        requestId: assessmentDraft.operation(),
-        courseId: initial.session.courseId,
-        date: initial.session.date,
-        block: initial.session.block,
-        revision: sessionRevision,
-        assessmentRevision: assessmentDraft.revision,
-        // Disciplina toma siempre el valor de comportamiento.
-        rows: assessmentDraft.value.rows.map((row) => ({ ...row, discipline: row.behavior })),
-        skip: assessmentDraft.value.skip ?? [],
-      });
+      const receipt = await saveCapture(
+        'daily-assessment',
+        {
+          requestId: assessmentDraft.operation(),
+          courseId: initial.session.courseId,
+          date: initial.session.date,
+          block: initial.session.block,
+          revision: sessionRevision,
+          assessmentRevision: assessmentDraft.revision,
+          // Disciplina toma siempre el valor de comportamiento.
+          rows: assessmentDraft.value.rows.map((row) => ({ ...row, discipline: row.behavior })),
+          skip: assessmentDraft.value.skip ?? [],
+        },
+        { target, label: `Valoración de ${sessionLabel}` },
+      );
       assessmentDraft.saved(receipt.revision);
-      setAssessmentAutoSave('saved');
+      setAssessmentAutoSave(receipt.queued ? 'queued' : 'saved');
       setMessage(
-        completedAssessmentCount >= assessableCount && assessableCount > 0
-          ? `Valoración completa guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes. Ya puedes pasar a otra clase.`
-          : `Valoración guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes completos. Los espacios sin marcar siguen pendientes y puedes retomarlos aquí.` +
+        receipt.queued
+          ? 'Valoración guardada en este equipo. Se enviará sola cuando vuelva el internet.'
+          : completedAssessmentCount >= assessableCount && assessableCount > 0
+            ? `Valoración completa guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes. Ya puedes pasar a otra clase.`
+            : `Valoración guardada: ${completedAssessmentCount} de ${assessableCount} estudiantes completos. Los espacios sin marcar siguen pendientes y puedes retomarlos aquí.` +
               (automatic ? '' : ` Comprobante ${receipt.operationId.slice(0, 8)}.`),
       );
     } catch (e) {
@@ -1322,7 +1341,10 @@ function AttendanceCapture({
                   onClick={() =>
                     attendanceDraft.set({
                       ...attendanceDraft.value,
-                      rows: attendanceDraft.value.rows.map((r) => ({ ...r, status: 'P' })),
+                      // Quien se retiró sigue retirado.
+                      rows: attendanceDraft.value.rows.map((r) =>
+                        r.status === 'R' ? r : { ...r, status: 'P' },
+                      ),
                     })
                   }
                 >
@@ -1514,6 +1536,8 @@ function AttendanceCapture({
                     ? 'Guardando cambios…'
                     : assessmentAutoSave === 'saved' && !assessmentDraft.dirty
                       ? 'Guardado en la cuenta'
+                      : assessmentAutoSave === 'queued' && !assessmentDraft.dirty
+                        ? 'Guardado en este equipo; se enviará al volver el internet'
                       : assessmentAutoSave === 'error'
                         ? 'No se pudo guardar; el borrador sigue en este navegador'
                         : 'Los espacios sin marcar siguen pendientes.'}
@@ -1882,6 +1906,7 @@ export function GradesPanel({
     { activityId: id },
     mode === 'activities' && Boolean(id),
   );
+  const gradesView = useWithPending(remote, activityTarget(id), gradesWithPending);
   return (
     <>
       <div className="section-heading">
@@ -2063,14 +2088,13 @@ export function GradesPanel({
                   </div>
                 </div>
               </div>
-              {remote.data ? (
+              {gradesView ? (
                 <GradeCapture
-                  key={id + remote.data.activity.revision}
-                  initial={remote.data}
+                  key={id + gradesView.activity.revision}
+                  initial={gradesView}
                   course={course}
                   onOpenActivities={onOpenActivities}
                   onConfigureActivity={onConfigureActivity}
-                  onReload={remote.reload}
                   onChange={onChange}
                 />
               ) : (
@@ -2087,17 +2111,16 @@ function GradeCapture({
   initial,
   course,
   onConfigureActivity,
-  onReload,
   onChange,
 }: {
   initial: GradesView;
   course: Course;
   onOpenActivities: () => void;
   onConfigureActivity: (activityId: string, courseId: string) => void;
-  onReload: () => void;
   onChange?: () => void;
 }) {
   const activity = initial.activity;
+  const [gradingStarted, setGradingStarted] = useState(activity.gradingStarted);
   const profile = useEvaluationProfile();
   const isLpiMode = profile.scale.type === 'minerd_lpi';
   const draft = useDraft('grades:' + activity.id, initial.rows, activity.revision);
@@ -2256,25 +2279,36 @@ function GradeCapture({
     setError('');
     setMessage('');
     try {
-      const receipt = await apiPost<SaveReceipt>('grades', {
-        activityId: activity.id,
-        revision: draft.revision,
-        requestId: draft.operation(),
-        rows: draft.value.map(({ studentId, score, criterionLevels, comment }) => ({
-          studentId,
-          score,
-          criterionLevels,
-          comment,
-        })),
-      });
+      const receipt = await saveCapture(
+        'grades',
+        {
+          activityId: activity.id,
+          revision: draft.revision,
+          requestId: draft.operation(),
+          rows: draft.value.map(({ studentId, score, criterionLevels, comment }) => ({
+            studentId,
+            score,
+            criterionLevels,
+            comment,
+          })),
+        },
+        {
+          target: activityTarget(activity.id),
+          label: `Notas de ${activity.title}, ${course.code}`,
+        },
+      );
       draft.saved(receipt.revision);
-      onReload();
+      setGradingStarted(
+        draft.value.some(
+          (r) => r.score !== null || Object.keys(r.criterionLevels ?? {}).length > 0,
+        ),
+      );
       onChange?.();
+      const students = `${receipt.savedRows} ${receipt.savedRows === 1 ? 'estudiante' : 'estudiantes'}`;
       setMessage(
-        'Calificaciones guardadas, ' +
-          receipt.savedRows +
-          ' estudiantes, comprobante ' +
-          receipt.operationId.slice(0, 8),
+        receipt.queued
+          ? `Notas de ${students} guardadas en este equipo. Se enviarán solas cuando vuelva el internet.`
+          : `Calificaciones guardadas: ${students}. Comprobante ${receipt.operationId.slice(0, 8)}.`,
       );
     } catch (e) {
       setError(errorText(e));
@@ -2321,13 +2355,13 @@ function GradeCapture({
       {activity.scoringMode === 'points' && (
         <div className="notice grade-direct-mode-note">
           <span>
-            {activity.gradingStarted
+            {gradingStarted
               ? 'La actividad ya comenzó a calificarse; su instrumento quedó bloqueado. '
               : ''}
             Atajos: pulsa <strong>Enter</strong> o <strong>↓ / ↑</strong> para moverte entre
             estudiantes, o pega una columna directa desde Excel (<strong>Ctrl+V</strong>).
           </span>
-          {!activity.gradingStarted && (
+          {!gradingStarted && (
             <button
               type="button"
               className="button secondary"

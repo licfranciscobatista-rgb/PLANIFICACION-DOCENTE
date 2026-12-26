@@ -3572,8 +3572,12 @@ export class RegistroService {
     block: number,
     tx: DBAdapter,
   ): Promise<AttendanceView> {
+    // La revisión y las marcas salen de la misma consulta: son del mismo instante aunque otra
+    // pestaña guarde a la vez.
     const sessions = await tx.query(
-      'SELECT id,course_id,session_date::text AS date,block,lesson_type,topic,notes,revision,assessment_revision,skipped_dimensions FROM class_sessions WHERE owner_id=$1 AND course_id=$2 AND session_date=$3 AND block=$4',
+      `SELECT id,course_id,session_date::text AS date,block,lesson_type,topic,notes,revision,assessment_revision,skipped_dimensions,
+         (SELECT jsonb_agg(to_jsonb(a)) FROM attendance a WHERE a.owner_id=class_sessions.owner_id AND a.session_id=class_sessions.id) AS marks
+       FROM class_sessions WHERE owner_id=$1 AND course_id=$2 AND session_date=$3 AND block=$4`,
       [ownerId, courseId, date, block],
     );
     const s = sessions.rows[0];
@@ -3593,14 +3597,7 @@ export class RegistroService {
             'SELECT max(session_date)::text AS date FROM scheduled_sessions WHERE owner_id=$1 AND course_id=$2',
             [ownerId, courseId],
           );
-    const saved = s
-      ? (
-          await tx.query(
-            'SELECT student_id,status,behavior,behavior_max,participation,participation_max,discipline,discipline_max,daily_assessment_required,comment FROM attendance WHERE owner_id=$1 AND session_id=$2',
-            [ownerId, s.id],
-          )
-        ).rows
-      : [];
+    const saved = json<Record<string, unknown>[]>(s?.marks, []);
     const withdrawals = await tx.query(
       "SELECT a.student_id,min(cs.session_date)::text AS date FROM attendance a JOIN class_sessions cs ON cs.id=a.session_id AND cs.owner_id=a.owner_id WHERE a.owner_id=$1 AND cs.course_id=$2 AND a.status='R' GROUP BY a.student_id",
       [ownerId, courseId],
@@ -6317,27 +6314,21 @@ export class RegistroService {
     tx: DBAdapter,
   ): Promise<GradesView> {
     parse(uid, activityId);
+    // Igual que la asistencia: la revisión y las notas deben ser del mismo instante.
     const result = await tx.query(
-      `SELECT ${activityFields} FROM activities WHERE owner_id=$1 AND id=$2`,
+      `SELECT ${activityFields},
+         (SELECT jsonb_agg(to_jsonb(g)) FROM grades g WHERE g.owner_id=activities.owner_id AND g.activity_id=activities.id) AS saved_grades,
+         (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.student_id,r.criterion_key) FROM grade_criterion_ratings r WHERE r.owner_id=activities.owner_id AND r.activity_id=activities.id) AS saved_ratings
+       FROM activities WHERE owner_id=$1 AND id=$2`,
       [ownerId, activityId],
     );
     if (!result.rows.length)
       throw new AppError(404, 'La actividad no pertenece a este registro.', 'NOT_FOUND');
     const a = await this.activityWithCriteria(ownerId, result.rows[0], tx);
     const roster = await this.roster(ownerId, a.courseId, tx);
-    const saved = (
-      await tx.query(
-        'SELECT student_id,score,criterion_levels,comment FROM grades WHERE owner_id=$1 AND activity_id=$2',
-        [ownerId, activityId],
-      )
-    ).rows;
+    const saved = json<Record<string, unknown>[]>(result.rows[0].saved_grades, []);
     const byId = new Map(saved.map((r) => [str(r.student_id), r]));
-    const savedRatings = (
-      await tx.query(
-        'SELECT student_id,criterion_key,level_position FROM grade_criterion_ratings WHERE owner_id=$1 AND activity_id=$2 ORDER BY student_id,criterion_key',
-        [ownerId, activityId],
-      )
-    ).rows;
+    const savedRatings = json<Record<string, unknown>[]>(result.rows[0].saved_ratings, []);
     const levelsByStudent = new Map<string, Record<string, number>>();
     for (const rating of savedRatings) {
       const studentId = str(rating.student_id);

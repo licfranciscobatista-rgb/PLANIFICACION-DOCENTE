@@ -1,15 +1,14 @@
 import { createHash } from 'node:crypto';
 import {
   AppError,
-  AttendanceMark,
   CategoryReport,
   EvaluationPlan,
   PERIOD_END,
   PERIOD_START,
   RubricCriterion,
-  SessionStatus,
 } from './model';
 import { round2 } from './rounding';
+export { sessionStatus } from './session-status';
 
 export function todayInSchool() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -18,16 +17,6 @@ export function todayInSchool() {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
-}
-export function sessionStatus(
-  date: string,
-  marks: AttendanceMark[],
-  today: string,
-  scheduled = true,
-): SessionStatus {
-  if (marks.some((x) => x !== null && x !== 'R')) return 'impartida';
-  if (!scheduled) return 'no_programada';
-  return date > today ? 'programada' : 'no_impartida';
 }
 export function requireDate(value: string) {
   if (
