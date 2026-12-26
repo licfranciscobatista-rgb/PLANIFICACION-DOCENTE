@@ -175,14 +175,15 @@ export default function TeacherLedgerPanel({
     : -1;
   const nextRow = editingIndex >= 0 ? partRows[editingIndex + 1] : undefined;
   const editingKey = editing ? cellKey(editing.studentId, editing.partNumber) : '';
+  const editingColumn = editing?.focusColumnId;
   useEffect(() => {
-    // Al pasar al siguiente estudiante, su fila queda a la vista.
+    // Al abrir una casilla o pasar al siguiente estudiante, queda a la vista y fuera del panel.
     if (editingKey)
       document
-        .querySelector<HTMLElement>(`[data-part-cell="${editingKey}"]`)
-        ?.closest('tr')
-        ?.scrollIntoView({ block: 'nearest' });
-  }, [editingKey]);
+        .querySelector<HTMLElement>('.part-grade-layout.editing .part-grade-cell.selected')
+        ?.closest('td')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [editingKey, editingColumn]);
   function focusCell(key: string) {
     window.requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[data-part-cell="${key}"]`)?.focus(),
