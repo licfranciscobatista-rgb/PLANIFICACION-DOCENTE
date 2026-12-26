@@ -723,6 +723,33 @@ html[data-theme='dark'] .monthly-register-legend,
 html[data-theme='dark'] .monthly-register-signature {
   color: #aebfbc;
 }
+/* Solo en pantalla: la hoja impresa sale siempre en claro. */
+@media screen {
+  html[data-theme='dark'] .monthly-register-table thead tr:first-child th {
+    background: var(--teal-pale);
+    color: var(--ink);
+  }
+  html[data-theme='dark'] .monthly-register-table thead tr:nth-child(2) th {
+    background: var(--panel);
+    color: var(--ink);
+  }
+  html[data-theme='dark'] .register-mark-P {
+    background: var(--status-success-bg);
+    color: var(--status-success-text);
+  }
+  html[data-theme='dark'] .register-mark-A {
+    background: var(--status-danger-bg);
+    color: var(--status-danger-text);
+  }
+  html[data-theme='dark'] .register-mark-T {
+    background: var(--status-warning-bg);
+    color: var(--status-warning-text);
+  }
+  html[data-theme='dark'] .register-mark-E {
+    background: var(--status-info-bg);
+    color: var(--status-info-text);
+  }
+}
 html[data-theme='dark'] .course-prototype-shell,
 html[data-theme='dark'] .activity-flow-page {
   background: #101719;
