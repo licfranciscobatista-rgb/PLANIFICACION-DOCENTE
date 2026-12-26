@@ -20,6 +20,8 @@ services:
         sync: false
       - key: MIGRATION_DATABASE_URL
         sync: false
+      - key: ADMIN_USER_IDS
+        sync: false
       - key: DEMO_MODE
         value: "false"
       - key: NEON_AUTH_BASE_URL

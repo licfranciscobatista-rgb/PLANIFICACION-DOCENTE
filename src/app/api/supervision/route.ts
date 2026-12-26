@@ -2,7 +2,9 @@ import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
+import { failure, privateHeaders as headers, requireSameOrigin } from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
+import { MAX_DOCUMENT_CHARACTERS, verifyDocument } from '@/lib/document-verifier';
 import { AppError } from '@/lib/model';
 import {
   claimSupervision,
@@ -14,23 +16,15 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('invite'), email: z.string().max(254) }),
   z.object({ action: z.literal('claim'), code: z.string().max(128) }),
   z.object({ action: z.literal('revoke'), id: z.string().uuid() }),
+  z.object({ action: z.literal('verify'), content: z.string().max(MAX_DOCUMENT_CHARACTERS) }),
 ]);
 
-function failure(error: unknown) {
-  if (error instanceof AppError || error instanceof AccessError) {
-    return NextResponse.json({ error: error.message }, { status: error.status, headers });
-  }
-  console.error('Supervisión: fallo interno', error instanceof Error ? error.name : 'unknown');
-  return NextResponse.json(
-    { error: 'No se pudo completar la operación de supervisión.' },
-    { status: 500, headers },
-  );
-}
+const fail = (error: unknown) =>
+  failure(error, 'Supervisión', 'No se pudo completar la operación de supervisión.');
 
 export async function GET(request: NextRequest) {
   try {
@@ -50,26 +44,21 @@ export async function GET(request: NextRequest) {
           });
     return NextResponse.json({ data }, { headers });
   } catch (error) {
-    return failure(error);
+    return fail(error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
     const actor = await requireOwnerIdentity();
-    if (demoMode)
-      throw new AccessError(
-        403,
-        'Las invitaciones se crean desde una cuenta en la aplicación publicada.',
-      );
-    const origin = new URL(process.env.APP_URL || request.url).origin;
-    if (request.headers.get('origin') !== origin)
-      throw new AccessError(403, 'Origen de la solicitud no permitido.');
+    requireSameOrigin(request);
     if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
       throw new AppError(415, 'El contenido debe estar en formato JSON.');
     }
     const raw = await request.text();
-    if (raw.length > 4096) throw new AppError(413, 'La solicitud supera el tamaño permitido.');
+    // Solo un acta por verificar puede ser grande; lo demás son un correo, un código o un ID.
+    const limit = raw.startsWith('{"action":"verify"') ? 2 * MAX_DOCUMENT_CHARACTERS : 4096;
+    if (raw.length > limit) throw new AppError(413, 'La solicitud supera el tamaño permitido.');
     let input: unknown;
     try {
       input = JSON.parse(raw);
@@ -79,6 +68,11 @@ export async function POST(request: NextRequest) {
     const parsed = actionSchema.safeParse(input);
     if (!parsed.success) throw new AppError(400, 'La solicitud no es válida.');
     const action = parsed.data;
+    if (demoMode && action.action !== 'verify')
+      throw new AccessError(
+        403,
+        'Las invitaciones se crean desde una cuenta en la aplicación publicada.',
+      );
     const db = await getDatabase();
     let data;
     switch (action.action) {
@@ -92,12 +86,15 @@ export async function POST(request: NextRequest) {
       case 'claim':
         data = await claimSupervision(db, actor, action.code);
         break;
+      case 'verify':
+        data = await verifyDocument(db, actor.id, action.content);
+        break;
       case 'revoke':
         data = await revokeSupervision(db, await yearOwner(db, actor.id, request.url), action.id);
         break;
     }
     return NextResponse.json({ data }, { headers });
   } catch (error) {
-    return failure(error);
+    return fail(error);
   }
 }

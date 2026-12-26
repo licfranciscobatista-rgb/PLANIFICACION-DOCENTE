@@ -422,6 +422,9 @@ CREATE TABLE IF NOT EXISTS student_recoveries (
  PRIMARY KEY(owner_id,course_id,student_id),
  FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
 );
+-- What the teacher decided about a final grade just below the minimum, with the exact grade it was
+-- decided on: {choice, stage, exact, decidedAt}. No grade is raised without it.
+ALTER TABLE student_recoveries ADD COLUMN IF NOT EXISTS final_decision jsonb;
 
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS schedule_log jsonb NOT NULL DEFAULT '[]'::jsonb;
 
@@ -511,6 +514,8 @@ ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS integrity_signature
 -- Preserve independent historical custody if a teacher's workspace is removed.
 ALTER TABLE course_closing_archives DROP CONSTRAINT IF EXISTS course_closing_archives_owner_id_fkey;
 CREATE UNIQUE INDEX IF NOT EXISTS closing_version_unique ON course_closing_archives(owner_id,course_id,period,version) WHERE archive_type <> 'legacy';
+-- Verifying a received document looks it up by its fingerprint, in any account.
+CREATE INDEX IF NOT EXISTS closing_by_fingerprint ON course_closing_archives(sha256);
 CREATE OR REPLACE FUNCTION keep_closing_document() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  RAISE EXCEPTION 'ARCHIVE_IMMUTABLE' USING ERRCODE='P0001';
@@ -528,11 +533,22 @@ CREATE INDEX IF NOT EXISTS resources_by_course ON teaching_resources(owner_id,co
 -- Guard every write path, including imports and writes originating from quick capture.
 CREATE OR REPLACE FUNCTION guard_academic_record() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
- r jsonb; old_r jsonb; cid uuid; own text; p text; dt date; frozen boolean; locks text[];
+ r jsonb; old_r jsonb; cid uuid; own text; p text; dt date; frozen boolean; locks text[]; moving text;
 BEGIN
  IF current_setting('registro.migrating',true)='yes' THEN RETURN NULL; END IF;
  IF TG_OP <> 'INSERT' THEN old_r := to_jsonb(OLD); END IF;
  IF TG_OP='DELETE' THEN r:=old_r; ELSE r:=to_jsonb(NEW); END IF;
+ -- A handover moves one whole course to another account. Its records keep everything else as it was,
+ -- except links to what stays with the teacher who leaves: shared copies and the criteria catalog.
+ moving:=coalesce(current_setting('registro.handover',true),'');
+ IF moving<>'' THEN
+   IF coalesce(old_r->>'course_id',moving)=moving AND (
+     (TG_OP='UPDATE' AND r-ARRAY['owner_id','shared_id','catalog_criterion_id']=old_r-ARRAY['owner_id','shared_id','catalog_criterion_id'])
+     OR (TG_OP='UPDATE' AND TG_TABLE_NAME='teaching_resources' AND r->>'course_id' IS NULL AND r-'course_id'=old_r-'course_id')
+     OR (TG_OP='DELETE' AND TG_TABLE_NAME='student_followups' AND old_r->>'visibility'='docente')
+   ) THEN RETURN NULL; END IF;
+   RAISE EXCEPTION 'COURSE_LOCKED';
+ END IF;
  own:=r->>'owner_id'; cid:=(r->>'course_id')::uuid; p:=coalesce(r->>'period',r->>'assessment_period');
  IF TG_TABLE_NAME IN ('activity_criteria','grade_criterion_ratings','grades') THEN
    SELECT course_id,period INTO cid,p FROM activities WHERE owner_id=own AND id=(r->>'activity_id')::uuid;
@@ -543,20 +559,32 @@ BEGIN
  ELSIF TG_TABLE_NAME IN ('class_sessions','scheduled_sessions') THEN
    dt:=(r->>'session_date')::date;
  END IF;
+ IF TG_OP='UPDATE' AND old_r->>'owner_id' IS DISTINCT FROM own THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+ IF TG_OP='UPDATE' AND old_r->>'course_id' IS DISTINCT FROM r->>'course_id' THEN
+   -- Notes and attendance never change course. A library resource or a message may, as long as
+   -- the course it leaves is not protected; the one it joins is checked below like any other write.
+   IF TG_TABLE_NAME NOT IN ('teaching_resources','family_messages') THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+   IF old_r->>'course_id' IS DISTINCT FROM current_setting('registro.purging',true)
+      AND EXISTS(SELECT 1 FROM courses WHERE id=(old_r->>'course_id')::uuid AND owner_id=own
+                 AND (archived OR 'ANUAL'=ANY(closed_periods)))
+   THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+ END IF;
  IF cid IS NULL THEN RETURN NULL; END IF;
  IF current_setting('registro.purging',true)=cid::text THEN RETURN NULL; END IF;
- IF TG_OP='UPDATE' AND (old_r->>'course_id' IS DISTINCT FROM r->>'course_id' OR old_r->>'owner_id' IS DISTINCT FROM own) THEN
-   RAISE EXCEPTION 'COURSE_LOCKED';
- END IF;
  SELECT archived,closed_periods INTO frozen,locks FROM courses WHERE id=cid AND owner_id=own FOR SHARE;
  IF NOT FOUND OR frozen THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
  IF cardinality(locks)=0 THEN RETURN NULL; END IF;
  IF 'ANUAL'=ANY(locks) OR p=ANY(locks) OR coalesce(old_r->>'period',old_r->>'assessment_period')=ANY(locks) THEN
     RAISE EXCEPTION 'PERIOD_LOCKED';
  END IF;
- IF dt IS NOT NULL AND EXISTS(SELECT 1 FROM evaluation_plans e WHERE e.owner_id=own AND e.period=ANY(locks)
-   AND (dt BETWEEN (config->>'startDate')::date AND (config->>'endDate')::date
-        OR (old_r->>'session_date')::date BETWEEN (config->>'startDate')::date AND (config->>'endDate')::date))
+ -- The dates that count are those the period was closed with; a received course may not share its
+ -- new teacher's calendar.
+ IF dt IS NOT NULL AND EXISTS(SELECT 1 FROM (
+     SELECT coalesce(k.plan,e.config) AS config FROM evaluation_plans e
+     LEFT JOIN course_closed_rules k ON k.owner_id=own AND k.course_id=cid AND k.period=e.period
+     WHERE e.owner_id=own AND e.period=ANY(locks)) d
+   WHERE dt BETWEEN (config->>'startDate')::date AND (config->>'endDate')::date
+        OR (old_r->>'session_date')::date BETWEEN (config->>'startDate')::date AND (config->>'endDate')::date)
  THEN RAISE EXCEPTION 'PERIOD_LOCKED'; END IF;
  IF TG_TABLE_NAME='student_recoveries' THEN
    FOREACH p IN ARRAY locks LOOP
@@ -582,6 +610,8 @@ BEGIN
    IF current_setting('registro.purging',true) IS DISTINCT FROM OLD.id::text THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
    RETURN OLD;
  END IF;
+ IF current_setting('registro.handover',true)=OLD.id::text THEN RETURN NEW; END IF;
+ IF NEW.owner_id IS DISTINCT FROM OLD.owner_id THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
  IF (OLD.archived OR 'ANUAL'=ANY(OLD.closed_periods)) AND
    (to_jsonb(NEW)-ARRAY['archived','archived_at','lifecycle_revision','closed_periods']) IS DISTINCT FROM
    (to_jsonb(OLD)-ARRAY['archived','archived_at','lifecycle_revision','closed_periods']) THEN
@@ -608,5 +638,75 @@ DROP TRIGGER IF EXISTS guard_closed_dates ON evaluation_plans;
 CREATE TRIGGER guard_closed_dates BEFORE UPDATE OF config,period OR DELETE ON evaluation_plans FOR EACH ROW EXECUTE FUNCTION guard_closed_dates();
 
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+-- Rules each course had when a period was closed. The plan, the direct sheet and the account scale
+-- are shared by all of a teacher's courses; this copy keeps certified grades as they were.
+CREATE TABLE IF NOT EXISTS course_closed_rules (
+ owner_id text NOT NULL, course_id uuid NOT NULL,
+ period text NOT NULL CHECK(period IN ('P1','P2','P3','P4','ANUAL')),
+ plan jsonb, sheet jsonb, profile jsonb,
+ frozen_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,course_id,period),
+ FOREIGN KEY(course_id,owner_id) REFERENCES courses(id,owner_id) ON DELETE CASCADE
+);
+-- Periods closed before this table existed take the rules in force now. Once a course has rows,
+-- later plans must not be added to it.
+INSERT INTO course_closed_rules(owner_id,course_id,period,plan,sheet,profile)
+SELECT c.owner_id,c.id,e.period,e.config,
+ jsonb_build_object('period',e.period,'revision',COALESCE(s.revision,0),'enabled',COALESCE(s.enabled,false),'columns',COALESCE(s.columns,'[]'::jsonb)),
+ c.evaluation_profile
+FROM courses c JOIN evaluation_plans e ON e.owner_id=c.owner_id AND e.period IN ('P1','P2','P3','P4')
+LEFT JOIN period_score_plans s ON s.owner_id=e.owner_id AND s.period=e.period
+WHERE (e.period=ANY(c.closed_periods) OR 'ANUAL'=ANY(c.closed_periods))
+ AND NOT EXISTS(SELECT 1 FROM course_closed_rules r WHERE r.owner_id=c.owner_id AND r.course_id=c.id AND r.period IN (e.period,'ANUAL'))
+ON CONFLICT DO NOTHING;
+INSERT INTO course_closed_rules(owner_id,course_id,period,profile)
+SELECT owner_id,id,'ANUAL',evaluation_profile FROM courses WHERE 'ANUAL'=ANY(closed_periods)
+ON CONFLICT DO NOTHING;
+-- Rules that came with a received course: they apply to its open periods too, so grades recorded
+-- by the previous teacher keep their value under the new account.
+ALTER TABLE course_closed_rules ADD COLUMN IF NOT EXISTS inherited boolean NOT NULL DEFAULT false;
+
+-- Handing a course over to another teacher. The code reaches the recipient outside the app; only
+-- its fingerprint is kept, and it works only from the account with that email.
+CREATE TABLE IF NOT EXISTS course_handovers (
+ id uuid PRIMARY KEY,
+ owner_id text NOT NULL REFERENCES workspaces(owner_id),
+ course_id uuid NOT NULL,
+ course_code text NOT NULL, course_name text NOT NULL, school_year text NOT NULL,
+ from_label text NOT NULL,
+ recipient_email text NOT NULL,
+ reason text NOT NULL,
+ archive_id uuid NOT NULL REFERENCES course_closing_archives(id),
+ source_revision bigint NOT NULL,
+ counts jsonb NOT NULL DEFAULT '{}'::jsonb,
+ share_private boolean NOT NULL DEFAULT false,
+ -- The private notes the outgoing teacher chose to keep: they leave the course, not the account.
+ private_notes jsonb NOT NULL DEFAULT '[]'::jsonb,
+ code_hash text UNIQUE,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ expires_at timestamptz NOT NULL,
+ accepted_at timestamptz, recipient_owner text, recipient_archive_id uuid REFERENCES course_closing_archives(id),
+ cancelled_at timestamptz,
+ CHECK(accepted_at IS NULL OR cancelled_at IS NULL),
+ CHECK((accepted_at IS NULL)=(recipient_owner IS NULL)),
+ CHECK(recipient_owner IS NULL OR recipient_owner<>owner_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_handover ON course_handovers(course_id) WHERE accepted_at IS NULL AND cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_handovers_owner ON course_handovers(owner_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_handovers_recipient ON course_handovers(recipient_owner) WHERE recipient_owner IS NOT NULL;
+-- Every key that carries the owner is checked when the statement ends, as before, but a handover may
+-- ask to check them all together once the whole course has moved.
+DO $$
+DECLARE k record;
+BEGIN
+ FOR k IN SELECT c.conrelid::regclass AS child,c.conname FROM pg_constraint c
+   WHERE c.contype='f' AND NOT c.condeferrable AND c.connamespace='public'::regnamespace
+     AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey) AND a.attname='owner_id')
+     AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.conrelid AND a.attname IN ('course_id','activity_id','batch_id') AND NOT a.attisdropped)
+ LOOP
+   EXECUTE format('ALTER TABLE %s ALTER CONSTRAINT %I DEFERRABLE INITIALLY IMMEDIATE',k.child,k.conname);
+ END LOOP;
+END $$;
 
 SET LOCAL registro.migrating='no';

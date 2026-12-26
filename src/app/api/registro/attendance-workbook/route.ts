@@ -1,8 +1,6 @@
-import { yearOwner } from '@/lib/school-years';
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { AccessError, demoMode, requireOwner } from '@/lib/auth';
-import { getDatabase } from '@/lib/db';
+import { failure, privateHeaders as headers, requireSameOrigin } from '@/lib/api-response';
 import {
   inspectAttendanceWorkbook,
   normalizeAttendanceImportText,
@@ -10,11 +8,12 @@ import {
   type ParsedAttendanceRecord,
 } from '@/lib/attendance-import';
 import { AppError, PERIOD_START } from '@/lib/model';
-import { RegistroService } from '@/lib/service';
+import { requestContext } from '@/lib/request-context';
+import type { RegistroService } from '@/lib/service';
+import { readLimitedFormData } from '@/lib/limited-form';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 const maxWorkbookBytes = 25 * 1024 * 1024;
 
 type Issue = {
@@ -26,30 +25,12 @@ type Issue = {
   severity: 'review' | 'blocked';
 };
 
-function fail(error: unknown) {
-  if (error instanceof AccessError || error instanceof AppError)
-    return NextResponse.json({ error: error.message }, { status: error.status, headers });
-  console.error(
-    'Registro: fallo al revisar asistencia importada',
-    error instanceof Error ? error.name : 'unknown',
+const fail = (error: unknown) =>
+  failure(
+    error,
+    'Asistencia importada',
+    'No se pudo revisar el Excel. El archivo original y la asistencia guardada permanecen intactos.',
   );
-  return NextResponse.json(
-    {
-      error:
-        'No se pudo revisar el Excel. El archivo original y la asistencia guardada permanecen intactos.',
-    },
-    { status: 500, headers },
-  );
-}
-
-function serviceOptions() {
-  return {
-    demo: demoMode,
-    enforcePlans: !demoMode,
-    ...(demoMode && process.env.DEMO_TODAY ? { today: () => process.env.DEMO_TODAY! } : {}),
-    ...(demoMode && process.env.DEMO_NOTE ? { demoNote: process.env.DEMO_NOTE } : {}),
-  };
-}
 
 function safeFileName(value: string) {
   // oxlint-disable no-control-regex -- quita caracteres de control del nombre del archivo
@@ -333,14 +314,14 @@ async function makePreview(input: {
 
 export async function POST(request: NextRequest) {
   try {
-    const owner = await yearOwner(await getDatabase(), await requireOwner(), request.url);
-    const origin = request.headers.get('origin');
-    const expected = new URL(process.env.APP_URL || request.url).origin;
-    if (!origin || origin !== expected)
-      throw new AccessError(403, 'Origen de la solicitud no permitido.');
-    const form = await request.formData();
+    const { owner, service } = await requestContext(request);
+    requireSameOrigin(request);
+    const form = await readLimitedFormData(
+      request,
+      maxWorkbookBytes,
+      'El libro supera el límite de 25 MB.',
+    );
     const mode = form.get('mode');
-    const service = new RegistroService(await getDatabase(), serviceOptions());
     if (mode === 'revert') {
       const batchId = String(form.get('batchId') ?? '');
       return NextResponse.json(

@@ -36,13 +36,18 @@ import {
   attendanceEvents,
   dailyDimensionPercentages,
   filterFollowupsForAudience,
+  hasEvidence,
   isGeneratedStudentId,
   neighbours,
   numericPeriodScore,
   periodGrade,
   studentRiskAssessment,
 } from '@/lib/student-profile';
+import { nearPassingStudents, yearEnded, type CourseAnnualRecoverySummary } from '@/lib/recovery';
+import { otherEnrolments } from '@/lib/student-identity';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import NearPassingPanel from './near-passing';
+import StudentOtherCourses from './student-other-courses';
 import type { PeriodEvolutionPoint } from './student-profile-charts';
 
 const StudentProfileCharts = dynamic(() => import('./student-profile-charts'), {
@@ -84,22 +89,29 @@ type ProfileAudience = 'docente' | 'padres' | 'direccion';
 
 export default function StudentProfilePanel({
   course,
+  courses,
   studentId,
   plans,
+  today,
   activePeriod,
   teacherProfile,
   onBack,
   onSelectStudent,
+  onOpenInCourse,
   onOpenReport,
   onOpenExecutiveReport,
 }: {
   course: Course;
+  /** Todas las listas del docente, para reconocer al mismo estudiante en otras materias. */
+  courses: Course[];
   studentId: string;
   plans: EvaluationPlan[];
+  today: string;
   activePeriod?: string;
   teacherProfile?: TeacherProfile;
   onBack: () => void;
   onSelectStudent: (studentId: string) => void;
+  onOpenInCourse: (courseId: string, studentId: string) => void;
   onOpenReport: () => void;
   onOpenExecutiveReport?: () => void;
 }) {
@@ -119,12 +131,15 @@ export default function StudentProfilePanel({
     <StudentProfileContent
       key={`${course.id}:${student.id}`}
       course={course}
+      courses={courses}
       student={student}
       plans={plans}
+      today={today}
       activePeriod={activePeriod}
       teacherProfile={teacherProfile}
       onBack={onBack}
       onSelectStudent={onSelectStudent}
+      onOpenInCourse={onOpenInCourse}
       onOpenReport={onOpenReport}
       onOpenExecutiveReport={onOpenExecutiveReport}
     />
@@ -133,22 +148,28 @@ export default function StudentProfilePanel({
 
 function StudentProfileContent({
   course,
+  courses,
   student,
   plans,
+  today,
   activePeriod,
   teacherProfile,
   onBack,
   onSelectStudent,
+  onOpenInCourse,
   onOpenReport,
   onOpenExecutiveReport,
 }: {
   course: Course;
+  courses: Course[];
   student: Course['students'][number];
   plans: EvaluationPlan[];
+  today: string;
   activePeriod?: string;
   teacherProfile?: TeacherProfile;
   onBack: () => void;
   onSelectStudent: (studentId: string) => void;
+  onOpenInCourse: (courseId: string, studentId: string) => void;
   onOpenReport: () => void;
   onOpenExecutiveReport?: () => void;
 }) {
@@ -168,8 +189,12 @@ function StudentProfileContent({
       : orderedPlans[0]?.period;
     return initial ? [initial] : [];
   });
-  const [profileSection, setProfileSection] = useState<'progress' | 'attendance' | 'observations'>(
-    'progress',
+  const [profileSection, setProfileSection] = useState<
+    'progress' | 'attendance' | 'observations' | 'courses'
+  >('progress');
+  const elsewhere = useMemo(
+    () => otherEnrolments(courses, course.id, student).length,
+    [courses, course.id, student],
   );
 
   const reportParams = useMemo(() => {
@@ -183,6 +208,18 @@ function StudentProfileContent({
   }, [course.id, student.id, selectedPeriod]);
 
   const { data: report, error, loading } = useRemote<StudentReport>('report', reportParams);
+
+  // La nota final del año sale de la sábana anual. La decisión sobre una nota a un paso del mínimo
+  // es del docente: solo aparece en su vista.
+  const closed = course.closedPeriods ?? [];
+  const annual = useRemote<CourseAnnualRecoverySummary>(
+    'annual-recovery',
+    { courseId: course.id },
+    audience === 'direccion' || (audience === 'docente' && yearEnded(closed, plans, today)),
+    undefined,
+    true,
+  );
+  const annualRow = annual.data?.rows.find((row) => row.student.id === student.id);
 
   const followupParams = useMemo(
     () => ({ courseId: course.id, studentId: student.id }),
@@ -268,13 +305,7 @@ function StudentProfileContent({
         previousPeriodScore,
       })
     : null;
-  const hasAssessmentEvidence = Boolean(
-    report &&
-    (report.attendance.percent !== null ||
-      report.grades.some((item) => item.score !== null) ||
-      report.competencies.some((item) => item.graded > 0) ||
-      report.categories.some((item) => item.graded > 0)),
-  );
+  const hasAssessmentEvidence = Boolean(report && hasEvidence(report));
   const categoryLabels = new Map<string, string>([
     ...(report?.plan.categories ?? []).map((category) => [category.key, category.label] as const),
     ['extra', 'Puntos extra'] as const,
@@ -293,20 +324,6 @@ function StudentProfileContent({
         }).toString()}`,
       )
     : '';
-
-  const annualAverage = useMemo(() => {
-    const annualPeriods = ['P1', 'P2', 'P3', 'P4'];
-    if (!annualPeriods.every((period) => orderedPlans.some((plan) => plan.period === period))) {
-      return null;
-    }
-    const scores = new Map(periodEvolution.map((item) => [item.period, item.score]));
-    const scored = annualPeriods.map((period) => scores.get(period));
-    const completed = scored.filter((value): value is number => typeof value === 'number');
-    if (completed.length !== annualPeriods.length) return null;
-    return (
-      Math.round((completed.reduce((sum, value) => sum + value, 0) / completed.length) * 100) / 100
-    );
-  }, [orderedPlans, periodEvolution]);
 
   function toggleComparisonPeriod(period: string) {
     setComparisonPeriods((current) => {
@@ -502,17 +519,33 @@ function StudentProfileContent({
             </div>
           </div>
           <div className="student-profile-summary-metrics">
-            <div>
-              <span>{audience === 'direccion' ? 'Promedio anual' : 'Promedio del período'}</span>
-              <strong>
-                {audience === 'direccion' && annualAverage !== null
-                  ? formatNumber(annualAverage)
-                  : grade.value}
-              </strong>
-              <small>
-                {audience === 'direccion' && annualAverage !== null ? 'P1–P4' : grade.detail}
-              </small>
-            </div>
+            {audience === 'direccion' ? (
+              <div>
+                <span>
+                  {annualRow?.annualProvisional === false ? 'Nota final' : 'Promedio anual'}
+                </span>
+                <strong>
+                  {annual.loading
+                    ? 'Calculando…'
+                    : annual.error
+                      ? 'No disponible'
+                      : annual.data?.qualitativeOnly
+                        ? (annualRow?.finalLabel ?? 'Pendiente')
+                        : formatNumber(annualRow?.finalScore ?? null)}
+                </strong>
+                <small>
+                  {annualRow?.annualProvisional === false
+                    ? annualRow.statusLabel
+                    : 'Provisional: faltan períodos por calificar'}
+                </small>
+              </div>
+            ) : (
+              <div>
+                <span>Promedio del período</span>
+                <strong>{grade.value}</strong>
+                <small>{grade.detail}</small>
+              </div>
+            )}
             <div>
               <span>Asistencia</span>
               <strong>
@@ -533,6 +566,17 @@ function StudentProfileContent({
             </div>
           </div>
         </section>
+      )}
+
+      {annual.data && audience === 'docente' && !closed.includes('ANUAL') && !course.archived && (
+        <div className="no-print">
+          <NearPassingPanel
+            students={nearPassingStudents(annual.data).filter(
+              (item) => item.studentId === student.id,
+            )}
+            onDecided={() => annual.refresh()}
+          />
+        </div>
       )}
 
       {error && (
@@ -580,6 +624,18 @@ function StudentProfileContent({
             >
               Observaciones <span>{visibleFollowups.length}</span>
             </button>
+            {courses.length > 1 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileSection === 'courses'}
+                className={profileSection === 'courses' ? 'active' : ''}
+                onClick={() => setProfileSection('courses')}
+              >
+                {audience === 'docente' ? 'Otros cursos' : 'Otras materias'}{' '}
+                <span>{elsewhere}</span>
+              </button>
+            )}
           </div>
 
           {profileSection === 'progress' && (
@@ -682,6 +738,15 @@ function StudentProfileContent({
               followups={visibleFollowups}
               loading={followupsRemote.loading}
               error={followupsRemote.error}
+            />
+          )}
+          {profileSection === 'courses' && (
+            <StudentOtherCourses
+              courseId={course.id}
+              student={student}
+              period={report.plan.period}
+              audience={audience}
+              onOpen={onOpenInCourse}
             />
           )}
           {/* Bloque de firmas para Padres o Dirección */}

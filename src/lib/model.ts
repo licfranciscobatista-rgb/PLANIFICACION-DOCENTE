@@ -91,6 +91,8 @@ export interface Course {
   archived?: boolean;
   schoolYear?: string;
   closedPeriods?: string[];
+  /** Fechas que protege cada período cerrado: las que tenía al cerrarse. */
+  closedRanges?: { period: string; startDate: string; endDate: string }[];
   archivedAt?: string | null;
   lastActivityDate?: string | null;
   inactiveDays?: number;
@@ -108,9 +110,35 @@ export interface RecyclableCourse {
   shift?: import('./minerd').SchoolShiftKey | null;
   schoolYear: string;
   archived: boolean;
-  students: { id: string; number: number; name: string; active: boolean }[];
+  students: Pick<Student, 'id' | 'externalId' | 'number' | 'name' | 'active'>[];
 }
 export type ClosingMetadata = Omit<CourseClosingArchive, 'markdownContent' | 'summary'>;
+/** Resultado de comparar un acta recibida con la que emitió el sistema. */
+export interface DocumentVerification {
+  /**
+   * `unknown`: no coincide con ninguna acta que la cuenta pueda consultar. `damaged`: el original
+   * guardado no supera su propia comprobación. `unverifiable`: falta la clave del servidor.
+   */
+  status: 'authentic' | 'altered' | 'unknown' | 'damaged' | 'unverifiable';
+  /** Coincide, aunque un programa cambió los saltos de línea o la codificación. */
+  reformatted: boolean;
+  document: {
+    id: string;
+    courseCode: string;
+    courseName: string;
+    period: string;
+    schoolYear: string;
+    version: number;
+    closedAt: string;
+    studentCount: number;
+    sha256: string;
+    signed: boolean;
+  } | null;
+  /** Versión más reciente del mismo cierre, si se rectificó después. */
+  supersededBy: { version: number; closedAt: string } | null;
+  changes: { line: number; original: string | null; received: string | null }[];
+  changeCount: number;
+}
 export interface CourseClosingArchive {
   id: string;
   courseId: string | null;
@@ -120,7 +148,7 @@ export interface CourseClosingArchive {
   educationLevel: string | null;
   studentCount: number;
   schoolYear: string;
-  archiveType: 'legacy' | 'period' | 'annual' | 'backup';
+  archiveType: 'legacy' | 'period' | 'annual' | 'backup' | 'handover';
   version: number;
   previousArchiveId: string | null;
   sourceRevision: string | null;
@@ -357,6 +385,8 @@ export interface ClassSession {
 export interface AttendanceView {
   session: ClassSession;
   rows: AttendanceRow[];
+  /** Lista armada en este equipo sin internet: no se sabe si la clase ya tenía marcas. */
+  unverified?: true;
 }
 export interface CourseRegisterSummary {
   course: Pick<Course, 'id' | 'code' | 'name'>;
@@ -928,6 +958,103 @@ export interface StudentCourseBenchmark {
   categories: { key: CategoryKey; label: string; averagePoints: number | null; weight: number }[];
 }
 export type StudentRiskLevel = 'en_ruta' | 'atencion' | 'apoyo_prioritario';
+/** Datos de los boletines para las familias, de un curso completo o de un estudiante. */
+export interface CourseFamilyReports {
+  course: { id: string; code: string; name: string };
+  period: string;
+  teacherProfile: TeacherProfile;
+  useProfileGrade: boolean;
+  passingScore: number;
+  reports: {
+    report: StudentReport;
+    periodEvolution: { period: string; score: number | null; attendance: number | null }[];
+    followups: StudentFollowup[];
+  }[];
+}
+/** Actividades de un curso y, por cada una, la nota de cada estudiante. */
+export interface CourseEvidence {
+  activities: Activity[];
+  gradesByActivity: Record<string, GradeRow[]>;
+}
+export interface CourseAttendance {
+  periods: { period: string; startDate: string; endDate: string }[];
+  /** Solo clases impartidas. Desde la fecha de retiro, la marca es R. */
+  records: {
+    studentId: string;
+    date: string;
+    block: number;
+    status: AttendanceMark;
+    behavior: number | null;
+    behaviorMax: number;
+    participation: number | null;
+    participationMax: number;
+    comment: string;
+  }[];
+}
+export interface HandoverCreated {
+  id: string;
+  /** Solo se muestra una vez; la base guarda su huella. */
+  code: string;
+  expiresAt: string;
+  archiveId: string;
+}
+export interface CourseHandovers {
+  outgoing: {
+    id: string;
+    courseId: string;
+    courseCode: string;
+    courseName: string;
+    recipientEmail: string;
+    createdAt: string;
+    expiresAt: string;
+    acceptedAt: string | null;
+    archiveId: string;
+    /** Observaciones privadas que se quedaron en esta cuenta. */
+    privateNotes: number;
+    status: 'esperando' | 'vencido' | 'entregado';
+  }[];
+  received: {
+    id: string;
+    courseId: string;
+    courseCode: string;
+    courseName: string;
+    fromLabel: string;
+    acceptedAt: string;
+    archiveId: string;
+    /** Períodos abiertos que siguen las reglas del docente anterior. */
+    inheritedPeriods: string[];
+  }[];
+}
+export interface HandoverPreview {
+  courseCode: string;
+  courseName: string;
+  subject: string;
+  gradeLevel: string;
+  section: string;
+  schoolYear: string;
+  fromLabel: string;
+  expiresAt: string;
+  closedPeriods: string[];
+  counts: Record<string, number>;
+  codeTaken: boolean;
+  /** Por qué esta cuenta todavía no puede recibirlo. */
+  blocked: string | null;
+}
+/** Un estudiante en cada lista del docente donde aparece. */
+export interface StudentAcrossCourses {
+  period: string;
+  courses: {
+    course: { id: string; code: string; name: string; subject: string; archived: boolean };
+    student: { id: string; number: number; name: string; active: boolean };
+    /** `actual`: el curso desde el que se consultó. */
+    matchedBy: 'actual' | 'matricula' | 'nombre';
+    passingScore: number;
+    periods: { period: string; value: string; score: number | null; inProgress: boolean }[];
+    attendance: StudentReport['attendance'];
+    risk: { level: StudentRiskLevel; reasons: string[] } | null;
+    followups: StudentFollowup[];
+  }[];
+}
 export interface CourseExecutiveReport {
   course: { id: string; code: string; name: string };
   period: string;
@@ -967,7 +1094,10 @@ export interface CourseExecutiveReport {
     periodGrades: Record<string, number | null>;
     selectedGrade: number | null;
     selectedGradeLabel: string;
+    /** Nota final del año según la sábana anual; mientras falten períodos, lo que lleva. */
     finalAverage: number | null;
+    /** Nota exacta de quien el docente elevó al mínimo. */
+    raisedFrom: number | null;
     attendancePercent: number | null;
     absences: number;
     tardies: number;
@@ -981,6 +1111,8 @@ export interface CourseExecutiveReport {
 }
 export interface StudentReport {
   parts?: PeriodPartSummary[];
+  /** Solo en un período cerrado: si su nota es la del perfil con que se cerró. */
+  profileApplies?: boolean;
   profileGrade?: import('./profile-grade').ProfileGrade;
   courseBenchmark?: StudentCourseBenchmark;
 }

@@ -92,8 +92,8 @@ test('la matriz rápida guarda notas por estudiante sin afectar el libro hasta c
   assert.equal(sheet.batches[0]!.revision, saved.revision);
   assert.equal(sheet.batches[0]!.scores[students[0]!.id]?.[exam.id], 12);
   assert.equal(
-    (await db.query('SELECT COUNT(*) AS count FROM grades WHERE owner_id=$1', [owner])).rows[0]!
-      .count,
+    (await db.query('SELECT count(*)::int AS count FROM grades WHERE owner_id=$1', [owner]))
+      .rows[0]!.count,
     0,
     'las notas aún sin clasificar se conservan aparte y no cambian el cálculo oficial',
   );
@@ -289,10 +289,10 @@ test('dos partes de 25 llegan solo al libro del curso vinculado y conservan los 
   assert.equal((await service.teacherLedger(owner, period, other.id)).rows[0]!.parts, undefined);
   assert.equal(
     (
-      await db.query('SELECT COUNT(*) AS count FROM grades WHERE owner_id=$1 AND course_id=$2', [
-        owner,
-        course.id,
-      ])
+      await db.query(
+        'SELECT count(*)::int AS count FROM grades WHERE owner_id=$1 AND course_id=$2',
+        [owner, course.id],
+      )
     ).rows[0]!.count,
     0,
     'vincular partes no crea actividades duplicadas',

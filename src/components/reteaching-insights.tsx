@@ -68,13 +68,12 @@ export default function ReteachingInsightsPanel({ report, input }: ReteachingIns
     <section className="panel" aria-label={`Diagnóstico de reenseñanza ${analytics.courseCode}`}>
       <div className="panel-head">
         <div>
-          <p className="eyebrow">Analítica pedagógica en memoria · {analytics.period}</p>
+          <p className="eyebrow">Diagnóstico de {analytics.period}</p>
           <h2>
-            <BookOpenCheck size={18} /> Prioridades de reenseñanza e incidencias ·{' '}
-            {analytics.courseCode}
+            <BookOpenCheck size={18} /> Qué conviene volver a enseñar en {analytics.courseCode}
           </h2>
           <p className="muted">
-            Emitido con reloj escolar: <strong>{analytics.emittedTimestamp}</strong>
+            Calculado el {analytics.emittedTimestamp} con las notas guardadas.
           </p>
         </div>
         <div className="toolbar">
@@ -101,27 +100,27 @@ export default function ReteachingInsightsPanel({ report, input }: ReteachingIns
           <small>con alumnos bajo {analytics.passingScore} pts</small>
         </div>
         <div className="metric">
-          <span>Doble riesgo (Asist. + Nota)</span>
+          <span>Faltan y van mal</span>
           <strong>{attendanceCorrelation.dualRiskStudents.length}</strong>
           <small>&lt;80 % asistencia y &lt;{analytics.passingScore} nota</small>
         </div>
         <div className="metric">
-          <span>Foco horario de ausentismo</span>
+          <span>Clase con más ausencias</span>
           <strong>
             {attendanceCorrelation.hotspot
               ? `${attendanceCorrelation.hotspot.weekdayLabel} · B${attendanceCorrelation.hotspot.block}`
-              : 'Sin foco crítico'}
+              : 'Ninguna'}
           </strong>
           <small>
             {attendanceCorrelation.hotspot
               ? `${attendanceCorrelation.hotspot.absenceRatePercent}% de inasistencia`
-              : 'Asistencia estable por bloque'}
+              : 'Ninguna clase destaca'}
           </small>
         </div>
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <h3>Competencias específicas según tasa en Iniciado (&lt;{analytics.passingScore})</h3>
+        <h3>Competencias, de más a menos estudiantes bajo {analytics.passingScore}</h3>
         {analytics.competencyGaps.length > 0 ? (
           <div className="courses-overview-grid" style={{ marginTop: 10 }}>
             {analytics.competencyGaps.map((comp) => (

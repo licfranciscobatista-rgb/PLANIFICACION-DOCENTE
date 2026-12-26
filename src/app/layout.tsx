@@ -6,6 +6,7 @@ import './globals.css';
 import './dark-theme.css';
 import './components-theme.css';
 import './screens-theme.css';
+import './features.css';
 // Fuentes servidas desde el propio sitio: variables, un archivo por familia para todos los grosores.
 const dmSans = DM_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-dm-sans' });
 const manrope = Manrope({ subsets: ['latin'], display: 'swap', variable: '--font-manrope' });

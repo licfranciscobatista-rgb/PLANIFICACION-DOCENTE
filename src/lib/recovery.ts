@@ -1,10 +1,51 @@
+import { csvCell } from './csv';
 import { z } from 'zod';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import { scaleLabel } from './profile-grade';
+import { round2 } from './rounding';
 
 export const RECOVERY_PERIODS = ['P1', 'P2', 'P3', 'P4'] as const;
 export type RecoveryPeriodKey = (typeof RECOVERY_PERIODS)[number];
+
+/** Con qué se cierra la nota del año: promedio (CF), Completivo (CC) o Extraordinario (CE). */
+export const FINAL_STAGES = ['CF', 'CC', 'CE'] as const;
+export type FinalStage = (typeof FINAL_STAGES)[number];
+
+/** Para decir en qué terminó: «terminó el Completivo con 69.5». */
+export const FINAL_STAGE_LABELS: Record<FinalStage, string> = {
+  CF: 'el año',
+  CC: 'el Completivo',
+  CE: 'el Extraordinario',
+};
+
+/** Se avisa cuando a la nota final le faltan estos puntos o menos para el mínimo. */
+export const NEAR_PASSING_MARGIN = 2;
+
+export const isNearPassing = (score: number, passingScore: number) =>
+  score < passingScore && score >= passingScore - NEAR_PASSING_MARGIN;
+
+/** Lo que decidió el docente sobre una nota final, con la nota exacta que tenía delante. */
+export interface FinalDecision {
+  choice: 'raised' | 'kept';
+  stage: FinalStage;
+  exact: number;
+  decidedAt: string;
+}
+
+/**
+ * Una nota final a un paso del mínimo. El programa no la cambia ni recomienda nada: avisa, y el
+ * docente, que conoce al estudiante, decide si la eleva al mínimo o la deja como está.
+ */
+export interface NearPassing {
+  stage: FinalStage;
+  exact: number;
+  /** `null` mientras no decida, o si la nota cambió después de decidir. */
+  choice: FinalDecision['choice'] | null;
+  decidedAt: string | null;
+  /** Su situación si la nota se queda como está. */
+  ifKept: string;
+}
 
 export interface StudentRecoveryRecord {
   studentId: string;
@@ -15,6 +56,7 @@ export interface StudentRecoveryRecord {
   completivoExam: number | null;
   extraordinarioExam: number | null;
   notes: string;
+  decision: FinalDecision | null;
 }
 
 export type AnnualFinalStatus =
@@ -70,8 +112,10 @@ export interface AnnualStudentRow {
   completivoFinal: number | null;
   /** Calificación Extraordinaria (30% CF + 70% Examen Extraordinario). */
   extraordinarioFinal: number | null;
-  /** Nota final vigente del año (CE > CC > CF). */
+  /** Nota final vigente del año (CE > CC > CF), ya elevada si el docente lo decidió. */
   finalScore: number | null;
+  /** Presente cuando la nota final quedó a un paso del mínimo. */
+  nearPassing: NearPassing | null;
   finalLabel: string;
   attendancePercent: number | null;
   attendanceWarning: boolean;
@@ -93,28 +137,92 @@ export interface CourseAnnualRecoverySummary {
   scaleType: EvaluationProfileConfig['scale']['type'];
   hasCompletivoExtraordinario: boolean;
   qualitativeOnly: boolean;
+  /** P4 ya terminó en este curso: las notas finales no deberían cambiar más. */
+  yearEnded: boolean;
   rows: AnnualStudentRow[];
 }
 
+/** Lo que necesita ver el docente para decidir sobre una nota final a un paso del mínimo. */
+export interface NearPassingStudent extends NearPassing {
+  courseId: string;
+  courseCode: string;
+  studentId: string;
+  number: number;
+  name: string;
+  passingScore: number;
+  periods: { period: RecoveryPeriodKey; score: number | null }[];
+  attendancePercent: number | null;
+  yearEnded: boolean;
+}
+export const nearPassingStudents = (summary: CourseAnnualRecoverySummary): NearPassingStudent[] =>
+  summary.rows.flatMap((row) =>
+    row.nearPassing
+      ? [
+          {
+            ...row.nearPassing,
+            courseId: summary.course.id,
+            courseCode: summary.course.code,
+            studentId: row.student.id,
+            number: row.student.number,
+            name: row.student.name,
+            passingScore: summary.passingScore,
+            periods: row.periods.map((cell) => ({ period: cell.period, score: cell.effective })),
+            attendancePercent: row.attendancePercent,
+            yearEnded: summary.yearEnded,
+          },
+        ]
+      : [],
+  );
+
+/** La nota exacta de quien fue elevado al mínimo; `null` si su nota final no se tocó. */
+export const raisedFrom = (row: Pick<AnnualStudentRow, 'nearPassing'>) =>
+  row.nearPassing?.choice === 'raised' ? row.nearPassing.exact : null;
+
+/** El año de un curso termina al cerrar P4 o al pasar su última fecha. */
+export const yearEnded = (
+  closedPeriods: readonly string[],
+  plans: readonly { period: string; endDate: string }[],
+  today: string,
+) =>
+  closedPeriods.includes('P4') ||
+  plans.some((plan) => plan.period === 'P4' && plan.endDate < today);
+
+const recoveryScore = z.number().finite().min(0).max(100).nullable();
+const recoveryValues = {
+  rp1: recoveryScore,
+  rp2: recoveryScore,
+  rp3: recoveryScore,
+  rp4: recoveryScore,
+  completivoExam: recoveryScore,
+  extraordinarioExam: recoveryScore,
+  notes: z.string().max(500).optional().default(''),
+};
 export const saveRecoveriesSchema = z.object({
   courseId: z.string().uuid(),
   rows: z
     .array(
       z.object({
         studentId: z.string().uuid(),
-        rp1: z.number().finite().min(0).max(100).nullable(),
-        rp2: z.number().finite().min(0).max(100).nullable(),
-        rp3: z.number().finite().min(0).max(100).nullable(),
-        rp4: z.number().finite().min(0).max(100).nullable(),
-        completivoExam: z.number().finite().min(0).max(100).nullable(),
-        extraordinarioExam: z.number().finite().min(0).max(100).nullable(),
-        notes: z.string().max(500).optional().default(''),
+        ...recoveryValues,
+        /** Lo que la persona veía al editar. Si ya no es lo guardado, el servidor no lo reemplaza. */
+        before: z.object(recoveryValues).optional(),
       }),
     )
     .max(200),
 });
 
-const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+type RecoveryValues = Omit<StudentRecoveryRecord, 'studentId' | 'decision'>;
+export function sameRecovery(a: RecoveryValues, b: RecoveryValues) {
+  return (
+    a.rp1 === b.rp1 &&
+    a.rp2 === b.rp2 &&
+    a.rp3 === b.rp3 &&
+    a.rp4 === b.rp4 &&
+    a.completivoExam === b.completivoExam &&
+    a.extraordinarioExam === b.extraordinarioExam &&
+    a.notes.trim() === b.notes.trim()
+  );
+}
 
 /**
  * Nota con Recuperación Pedagógica, como en el registro de Excel: si la nota está por debajo del
@@ -144,6 +252,40 @@ export function emptyRecoveryRecord(studentId: string): StudentRecoveryRecord {
     completivoExam: null,
     extraordinarioExam: null,
     notes: '',
+    decision: null,
+  };
+}
+
+/** La situación de una nota final que no llegó al mínimo. */
+const belowMinimum = (stage: FinalStage, hasCompExtra: boolean) =>
+  stage === 'CE'
+    ? 'Aplazado'
+    : stage === 'CC'
+      ? 'Pasa a Extraordinario'
+      : hasCompExtra
+        ? 'Pasa a Completivo'
+        : 'En recuperación / Aplazado';
+
+function nearPassingOf(input: {
+  stage: FinalStage;
+  exact: number | null;
+  passingScore: number;
+  hasCompExtra: boolean;
+  decision: FinalDecision | null;
+  ask: boolean;
+}): NearPassing | null {
+  const { stage, exact } = input;
+  if (exact === null || !isNearPassing(exact, input.passingScore)) return null;
+  // La decisión fue sobre una nota concreta: si después cambió, hay que preguntar otra vez.
+  const decision =
+    input.decision?.stage === stage && input.decision.exact === exact ? input.decision : null;
+  if (!decision && !input.ask) return null;
+  return {
+    stage,
+    exact,
+    choice: decision?.choice ?? null,
+    decidedAt: decision?.decidedAt ?? null,
+    ifKept: belowMinimum(stage, input.hasCompExtra),
   };
 }
 
@@ -156,6 +298,7 @@ export function emptyRecoveryRecord(studentId: string): StudentRecoveryRecord {
  * - En Secundaria: Completivo = 50% CF + 50% Examen Completivo; Extraordinario = 30% CF + 70% Examen Extraordinario.
  * - Asistencia mínima requerida: 80 %.
  * - Un período en curso (suma parcial) no pide RP ni entra en la CF hasta completarse.
+ * - La nota nunca se redondea para aprobar: si queda a un paso del mínimo, decide el docente.
  */
 export function computeAnnualStudentRow(input: {
   student: { id: string; number: number; name: string; active: boolean };
@@ -253,9 +396,29 @@ export function computeAnnualStudentRow(input: {
       ? round2(annualAverage * 0.3 + recovery.extraordinarioExam * 0.7)
       : null;
 
-  const finalScore = extraordinarioFinal ?? completivoFinal ?? annualAverage;
-  const finalLabel = scaleLabel(profile.scale, finalScore).label;
   const attendanceWarning = attendancePercent !== null && attendancePercent < minAttendance;
+  const qualitative = spec?.qualitativeOnly ?? profile.scale.type === 'minerd_lpi';
+  const nearPassing =
+    annualProvisional || qualitative
+      ? null
+      : nearPassingOf({
+          stage: extraordinarioFinal !== null ? 'CE' : completivoFinal !== null ? 'CC' : 'CF',
+          exact: extraordinarioFinal ?? completivoFinal ?? annualAverage,
+          passingScore,
+          hasCompExtra,
+          decision: recovery.decision,
+          // Con la asistencia bajo el mínimo, la nota no es lo que decide su situación.
+          ask: student.active && !attendanceWarning,
+        });
+  const raised = nearPassing?.choice === 'raised';
+  const finalScore = raised
+    ? passingScore
+    : (extraordinarioFinal ?? completivoFinal ?? annualAverage);
+  const finalLabel = scaleLabel(profile.scale, finalScore).label;
+  const passes = finalScore !== null && finalScore >= passingScore;
+  // Quien lea el registro debe saber que la nota se elevó y cuál era.
+  const promoted = (label: string) =>
+    raised ? `${label}, elevada de ${nearPassing.exact} a ${passingScore}` : label;
   const anyPeriodNeedsRecovery = periods.some((item) => item.needsRecovery);
 
   let status: AnnualFinalStatus;
@@ -268,20 +431,20 @@ export function computeAnnualStudentRow(input: {
     status = 'reprobado_asistencia';
     statusLabel = `Asistencia < ${minAttendance}%`;
   } else if (extraordinarioFinal !== null) {
-    if (extraordinarioFinal >= passingScore) {
+    if (passes) {
       status = 'promovido_extraordinario';
-      statusLabel = 'Promovido (Extraordinario)';
+      statusLabel = promoted('Promovido (Extraordinario)');
     } else {
       status = 'aplazado';
-      statusLabel = 'Aplazado';
+      statusLabel = belowMinimum('CE', hasCompExtra);
     }
   } else if (completivoFinal !== null) {
-    if (completivoFinal >= passingScore) {
+    if (passes) {
       status = 'promovido_completivo';
-      statusLabel = 'Promovido (Completivo)';
+      statusLabel = promoted('Promovido (Completivo)');
     } else {
       status = 'en_recuperacion';
-      statusLabel = 'Pasa a Extraordinario';
+      statusLabel = belowMinimum('CC', hasCompExtra);
     }
   } else if (annualProvisional) {
     if (anyPeriodNeedsRecovery || annualAverage < passingScore) {
@@ -291,12 +454,12 @@ export function computeAnnualStudentRow(input: {
       status = 'pendiente';
       statusLabel = 'En progreso';
     }
-  } else if (annualAverage >= passingScore) {
+  } else if (passes) {
     status = 'promovido';
-    statusLabel = 'Promovido';
+    statusLabel = promoted('Promovido');
   } else {
     status = hasCompExtra ? 'en_recuperacion' : 'aplazado';
-    statusLabel = hasCompExtra ? 'Pasa a Completivo' : 'En recuperación / Aplazado';
+    statusLabel = belowMinimum('CF', hasCompExtra);
   }
 
   const needsAttention =
@@ -316,6 +479,7 @@ export function computeAnnualStudentRow(input: {
     completivoFinal,
     extraordinarioFinal,
     finalScore,
+    nearPassing,
     finalLabel,
     attendancePercent,
     attendanceWarning,
@@ -323,13 +487,6 @@ export function computeAnnualStudentRow(input: {
     statusLabel,
     needsAttention,
   };
-}
-
-function csvCell(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  const text = String(value);
-  if (/[",\r\n;]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
 }
 
 /** Genera la Sábana Anual (P1–P4, RP1–RP4, CF, Completivo/Extraordinario, Asistencia y Situación) en CSV para Excel. */

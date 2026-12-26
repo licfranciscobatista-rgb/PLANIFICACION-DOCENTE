@@ -44,7 +44,7 @@ const ATTENDANCE_COLORS = {
   absent: '#c93c3c',
 };
 const SERIES_COLORS = ['#148a72', '#3f6fa6', '#c2562a', '#7a5cd6', '#9b2c45', '#5c7279'];
-const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
+const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const fmt = (value: number | null | undefined, suffix = '') =>
   value === null || value === undefined || Number.isNaN(value)
     ? '—'

@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type {
   CourseExecutiveReport,
   StudentFollowup,
@@ -9,226 +9,42 @@ import {
   FOLLOWUP_KIND_LABELS,
   RISK_LEVEL_META,
   filterFollowupsForAudience,
+  riskStatus,
   gradedActivities,
   numericPeriodScore,
   periodGrade,
   studentRiskAssessment,
 } from './student-profile';
+import {
+  CONTENT_W,
+  C_AMBER,
+  C_BG,
+  C_BLUE,
+  C_INK,
+  C_LINE,
+  C_MUTED,
+  C_RED,
+  C_TEAL,
+  C_TEAL_LIGHT,
+  C_WHITE,
+  M,
+  PAGE_H,
+  PAGE_W,
+  drawHeader,
+  drawKpiRow,
+  drawSignatures,
+  fitText,
+  issuedNow,
+  pdfText,
+  shortDate,
+  wrapText,
+} from './pdf-kit';
 import { defaultTeacherProfile } from './teacher-config';
-import { formatReportTimestamp } from './school-clock';
 
-type Helvetica = Awaited<ReturnType<PDFDocument['embedFont']>>;
-
-const PAGE_W = 612;
-const PAGE_H = 792;
-const M = 36;
-const CONTENT_W = PAGE_W - M * 2;
-
-const C_TEAL = rgb(0.09, 0.47, 0.43);
-const C_TEAL_LIGHT = rgb(0.9, 0.96, 0.95);
-const C_BLUE = rgb(0.22, 0.47, 0.72);
-const C_AMBER = rgb(0.76, 0.53, 0.14);
-const C_RED = rgb(0.78, 0.32, 0.28);
-const C_INK = rgb(0.11, 0.15, 0.17);
-const C_MUTED = rgb(0.39, 0.45, 0.48);
-const C_LINE = rgb(0.82, 0.86, 0.88);
-const C_BG = rgb(0.96, 0.97, 0.98);
-const C_WHITE = rgb(1, 1, 1);
-
-const numFmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
+// Dos decimales, como se calcula: con uno, un 69.96 se leería como 70.
+const numFmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const fmt = (value: number | null | undefined) =>
   value === null || value === undefined ? 'Pend.' : numFmt.format(value);
-const fmtDate = (value: string) => {
-  const [y, m, d] = value.split('-');
-  return d && m && y ? `${d}/${m}/${y}` : value;
-};
-
-/** Keeps text strictly WinAnsi-safe for StandardFonts.Helvetica. */
-function pdfSafe(value: string) {
-  return value
-    .normalize('NFC')
-    .replaceAll('→', '->')
-    .replaceAll('≥', '>=')
-    .replaceAll('≤', '<=')
-    .replaceAll('•', '-')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
-}
-
-function fitText(value: string, font: Helvetica, size: number, maxWidth: number) {
-  const clean = pdfSafe(value);
-  if (font.widthOfTextAtSize(clean, size) <= maxWidth) return clean;
-  let cut = clean;
-  while (cut.length > 0 && font.widthOfTextAtSize(`${cut}...`, size) > maxWidth) {
-    cut = cut.slice(0, -1);
-  }
-  return `${cut}...`;
-}
-
-function wrapText(value: string, font: Helvetica, size: number, maxWidth: number, maxLines = 3) {
-  const words = pdfSafe(value).split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-      if (lines.length >= maxLines) break;
-    }
-  }
-  if (current && lines.length < maxLines) lines.push(current);
-  if (lines.length === maxLines && words.length > 0) {
-    lines[maxLines - 1] = fitText(lines[maxLines - 1]!, font, size, maxWidth);
-  }
-  return lines;
-}
-
-function drawHeader(
-  page: PDFPage,
-  regular: Helvetica,
-  bold: Helvetica,
-  eyebrow: string,
-  title: string,
-  subtitle: string,
-  rightLines: string[],
-  demo: boolean,
-) {
-  page.drawRectangle({ x: 0, y: PAGE_H - 12, width: PAGE_W, height: 12, color: C_TEAL });
-  let y = PAGE_H - 34;
-  page.drawText(pdfSafe(eyebrow), { x: M, y, size: 7.5, font: bold, color: C_TEAL });
-  if (demo) {
-    page.drawText('MODO DEMOSTRACIÓN', {
-      x: PAGE_W - M - bold.widthOfTextAtSize('MODO DEMOSTRACIÓN', 7.5),
-      y,
-      size: 7.5,
-      font: bold,
-      color: C_AMBER,
-    });
-  }
-  y -= 17;
-  page.drawText(fitText(title, bold, 14, CONTENT_W * 0.62), {
-    x: M,
-    y,
-    size: 14,
-    font: bold,
-    color: C_INK,
-  });
-  let ry = y + 3;
-  for (const line of rightLines) {
-    const fitted = fitText(line, regular, 8.2, CONTENT_W * 0.36);
-    const w = regular.widthOfTextAtSize(fitted, 8.2);
-    page.drawText(fitted, { x: PAGE_W - M - w, y: ry, size: 8.2, font: regular, color: C_MUTED });
-    ry -= 11;
-  }
-  y -= 13;
-  page.drawText(fitText(subtitle, regular, 8.5, CONTENT_W * 0.66), {
-    x: M,
-    y,
-    size: 8.5,
-    font: regular,
-    color: C_MUTED,
-  });
-  const lineY = Math.min(y - 10, ry - 2);
-  page.drawLine({
-    start: { x: M, y: lineY },
-    end: { x: PAGE_W - M, y: lineY },
-    thickness: 0.8,
-    color: C_LINE,
-  });
-  return lineY - 14;
-}
-
-function drawKpiRow(
-  page: PDFPage,
-  regular: Helvetica,
-  bold: Helvetica,
-  yTop: number,
-  items: { label: string; value: string; note?: string; accent?: ReturnType<typeof rgb> }[],
-) {
-  const gap = 8;
-  const boxW = (CONTENT_W - gap * (items.length - 1)) / items.length;
-  const boxH = 48;
-  items.forEach((item, index) => {
-    const x = M + index * (boxW + gap);
-    page.drawRectangle({
-      x,
-      y: yTop - boxH,
-      width: boxW,
-      height: boxH,
-      color: C_BG,
-      borderColor: C_LINE,
-      borderWidth: 0.7,
-    });
-    page.drawRectangle({
-      x,
-      y: yTop - 3,
-      width: boxW,
-      height: 3,
-      color: item.accent ?? C_TEAL,
-    });
-    page.drawText(fitText(item.label, regular, 7.2, boxW - 12), {
-      x: x + 6,
-      y: yTop - 15,
-      size: 7.2,
-      font: regular,
-      color: C_MUTED,
-    });
-    page.drawText(fitText(item.value, bold, 12, boxW - 12), {
-      x: x + 6,
-      y: yTop - 31,
-      size: 12,
-      font: bold,
-      color: C_INK,
-    });
-    if (item.note) {
-      page.drawText(fitText(item.note, regular, 6.6, boxW - 12), {
-        x: x + 6,
-        y: yTop - 42,
-        size: 6.6,
-        font: regular,
-        color: C_MUTED,
-      });
-    }
-  });
-  return yTop - boxH - 14;
-}
-
-function drawSignatures(
-  page: PDFPage,
-  regular: Helvetica,
-  bold: Helvetica,
-  yBottom: number,
-  signers: { name: string; role: string }[],
-) {
-  const gap = 22;
-  const w = (CONTENT_W - gap * (signers.length - 1)) / signers.length;
-  signers.forEach((signer, index) => {
-    const x = M + index * (w + gap);
-    page.drawLine({
-      start: { x, y: yBottom + 24 },
-      end: { x: x + w, y: yBottom + 24 },
-      thickness: 0.7,
-      color: C_INK,
-    });
-    page.drawText(fitText(signer.name, bold, 8, w), {
-      x,
-      y: yBottom + 13,
-      size: 8,
-      font: bold,
-      color: C_INK,
-    });
-    page.drawText(fitText(signer.role, regular, 7, w), {
-      x,
-      y: yBottom + 3,
-      size: 7,
-      font: regular,
-      color: C_MUTED,
-    });
-  });
-}
-
 export async function buildStudentFamilyPdf(input: {
   report: StudentReport;
   periodEvolution: { period: string; score: number | null; attendance: number | null }[];
@@ -261,8 +77,8 @@ export async function buildStudentFamilyPdf(input: {
     [
       `Estudiante: ${report.student.name}`,
       `Curso ${report.course.code} (${report.course.name}) · N.º ${report.student.number}`,
-      `Período ${report.plan.period} (${fmtDate(report.plan.startDate)} al ${fmtDate(report.plan.endDate)})`,
-      `Emitido: ${formatReportTimestamp()}`,
+      `Período ${report.plan.period} (${shortDate(report.plan.startDate)} al ${shortDate(report.plan.endDate)})`,
+      issuedNow(),
     ],
     demo,
   );
@@ -281,7 +97,7 @@ export async function buildStudentFamilyPdf(input: {
     borderWidth: 0.8,
   });
   page.drawRectangle({ x: M, y: y - 34, width: 4, height: 34, color: statusColor });
-  page.drawText(pdfSafe(`Estado general: ${statusLabel}`), {
+  page.drawText(pdfText(`Estado general: ${statusLabel}`), {
     x: M + 12,
     y: y - 14,
     size: 9.5,
@@ -531,7 +347,7 @@ export async function buildStudentFamilyPdf(input: {
       ax += w;
     }
     y -= 16;
-    page.drawText(pdfSafe(segments.map((s) => s.label).join('   ·   ')), {
+    page.drawText(pdfText(segments.map((s) => s.label).join('   ·   ')), {
       x: M,
       y,
       size: 7.5,
@@ -568,7 +384,7 @@ export async function buildStudentFamilyPdf(input: {
       borderWidth: 0.7,
     });
     page.drawRectangle({ x, y: y - 3, width: halfW, height: 3, color: accent });
-    page.drawText(pdfSafe(titleText), {
+    page.drawText(pdfText(titleText), {
       x: x + 10,
       y: y - 16,
       size: 8.8,
@@ -630,7 +446,7 @@ export async function buildStudentFamilyPdf(input: {
   } else {
     for (const item of familyFollowups.slice(0, 4)) {
       if (y < 120) break;
-      const meta = `${fmtDate(item.entryDate)} · ${FOLLOWUP_KIND_LABELS[item.kind]}${item.resolved ? ' · Cumplido' : ''}`;
+      const meta = `${shortDate(item.entryDate)} · ${FOLLOWUP_KIND_LABELS[item.kind]}${item.resolved ? ' · Cumplido' : ''}`;
       page.drawText(fitText(`${item.title} (${meta})`, bold, 8, CONTENT_W), {
         x: M,
         y,
@@ -685,8 +501,8 @@ export async function buildCourseFinalPdf(input: {
     [
       `Curso: ${executive.course.code} - ${executive.course.name}`,
       periodLabel,
-      `Fecha de corte: ${fmtDate(executive.generatedAt)} · Mínimo: ${executive.passingScore} pts`,
-      `Emitido: ${formatReportTimestamp()}`,
+      `Fecha de corte: ${shortDate(executive.generatedAt)} · Mínimo: ${executive.passingScore} pts`,
+      issuedNow(),
     ],
     demo,
   );
@@ -989,10 +805,10 @@ export async function buildCourseFinalPdf(input: {
         String(row.student.number).padStart(2, '0'),
         `${row.student.name}${row.student.active ? '' : ' (Inact.)'}`,
         ...periodsCols.map((p) => fmt(row.periodGrades[p])),
-        fmt(row.finalAverage),
+        `${fmt(row.finalAverage)}${row.raisedFrom === null ? '' : '*'}`,
         row.attendancePercent === null ? '—' : `${fmt(row.attendancePercent)}%`,
         `${row.absences}/${row.tardies}`,
-        RISK_LEVEL_META[row.riskLevel].shortLabel,
+        riskStatus(row),
       ];
       let rx = M + 4;
       values.forEach((val, vIdx) => {
@@ -1022,6 +838,18 @@ export async function buildCourseFinalPdf(input: {
       });
       ty -= 15;
     });
+
+    const raised = slice.filter((row) => row.raisedFrom !== null);
+    if (raised.length)
+      for (const line of wrapText(
+        `* Nota final elevada por decisión del docente. Notas exactas: ${raised.map((row) => `N.º ${row.student.number}, ${fmt(row.raisedFrom)}`).join('; ')}.`,
+        regular,
+        7.2,
+        CONTENT_W,
+      )) {
+        ty -= 11;
+        page.drawText(line, { x: M, y: ty, size: 7.2, font: regular, color: C_INK });
+      }
 
     if (pageIdx === totalPages - 1) {
       drawSignatures(page, regular, bold, 42, [

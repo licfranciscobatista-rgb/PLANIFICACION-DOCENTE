@@ -6,6 +6,8 @@ import type { ActivityCategoryKey, Course } from '@/lib/model';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
 import { quickGradeHeaderChanged } from '@/lib/quick-grade-headers';
+import { lockedPeriod } from '@/lib/course-lock';
+import LockNotice from './lock-notice';
 
 type QuickColumn = {
   id: string;
@@ -70,11 +72,14 @@ const fmt = (value: number) =>
 export function QuickGradeMatrix({
   course,
   period: initialPeriod,
+  onOpenClosing,
 }: {
   course: Course;
   period: string;
+  onOpenClosing: () => void;
 }) {
   const [period, setPeriod] = useState(initialPeriod);
+  const locked = lockedPeriod(course, { period });
   const remote = useRemote<QuickData>('quick-grades', { courseId: course.id, period });
   const [createOpen, setCreateOpen] = useState(false);
   const [addColumnOpen, setAddColumnOpen] = useState(false);
@@ -520,8 +525,11 @@ export function QuickGradeMatrix({
           </button>
         </div>
       )}
+      {locked && (
+        <LockNotice period={locked} courseCode={course.code} onOpenClosing={onOpenClosing} />
+      )}
       {remote.data && (
-        <>
+        <fieldset className="bare-fieldset" disabled={Boolean(locked)}>
           <div className="toolbar quick-matrix-toolbar">
             <label>
               Captura guardada
@@ -1275,7 +1283,7 @@ export function QuickGradeMatrix({
               </button>
             </div>
           ) : null}
-        </>
+        </fieldset>
       )}
     </section>
   );

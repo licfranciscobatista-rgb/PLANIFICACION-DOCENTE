@@ -1,11 +1,27 @@
 'use client';
-import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Archive, CalendarDays, Download, FileText, X } from 'lucide-react';
-import { apiGet, apiPost, errorText } from '@/lib/client';
-import type { Course, ClosingMetadata, CourseClosingArchive as Doc } from '@/lib/model';
+import { useState } from 'react';
+import { Archive, CalendarDays, Download, FileCheck2, FileText } from 'lucide-react';
+import { apiGet, apiPost, errorText, useRemote, yearUrl } from '@/lib/client';
+import type {
+  Course,
+  ClosingMetadata,
+  CourseClosingArchive as Doc,
+  DocumentVerification,
+} from '@/lib/model';
+import type { NearPassingStudent } from '@/lib/recovery';
+import DocumentVerifier from './document-verifier';
+import Modal from './modal';
+import NearPassingPanel from './near-passing';
 
-type Review = { document: Doc; active: number; pending: number; previewHash: string };
+type Review = {
+  document: Doc;
+  active: number;
+  pending: number;
+  previewHash: string;
+  warnings: string[];
+  nearPassing: NearPassingStudent[];
+};
+const VISIBLE_WARNINGS = 6;
 type Impact = {
   counts: Record<string, number>;
   hasData: boolean;
@@ -17,7 +33,11 @@ const stamp = (a: ClosingMetadata) =>
 const title = (a: ClosingMetadata) =>
   a.courseCode +
   ' · ' +
-  (a.archiveType === 'backup' ? 'Respaldo preventivo' : a.period) +
+  (a.archiveType === 'backup'
+    ? 'Respaldo preventivo'
+    : a.archiveType === 'handover'
+      ? 'Entrega parcial'
+      : a.period) +
   ' · v' +
   a.version;
 const nameOf = (a: ClosingMetadata) =>
@@ -33,50 +53,6 @@ const download = (blob: Blob, name: string) => {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 };
-function Modal({
-  title,
-  close,
-  busy,
-  children,
-}: {
-  title: string;
-  close: () => void;
-  busy: boolean;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return createPortal(
-    <dialog
-      className="cycle-dialog"
-      aria-label={title}
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-    >
-      <div className="cycle-row">
-        <h2>{title}</h2>
-        <button
-          type="button"
-          className="button secondary compact"
-          disabled={busy}
-          onClick={close}
-          aria-label="Cerrar ventana"
-        >
-          <X size={17} />
-        </button>
-      </div>
-      {children}
-    </dialog>,
-    document.body,
-  );
-}
 export function YearPicker({ year, years }: { year: string; years: string[] }) {
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
@@ -148,11 +124,17 @@ function Verified({ doc }: { doc: Doc }) {
         >
           <Download size={15} /> Descargar .md
         </button>
-        <button className="button secondary compact" onClick={() => window.print()}>
-          Imprimir / Guardar PDF
-        </button>
+        <a
+          className="button secondary compact"
+          href={yearUrl(`/api/registro/closing-pdf?${new URLSearchParams({ archiveId: doc.id })}`)}
+          download
+        >
+          <Download size={15} /> PDF para firmar
+        </a>
       </div>
-      <pre className="cycle-text">{doc.markdownContent}</pre>
+      <pre className="cycle-text" tabIndex={0} role="region" aria-label="Texto del acta">
+        {doc.markdownContent}
+      </pre>
       <p className="cycle-hash">
         SHA-256 verificado · {doc.sha256}
         {doc.integritySignature?.startsWith('hmac:') ? ' · HMAC verificado' : ''}
@@ -160,8 +142,18 @@ function Verified({ doc }: { doc: Doc }) {
     </>
   );
 }
+/** Abre un acta por su identificador, ya comprobada por el servidor. */
+export function DocumentDialog({ id, close }: { id: string; close: () => void }) {
+  const { data, error } = useRemote<Doc>('closing-document', { id });
+  return (
+    <Modal title={data ? title(data) : 'Acta'} close={close}>
+      {data ? <Verified doc={data} /> : <p role="status">{error || 'Abriendo el acta…'}</p>}
+    </Modal>
+  );
+}
 export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; year: string }) {
   const [doc, setDoc] = useState<Doc | null>(null),
+    [verifying, setVerifying] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   async function open(id?: string) {
@@ -191,18 +183,29 @@ export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; ye
       setBusy(false);
     }
   }
-  if (!entries.length) return null;
   return (
     <section className="panel cycle-list">
       <div className="cycle-row">
         <h2>Actas y respaldos · {year}</h2>
-        <button disabled={busy} className="button secondary compact" onClick={() => open()}>
-          <Download size={15} /> Descargar año (.zip)
-        </button>
+        <div className="cycle-actions">
+          <button
+            type="button"
+            className="button secondary compact"
+            onClick={() => setVerifying(true)}
+          >
+            <FileCheck2 size={15} /> Verificar un acta
+          </button>
+          {entries.length > 0 && (
+            <button disabled={busy} className="button secondary compact" onClick={() => open()}>
+              <Download size={15} /> Descargar año (.zip)
+            </button>
+          )}
+        </div>
       </div>
       <p>
-        Solo lectura. Conserva los archivos en un lugar privado. Los respaldos preventivos pueden
-        incluir notas pendientes.
+        {entries.length
+          ? 'Solo lectura. Conserva los archivos en un lugar privado. Los respaldos preventivos pueden incluir notas pendientes.'
+          : 'Las actas aparecen aquí al cerrar un período o el año.'}
       </p>
       {error && <p role="alert">{error}</p>}
       {entries.map((a) => (
@@ -224,6 +227,17 @@ export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; ye
       {doc && (
         <Modal title={title(doc)} busy={false} close={() => setDoc(null)}>
           <Verified doc={doc} />
+        </Modal>
+      )}
+      {verifying && (
+        <Modal title="Verificar un acta" busy={false} close={() => setVerifying(false)}>
+          <p>
+            Comprueba si un archivo .md es igual al que emitió el sistema, aunque sea de otro año
+            escolar.
+          </p>
+          <DocumentVerifier
+            verify={(content) => apiPost<DocumentVerification>('verify-document', { content })}
+          />
         </Modal>
       )}
     </section>
@@ -288,6 +302,7 @@ export function LifecycleActions({
       void run(async () => setImpact(await apiGet<Impact>('deletion-info', { courseId })));
     if (m === 'backup') void run(openBackup);
   }
+  const preview = async () => setReview(await apiPost<Review>('preview-closing', payload));
   async function openBackup() {
     const a = await apiPost<Doc>('generate-closing-archive', { courseId, period: 'RESPALDO' });
     setDoc(await apiGet<Doc>('closing-document', { id: a.id }));
@@ -313,7 +328,11 @@ export function LifecycleActions({
         onClick={() => show(course.archived ? 'backup' : 'close')}
       >
         <FileText size={14} />
-        {course.archived ? 'Ver o generar respaldo' : simpleMode ? 'Culminar curso' : 'Cerrar período'}
+        {course.archived
+          ? 'Ver o generar respaldo'
+          : simpleMode
+            ? 'Culminar curso'
+            : 'Cerrar período'}
       </button>
       {!simpleMode && (
         <>
@@ -414,12 +433,10 @@ export function LifecycleActions({
                     <button
                       className="button secondary"
                       disabled={busy || (reissue && reason.trim().length < 5)}
-                      onClick={() =>
-                        run(async () => {
-                          setReview(null);
-                          setReview(await apiPost<Review>('preview-closing', payload));
-                        })
-                      }
+                      onClick={() => {
+                        setReview(null);
+                        void run(preview);
+                      }}
                     >
                       Revisar antes de cerrar
                     </button>
@@ -451,10 +468,36 @@ export function LifecycleActions({
                       <p role="status">
                         {review.active} estudiantes activos · {review.pending} con notas pendientes
                       </p>
-                      <pre className="cycle-text">{review.document.markdownContent}</pre>
+                      {review.warnings.length > 0 && (
+                        <div className="notice warning">
+                          <p>Conviene revisar antes de cerrar. No impide el cierre:</p>
+                          <ul>
+                            {review.warnings.slice(0, VISIBLE_WARNINGS).map((warning) => (
+                              <li key={warning}>{warning}</li>
+                            ))}
+                          </ul>
+                          {review.warnings.length > VISIBLE_WARNINGS && (
+                            <p>y {review.warnings.length - VISIBLE_WARNINGS} más.</p>
+                          )}
+                        </div>
+                      )}
+                      {/* La decisión cambia el acta: se vuelve a preparar para confirmar la correcta. */}
+                      <NearPassingPanel
+                        students={review.nearPassing}
+                        onDecided={() => run(preview)}
+                      />
+                      <pre
+                        className="cycle-text"
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Texto del acta"
+                      >
+                        {review.document.markdownContent}
+                      </pre>
                       {(review.pending > 0 || !review.active) && !freeClose ? (
                         <p>
-                          Completa la matrícula y las notas antes de cerrar, o activa «Cierre libre».
+                          Completa la matrícula y las notas antes de cerrar, o activa «Cierre
+                          libre».
                         </p>
                       ) : (
                         <button

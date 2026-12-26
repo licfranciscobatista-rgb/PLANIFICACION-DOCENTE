@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { CourseClosingArchive } from './model';
 import { buildAnnualRecoveryCsv, type CourseAnnualRecoverySummary } from './recovery';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
+import { openWorkbookArchive, type WorkbookArchive } from './workbook-archive';
 
 export type BackupIssueCode =
   | 'INVALID_ZIP'
@@ -151,11 +152,21 @@ function sha256Bytes(data: Uint8Array | Buffer | string): string {
   return h.digest('hex');
 }
 
+const EXPORT_PATH = 'backup/workspace-export.json';
+/** Un respaldo grande ronda los 30 MB descomprimido; más allá no es un respaldo del registro. */
+const BUNDLE_LIMITS = {
+  maxEntries: 5_000,
+  maxEntryBytes: 120 * 1024 * 1024,
+  maxTotalBytes: 200 * 1024 * 1024,
+};
+
 function safeSegment(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'item';
 }
 
-export function archiveMarkdownPath(archive: Pick<CourseClosingArchive, 'schoolYear' | 'courseCode' | 'period' | 'version' | 'id'>): string {
+export function archiveMarkdownPath(
+  archive: Pick<CourseClosingArchive, 'schoolYear' | 'courseCode' | 'period' | 'version' | 'id'>,
+): string {
   const file = [
     safeSegment(archive.schoolYear),
     safeSegment(archive.courseCode),
@@ -285,34 +296,35 @@ function emptyCounts(): BackupEntityCounts {
  * esquema Zod, integridad referencial completa entre tablas y autenticidad de cada
  * acta `.md` sin tocar ni escribir en la base de datos activa.
  */
-export async function verifyBackupBundle(
-  zipBytes: Uint8Array,
-): Promise<BackupVerificationReport> {
-  const issues: BackupVerificationIssue[] = [];
-  let zip: JSZip;
-
+export async function verifyBackupBundle(zipBytes: Uint8Array): Promise<BackupVerificationReport> {
+  const unreadable = (message: string): BackupVerificationReport => ({
+    valid: false,
+    restorable: false,
+    format: null,
+    schoolYear: null,
+    checkedFiles: 0,
+    manifestDigestSha256: null,
+    entityCounts: emptyCounts(),
+    issues: [{ code: 'INVALID_ZIP', message }],
+  });
+  let zip: WorkbookArchive;
   try {
-    zip = await JSZip.loadAsync(zipBytes);
+    zip = await openWorkbookArchive(zipBytes, BUNDLE_LIMITS);
   } catch {
-    return {
-      valid: false,
-      restorable: false,
-      format: null,
-      schoolYear: null,
-      checkedFiles: 0,
-      manifestDigestSha256: null,
-      entityCounts: emptyCounts(),
-      issues: [
-        {
-          code: 'INVALID_ZIP',
-          message: 'El archivo no es un paquete .zip válido o está truncado.',
-        },
-      ],
-    };
+    return unreadable('El archivo no es un paquete .zip válido o está truncado.');
   }
+  try {
+    return await verifyContents(zip);
+  } catch {
+    // Pasó el límite al descomprimirse o una parte está dañada: no se lee más.
+    return unreadable('El paquete está dañado o es demasiado grande para ser un respaldo.');
+  }
+}
 
-  const manifestEntry = zip.file('MANIFEST.sha256');
-  if (!manifestEntry) {
+async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationReport> {
+  const issues: BackupVerificationIssue[] = [];
+  const manifestText = await zip.text('MANIFEST.sha256');
+  if (manifestText === null) {
     return {
       valid: false,
       restorable: false,
@@ -331,7 +343,6 @@ export async function verifyBackupBundle(
     };
   }
 
-  const manifestText = await manifestEntry.async('string');
   const manifestDigestSha256 = sha256Bytes(manifestText);
   const expectedHashes = new Map<string, string>();
 
@@ -351,9 +362,7 @@ export async function verifyBackupBundle(
   }
 
   // Archivos reales dentro del zip (ignorando entradas de carpeta y MANIFEST.sha256)
-  const actualPaths = Object.values(zip.files)
-    .filter((f) => !f.dir && f.name !== 'MANIFEST.sha256')
-    .map((f) => f.name);
+  const actualPaths = zip.names.filter((name) => name !== 'MANIFEST.sha256');
 
   for (const actual of actualPaths) {
     if (!expectedHashes.has(actual)) {
@@ -366,9 +375,10 @@ export async function verifyBackupBundle(
   }
 
   let checkedFiles = 0;
+  let exportText: string | null = null;
   for (const [relPath, expectedHash] of expectedHashes.entries()) {
-    const entry = zip.file(relPath);
-    if (!entry) {
+    const contentBytes = await zip.bytes(relPath);
+    if (!contentBytes) {
       issues.push({
         code: 'MISSING_FILE',
         path: relPath,
@@ -376,8 +386,8 @@ export async function verifyBackupBundle(
       });
       continue;
     }
-    const contentBytes = await entry.async('uint8array');
     checkedFiles += 1;
+    if (relPath === EXPORT_PATH) exportText = new TextDecoder().decode(contentBytes);
     const actualHash = sha256Bytes(contentBytes);
     if (actualHash !== expectedHash) {
       issues.push({
@@ -388,8 +398,8 @@ export async function verifyBackupBundle(
     }
   }
 
-  const exportEntry = zip.file('backup/workspace-export.json');
-  if (!exportEntry) {
+  exportText ??= await zip.text(EXPORT_PATH);
+  if (exportText === null) {
     if (!issues.some((i) => i.path === 'backup/workspace-export.json')) {
       issues.push({
         code: 'MISSING_FILE',
@@ -411,7 +421,7 @@ export async function verifyBackupBundle(
 
   let rawExport: unknown;
   try {
-    rawExport = JSON.parse(await exportEntry.async('string'));
+    rawExport = JSON.parse(exportText);
   } catch {
     issues.push({
       code: 'INVALID_JSON',
@@ -568,8 +578,7 @@ export async function verifyBackupBundle(
       });
     }
     const mdPath = archiveMarkdownPath(arch);
-    const mdFile = zip.file(mdPath);
-    if (!mdFile) {
+    if (!zip.names.includes(mdPath)) {
       issues.push({
         code: 'ARCHIVE_FILE_MISSING',
         path: mdPath,

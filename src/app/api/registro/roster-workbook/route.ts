@@ -1,46 +1,30 @@
-import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
-import { AccessError, demoMode, requireOwner } from '@/lib/auth';
-import { getDatabase } from '@/lib/db';
+import { failure, privateHeaders as headers, requireSameOrigin } from '@/lib/api-response';
 import { AppError } from '@/lib/model';
 import { parseRosterWorkbook } from '@/lib/roster-import';
-import { RegistroService } from '@/lib/service';
+import { requestContext } from '@/lib/request-context';
+import { readLimitedFormData } from '@/lib/limited-form';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 const maxWorkbookBytes = 25 * 1024 * 1024;
 
-function fail(error: unknown) {
-  if (error instanceof AccessError || error instanceof AppError)
-    return NextResponse.json({ error: error.message }, { status: error.status, headers });
-  console.error(
-    'Registro: fallo al importar una nómina',
-    error instanceof Error ? error.name : 'unknown',
+const fail = (error: unknown) =>
+  failure(
+    error,
+    'Nómina importada',
+    'No se pudo analizar el libro. El archivo original permanece intacto.',
   );
-  return NextResponse.json(
-    { error: 'No se pudo analizar el libro. El archivo original permanece intacto.' },
-    { status: 500, headers },
-  );
-}
-
-function serviceOptions() {
-  return {
-    demo: demoMode,
-    enforcePlans: !demoMode,
-    ...(demoMode && process.env.DEMO_TODAY ? { today: () => process.env.DEMO_TODAY! } : {}),
-    ...(demoMode && process.env.DEMO_NOTE ? { demoNote: process.env.DEMO_NOTE } : {}),
-  };
-}
 
 export async function POST(request: NextRequest) {
   try {
-    const owner = await yearOwner(await getDatabase(), await requireOwner(), request.url);
-    const origin = request.headers.get('origin');
-    const expected = new URL(process.env.APP_URL || request.url).origin;
-    if (!origin || origin !== expected)
-      throw new AccessError(403, 'Origen de la solicitud no permitido.');
-    const form = await request.formData();
+    const { owner, service } = await requestContext(request);
+    requireSameOrigin(request);
+    const form = await readLimitedFormData(
+      request,
+      maxWorkbookBytes,
+      'El libro supera el límite de 25 MB.',
+    );
     const file = form.get('file');
     const mode = form.get('mode');
     if (!(file instanceof File))
@@ -50,7 +34,6 @@ export async function POST(request: NextRequest) {
     if (mode !== 'preview' && mode !== 'import')
       throw new AppError(400, 'Selecciona analizar o importar la nómina.');
 
-    const service = new RegistroService(await getDatabase(), serviceOptions());
     const bootstrap = await service.bootstrap(owner);
     if (!bootstrap.courses.length)
       throw new AppError(409, 'Primero crea los cursos que recibirán la nómina.');

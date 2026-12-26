@@ -1,13 +1,28 @@
 import JSZip from 'jszip';
-import { yearOwner, schoolYears, startSchoolYear } from '@/lib/school-years';
+import { schoolYears, startSchoolYear } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
-import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
-import { getDatabase } from '@/lib/db';
-import { RegistroService } from '@/lib/service';
+import { AccessError, demoMode, isAdminIdentity, type OwnerIdentity } from '@/lib/auth';
+import {
+  download,
+  failure,
+  fileSlug,
+  privateHeaders as headers,
+  requireSameOrigin,
+} from '@/lib/api-response';
+import {
+  acceptHandover,
+  cancelHandover,
+  createHandover,
+  listHandovers,
+  previewHandover,
+  privateNotesDocument,
+  followOwnRules,
+} from '@/lib/course-handover';
+import { verifyDocument } from '@/lib/document-verifier';
+import { requestContext } from '@/lib/request-context';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
+import { buildEvidenceBooklet } from '@/lib/evidence-booklet';
 import { buildCourseFinalPdf, buildStudentFamilyPdf } from '@/lib/student-reports-pdf';
-import { profileChangesGrade } from '@/lib/profile-grade';
-import { numericPeriodScore } from '@/lib/student-profile';
 import {
   AppError,
   ActivityInput,
@@ -30,43 +45,15 @@ import { linkQuickGradeParts } from '@/lib/course-period-parts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
-function serviceOptions() {
-  const simulatedToday = demoMode ? process.env.DEMO_TODAY : undefined;
-  const demoNote = demoMode ? process.env.DEMO_NOTE : undefined;
-  const seedDemoRoster = demoMode && process.env.DEMO_SEED_ROSTER !== 'false';
-  return {
-    demo: demoMode,
-    enforcePlans: !demoMode,
-    ...(demoMode ? { seedDemoRoster } : {}),
-    ...(simulatedToday ? { today: () => simulatedToday } : {}),
-    ...(demoNote ? { demoNote } : {}),
-  };
-}
-/** Administradores del registro: correos en ADMIN_EMAILS, separados por comas. */
-function isAdmin(email: string) {
-  if (demoMode || !email) return false;
-  const admins = (process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  return admins.includes(email.trim().toLowerCase());
-}
-function requireAdmin(email: string) {
-  if (!isAdmin(email)) throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
+function requireAdmin(identity: OwnerIdentity) {
+  if (!isAdminIdentity(identity))
+    throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
 }
 function fail(e: unknown) {
-  if (e instanceof Error && /COURSE_LOCKED|PERIOD_LOCKED/.test(e.message))
-    return NextResponse.json(
-      { error: 'El curso o el período está protegido. Revisa el cierre en Administrar cursos.' },
-      { status: 409, headers },
-    );
-  if (e instanceof AccessError || e instanceof AppError)
-    return NextResponse.json({ error: e.message }, { status: e.status, headers });
-  console.error('Registro: fallo interno', e instanceof Error ? e.name : 'unknown');
-  return NextResponse.json(
-    { error: 'No se completó la operación. Conserva el borrador y vuelve a intentarlo.' },
-    { status: 500, headers },
+  return failure(
+    e,
+    'Registro',
+    'No se completó la operación. Conserva el borrador y vuelve a intentarlo.',
   );
 }
 /** The course (or quick-grade matrix) a quick-capture request works on, to apply its own rules. */
@@ -77,9 +64,7 @@ function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unk
 }
 export async function GET(req: NextRequest) {
   try {
-    const identity = await requireOwnerIdentity();
-    const owner = await yearOwner(await getDatabase(), identity.id, req.url);
-    const service = new RegistroService(await getDatabase(), serviceOptions());
+    const { identity, db, owner, service } = await requestContext(req);
     const q = req.nextUrl.searchParams;
     const action = q.get('action');
     let data: unknown;
@@ -101,14 +86,14 @@ export async function GET(req: NextRequest) {
         const boot = await service.bootstrap(owner);
         data = {
           ...boot,
-          schoolYears: await schoolYears(await getDatabase(), identity.id),
+          schoolYears: await schoolYears(db, identity.id),
           account: await service.accountPlan(owner),
-          isAdmin: isAdmin(identity.email),
+          isAdmin: isAdminIdentity(identity),
         };
         break;
       }
       case 'admin-accounts':
-        requireAdmin(identity.email);
+        requireAdmin(identity);
         data = await service.listAccounts();
         break;
       case 'attendance':
@@ -118,6 +103,9 @@ export async function GET(req: NextRequest) {
           q.get('date') || '',
           Number(q.get('block') || 1),
         );
+        break;
+      case 'early-warnings':
+        data = await service.earlyWarnings(owner);
         break;
       case 'attendance-alerts':
         data = await service.attendanceAlerts(owner);
@@ -159,17 +147,8 @@ export async function GET(req: NextRequest) {
           throw e;
         }
         const cycle = teacherProfile.schoolYear.replace(/[^0-9-]/g, '');
-        const filename = `registro-asistencia-${summary.course.code.toLowerCase()}-${cycle}.pdf`;
-        const body = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(body).set(bytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${filename}"`,
-            'Content-Length': String(bytes.byteLength),
-          },
-        });
+        const filename = `registro-asistencia-${fileSlug(summary.course.code)}-${cycle}.pdf`;
+        return download(bytes, 'application/pdf', filename);
       }
       case 'grades':
         data = await service.grades(owner, q.get('activityId') || '');
@@ -191,6 +170,33 @@ export async function GET(req: NextRequest) {
           owner,
           q.get('courseId') || '',
           q.get('studentId') || '',
+        );
+        break;
+      case 'handovers':
+        data = await listHandovers(db, owner);
+        break;
+      case 'handover-private-notes': {
+        const id = q.get('handoverId');
+        const notes = await privateNotesDocument(db, owner, id);
+        return download(
+          new TextEncoder().encode(notes.content),
+          'text/markdown; charset=utf-8',
+          `observaciones-privadas-${fileSlug(notes.code)}.md`,
+        );
+      }
+      case 'course-insights':
+        data = await service.courseInsights(
+          owner,
+          q.get('courseId') || '',
+          q.get('period') || 'P1',
+        );
+        break;
+      case 'student-across-courses':
+        data = await service.studentAcrossCourses(
+          owner,
+          q.get('courseId') || '',
+          q.get('studentId') || '',
+          q.get('period') || undefined,
         );
         break;
       case 'all-followups':
@@ -215,116 +221,44 @@ export async function GET(req: NextRequest) {
       case 'student-family-pdf': {
         const courseId = q.get('courseId') || '';
         const studentId = q.get('studentId') || '';
-        const period = q.get('period') || undefined;
         if (!courseId || !studentId)
           throw new AppError(400, 'Selecciona un curso y un estudiante para generar el PDF.');
-        const [report, followups, teacherProfile, plans, courseProfile] = await Promise.all([
-          service.report(owner, courseId, studentId, period),
-          service.studentFollowups(owner, courseId, studentId),
-          service.teacherProfile(owner),
-          service.plansForOwner(owner),
-          service.courseEvaluationProfileConfig(owner, courseId),
-        ]);
-        // Same rules as the student profile and the report to the principal: those of the course.
-        const useProfile = profileChangesGrade(courseProfile);
-        const orderedPlans = [...plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
-        const periodReports = await Promise.all(
-          orderedPlans.map((p) =>
-            p.period === report.plan.period
-              ? Promise.resolve(report)
-              : service.report(owner, courseId, studentId, p.period),
-          ),
+        const family = await service.familyReports(owner, courseId, {
+          period: q.get('period') || undefined,
+          studentId,
+        });
+        const [item] = family.reports;
+        const bytes = await buildStudentFamilyPdf({ ...family, ...item!, demo: demoMode });
+        return download(
+          bytes,
+          'application/pdf',
+          `informe-padres-${fileSlug(family.course.code)}-n${item!.report.student.number}-${family.period.toLowerCase()}.pdf`,
         );
-        const periodEvolution = orderedPlans.map((p, idx) => {
-          const rep = periodReports[idx]!;
-          return {
-            period: p.period,
-            score: numericPeriodScore(rep, useProfile),
-            attendance: rep.attendance.percent,
-          };
-        });
-        const bytes = await buildStudentFamilyPdf({
-          report,
-          periodEvolution,
-          followups,
-          teacherProfile,
-          useProfileGrade: useProfile,
-          passingScore: courseProfile.scale.passingScore,
-          demo: demoMode,
-        });
-        const safeCode = report.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-        const filename = `informe-padres-${safeCode}-n${report.student.number}-${report.plan.period.toLowerCase()}.pdf`;
-        const body = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(body).set(bytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${filename}"`,
-            'Content-Length': String(bytes.byteLength),
-          },
-        });
       }
       case 'course-family-pdfs-zip': {
         const courseId = q.get('courseId') || '';
-        const period = q.get('period') || undefined;
         if (!courseId)
           throw new AppError(400, 'Selecciona un curso para descargar los boletines en lote.');
-        const [executive, teacherProfile, plans, courseProfile] = await Promise.all([
-          service.courseExecutiveReport(owner, courseId, period),
-          service.teacherProfile(owner),
-          service.plansForOwner(owner),
-          service.courseEvaluationProfileConfig(owner, courseId),
-        ]);
-        const useProfile = profileChangesGrade(courseProfile);
-        const orderedPlans = [...plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
-        const activeStudents = executive.students.map((s) => s.student).filter((s) => s.active);
-        const zip = new JSZip();
-        const safeCode = executive.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-        for (const studentItem of activeStudents) {
-          const [report, followups] = await Promise.all([
-            service.report(owner, courseId, studentItem.id, executive.period),
-            service.studentFollowups(owner, courseId, studentItem.id),
-          ]);
-          const periodReports = await Promise.all(
-            orderedPlans.map((p) =>
-              p.period === report.plan.period
-                ? Promise.resolve(report)
-                : service.report(owner, courseId, studentItem.id, p.period),
-            ),
-          );
-          const periodEvolution = orderedPlans.map((p, idx) => {
-            const rep = periodReports[idx]!;
-            return {
-              period: p.period,
-              score: numericPeriodScore(rep, useProfile),
-              attendance: rep.attendance.percent,
-            };
-          });
-          const pdfBytes = await buildStudentFamilyPdf({
-            report,
-            periodEvolution,
-            followups,
-            teacherProfile,
-            useProfileGrade: useProfile,
-            passingScore: courseProfile.scale.passingScore,
-            demo: demoMode,
-          });
-          const pdfName = `${String(studentItem.number).padStart(2, '0')}-${studentItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'estudiante'}.pdf`;
-          zip.file(pdfName, pdfBytes);
-        }
-        const zipBytes = await zip.generateAsync({ type: 'uint8array' });
-        const zipFilename = `boletines-${safeCode}-${executive.period.toLowerCase()}.zip`;
-        const body = new ArrayBuffer(zipBytes.byteLength);
-        new Uint8Array(body).set(zipBytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/zip',
-            'Content-Disposition': `attachment; filename="${zipFilename}"`,
-            'Content-Length': String(zipBytes.byteLength),
-          },
+        const family = await service.familyReports(owner, courseId, {
+          period: q.get('period') || undefined,
         });
+        if (!family.reports.length)
+          throw new AppError(404, 'Este curso no tiene estudiantes activos.', 'NOT_FOUND');
+        const zip = new JSZip();
+        for (const item of family.reports) {
+          const { number, name } = item.report.student;
+          zip.file(
+            `${String(number).padStart(2, '0')}-${fileSlug(name) || 'estudiante'}.pdf`,
+            await buildStudentFamilyPdf({ ...family, ...item, demo: demoMode }),
+          );
+          // Cede el turno entre un PDF y otro para no detener a los demás docentes conectados.
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        return download(
+          await zip.generateAsync({ type: 'uint8array' }),
+          'application/zip',
+          `boletines-${fileSlug(family.course.code)}-${family.period.toLowerCase()}.zip`,
+        );
       }
       case 'course-final-pdf': {
         const courseId = q.get('courseId') || '';
@@ -335,23 +269,20 @@ export async function GET(req: NextRequest) {
           service.courseExecutiveReport(owner, courseId, period),
           service.teacherProfile(owner),
         ]);
-        const bytes = await buildCourseFinalPdf({
-          executive,
-          teacherProfile,
-          demo: demoMode,
-        });
-        const safeCode = executive.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-        const filename = `reporte-final-direccion-${safeCode}-${executive.period.toLowerCase()}.pdf`;
-        const body = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(body).set(bytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${filename}"`,
-            'Content-Length': String(bytes.byteLength),
-          },
-        });
+        return download(
+          await buildCourseFinalPdf({ executive, teacherProfile, demo: demoMode }),
+          'application/pdf',
+          `reporte-final-direccion-${fileSlug(executive.course.code)}-${executive.period.toLowerCase()}.pdf`,
+        );
+      }
+      case 'course-evidence-pdf': {
+        const period = q.get('period') || 'ANUAL';
+        const booklet = await service.evidenceBooklet(owner, q.get('courseId') || '', period);
+        return download(
+          await buildEvidenceBooklet(booklet, { demo: demoMode }),
+          'application/pdf',
+          `cuadernillo-evidencias-${fileSlug(booklet.course.code)}-${period.toLowerCase()}.pdf`,
+        );
       }
       case 'competency-summary':
         data = await service.competencySummary(owner, q.get('courseId') || '');
@@ -366,13 +297,16 @@ export async function GET(req: NextRequest) {
       case 'annual-recovery':
         data = await service.annualRecovery(owner, q.get('courseId') || '');
         break;
+      case 'pending-final-decisions':
+        data = await service.pendingFinalDecisions(owner);
+        break;
       case 'period-sheet':
         data = await service.periodSheet(owner, q.get('period') || 'P2', q.get('courseId') || '');
         break;
       case 'quick-grades':
         await service.requireQuickCapture(owner, 'matrix', { courseId: q.get('courseId') });
         data = await getQuickGradeSheet(
-          await getDatabase(),
+          db,
           owner,
           q.get('courseId') || '',
           q.get('period') || 'P2',
@@ -399,21 +333,8 @@ export async function GET(req: NextRequest) {
 }
 export async function POST(req: NextRequest) {
   try {
-    const identity = await requireOwnerIdentity();
-    const owner = await yearOwner(await getDatabase(), identity.id, req.url);
-    const origin = req.headers.get('origin');
-    const requestUrl = new URL(req.url);
-    const firstHeader = (name: string) => req.headers.get(name)?.split(',')[0]?.trim();
-    const forwardedHost = firstHeader('x-forwarded-host') || firstHeader('host');
-    const forwardedProto = firstHeader('x-forwarded-proto') || requestUrl.protocol.slice(0, -1);
-    const expected =
-      process.env.NODE_ENV === 'production'
-        ? new URL(process.env.APP_URL || req.url).origin
-        : forwardedHost
-          ? `${forwardedProto}://${forwardedHost}`
-          : requestUrl.origin;
-    if (!origin || origin !== expected)
-      throw new AccessError(403, 'Origen de la solicitud no permitido.');
+    const { identity, db, owner, service } = await requestContext(req);
+    requireSameOrigin(req);
     const text = await req.text();
     if (text.length > 500_000) throw new AccessError(413, 'El archivo supera el tamaño permitido.');
     let body: { action: string; input: unknown };
@@ -422,7 +343,6 @@ export async function POST(req: NextRequest) {
     } catch {
       throw new AccessError(400, 'El contenido enviado no es válido.');
     }
-    const service = new RegistroService(await getDatabase(), serviceOptions());
     let data: unknown;
     switch (body.action) {
       case 'attendance':
@@ -436,6 +356,9 @@ export async function POST(req: NextRequest) {
         break;
       case 'save-recoveries':
         data = await service.saveRecoveries(owner, body.input);
+        break;
+      case 'decide-final-grade':
+        data = await service.decideFinalGrade(owner, body.input);
         break;
       case 'activity':
         data = await service.createActivity(owner, body.input as ActivityInput);
@@ -476,7 +399,7 @@ export async function POST(req: NextRequest) {
         data = await service.configureCourse(owner, body.input);
         break;
       case 'start-school-year':
-        data = await startSchoolYear(await getDatabase(), identity.id, owner, body.input);
+        data = await startSchoolYear(db, identity.id, owner, body.input);
         break;
       case 'preview-closing':
         data = await service.prepareClosing(owner, body.input);
@@ -490,6 +413,11 @@ export async function POST(req: NextRequest) {
       case 'generate-closing-archive':
         data = await service.generateClosingArchive(owner, body.input);
         break;
+      case 'verify-document': {
+        const input = body.input as { content?: unknown } | null;
+        data = await verifyDocument(db, identity.id, input?.content);
+        break;
+      }
       case 'delete-course':
         data = await service.deleteCourse(owner, body.input);
         break;
@@ -530,31 +458,31 @@ export async function POST(req: NextRequest) {
         break;
       case 'quick-grade-create':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await createQuickGradeBatch(await getDatabase(), owner, body.input);
+        data = await createQuickGradeBatch(db, owner, body.input);
         break;
       case 'quick-grade-add-column':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await addQuickGradeColumn(await getDatabase(), owner, body.input);
+        data = await addQuickGradeColumn(db, owner, body.input);
         break;
       case 'quick-grade-save':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await saveQuickGradeScores(await getDatabase(), owner, body.input);
+        data = await saveQuickGradeScores(db, owner, body.input);
         break;
       case 'quick-grade-save-student':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await saveQuickGradeStudentScores(await getDatabase(), owner, body.input);
+        data = await saveQuickGradeStudentScores(db, owner, body.input);
         break;
       case 'quick-grade-edit-column':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await editQuickGradeColumn(await getDatabase(), owner, body.input);
+        data = await editQuickGradeColumn(db, owner, body.input);
         break;
       case 'quick-grade-assign':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await resolveQuickGradeColumn(await getDatabase(), owner, body.input);
+        data = await resolveQuickGradeColumn(db, owner, body.input);
         break;
       case 'quick-grade-link-parts':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
-        data = await linkQuickGradeParts(await getDatabase(), owner, body.input);
+        data = await linkQuickGradeParts(db, owner, body.input);
         break;
       case 'curriculum-sequence':
         data = await service.saveCurriculumSequence(owner, body.input);
@@ -586,8 +514,26 @@ export async function POST(req: NextRequest) {
         data = await service.importRoster(owner, input.courseId, input.rows);
         break;
       }
+      case 'create-handover':
+        data = await createHandover(db, service, owner, identity, body.input);
+        break;
+      case 'cancel-handover':
+        data = await cancelHandover(db, owner, body.input);
+        break;
+      case 'preview-handover':
+        data = await previewHandover(db, service, identity, body.input);
+        break;
+      case 'accept-handover':
+        data = await acceptHandover(db, service, identity, body.input);
+        break;
+      case 'use-own-rules':
+        data = await followOwnRules(db, owner, body.input);
+        break;
       case 'save-student-followup':
         data = await service.saveStudentFollowup(owner, body.input);
+        break;
+      case 'register-intervention':
+        data = await service.registerIntervention(owner, body.input);
         break;
       case 'save-family-message':
         data = await service.saveFamilyMessage(owner, body.input);
@@ -605,13 +551,13 @@ export async function POST(req: NextRequest) {
         break;
       case 'find-accounts': {
         // La búsqueda va en el cuerpo para que el correo no quede en la dirección ni en los registros.
-        requireAdmin(identity.email);
+        requireAdmin(identity);
         const input = body.input as { query?: unknown } | null;
         data = await service.listAccounts(typeof input?.query === 'string' ? input.query : '');
         break;
       }
       case 'set-account-plan':
-        requireAdmin(identity.email);
+        requireAdmin(identity);
         data = await service.setAccountPlan(body.input);
         break;
       case 'delete-teaching-resource': {

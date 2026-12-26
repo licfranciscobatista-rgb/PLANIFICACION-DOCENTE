@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { perStudent } from './batch-reader';
 import type { DBAdapter } from './db';
 import { AppError } from './model';
 import type { PeriodPartSummary } from './model';
@@ -7,16 +8,8 @@ import type { PeriodPartSummary } from './model';
 const linkSchema = z.object({ batchId: z.string().uuid(), revision: z.number().int().min(0) });
 export type CoursePeriodPart = PeriodPartSummary;
 
-export async function readCoursePeriodParts(
-  db: DBAdapter,
-  owner: string,
-  courseId: string,
-  period: string,
-  studentId: string,
-): Promise<CoursePeriodPart[] | null> {
-  const rows = (
-    await db.query(
-      `
+const studentParts = perStudent(
+  `
   WITH part_columns AS (
    SELECT p.owner_id,p.course_id,p.period,p.part_number,c.id AS column_id,c.activity_id
    FROM course_period_parts p
@@ -40,9 +33,16 @@ export async function readCoursePeriodParts(
   WHERE p.owner_id=$1 AND p.course_id=$2 AND p.period=$3
   GROUP BY p.part_number ORDER BY p.part_number
  `,
-      [owner, courseId, period, studentId],
-    )
-  ).rows;
+  4,
+);
+export async function readCoursePeriodParts(
+  db: DBAdapter,
+  owner: string,
+  courseId: string,
+  period: string,
+  studentId: string,
+): Promise<CoursePeriodPart[] | null> {
+  const rows = (await db.query(studentParts, [owner, courseId, period, studentId])).rows;
   if (!rows.length) return null;
   if (rows.length !== 4) throw new Error('Configuración incompleta de partes del período.');
   return rows.map((row) => {

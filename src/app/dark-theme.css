@@ -910,9 +910,6 @@ html[data-theme='dark'] .plan-legend strong {
 html[data-theme='dark'] .balanced {
   color: #5fbf94;
 }
-html[data-theme='dark'] .plan-actions .muted {
-  color: #4d6168;
-}
 html[data-theme='dark'] .criteria-import-header h3,
 html[data-theme='dark'] .empty-state h2 {
   color: var(--ink);

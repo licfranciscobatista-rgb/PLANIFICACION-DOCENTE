@@ -36,9 +36,16 @@ La configuración local de demostración está en `.env.local` y no debe subirse
 
 ```powershell
 npm run typecheck
+npm run lint
 npm test
 npm run build
+npm run test:ui
+npm run test:flujos
 ```
+
+- `npm test` usa una base PostgreSQL embebida. Con `TEST_DATABASE_URL` apuntando a un PostgreSQL de este equipo, las pruebas de concurrencia corren además contra un servidor real; crean y borran su propia base.
+- `npm run test:ui` recorre las pantallas, compara sus capturas (de Windows con Microsoft Edge) y revisa la accesibilidad. `npm run test:flujos` ejecuta recorridos completos: sin conexión, alerta temprana, cierre y reapertura, entrega de un curso, descargas y navegación. Las dos usan Edge; `UI_BROWSER_CHANNEL` elige otro navegador instalado y, en `test:flujos`, `UI_BROWSER_PATH` uno por su ruta.
+- `npx tsx scripts/benchmark-course.ts 40 5` mide consultas y tiempo de los informes de un curso.
 
 La prueba de navegador de producción se ejecuta con el servidor ya iniciado en el puerto 3000:
 
@@ -64,6 +71,10 @@ Render solicita las variables privadas al crear el servicio:
 - `DATABASE_URL`: conexión agrupada/pooler de Neon para la aplicación.
 - `MIGRATION_DATABASE_URL`: conexión directa de Neon, sin `-pooler`, para aplicar el esquema antes de cada despliegue.
 - `APP_URL`: URL HTTPS exacta asignada al servicio Render.
+- `COURSE_ARCHIVE_SIGNING_KEY` *(opcional)*: firma las actas. Una vez puesta no se cambia ni se borra; guarda una copia aparte.
+- `COURSE_RETENTION_DAYS` *(opcional)*: días que se conserva un curso archivado antes de poder eliminarlo. Sin ella, un curso con datos no se puede eliminar.
+- `ADMIN_USER_IDS`: IDs de las cuentas administradoras, separados por comas. Cada docente ve su ID en **Cuenta del docente**. `ADMIN_EMAILS` solo se acepta si el correo está verificado: como el registro admite cuentas sin verificar, cualquiera podría crear una con el correo del administrador.
+
 Render genera `NEON_AUTH_COOKIE_SECRET`. `NEON_AUTH_BASE_URL` y `APP_TIMEZONE` ya están en `render.yaml`. `DEMO_MODE` queda desactivado en producción. La app y Neon permiten registrar cuentas sin un código de verificación; cada sesión mantiene su espacio separado.
 
 La URL directa de Neon da acceso de escritura a la base: se copia desde Neon a los campos privados de Render y no se pega en el código ni en el chat. El despliegue se completa cuando el código esté en un repositorio remoto, se haya escogido el workspace de Render y el docente revise y aplique el plan.

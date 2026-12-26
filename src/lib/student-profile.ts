@@ -1,5 +1,6 @@
 import type {
   AttendanceMark,
+  CourseExecutiveReport,
   FollowupKind,
   FollowupVisibility,
   StudentCourseBenchmark,
@@ -7,6 +8,7 @@ import type {
   StudentReport,
   StudentRiskLevel,
 } from './model';
+import { hasOwnNumber } from './student-identity';
 
 // Datos derivados del informe por estudiante para la ficha de perfil.
 // No se calcula ninguna nota nueva: se reutiliza lo que ya entrega el informe.
@@ -55,16 +57,8 @@ export const RISK_LEVEL_META: Record<
   },
 };
 
-/**
- * Identificador que la app crea al importar una lista desde Excel cuando la hoja no trae
- * matrícula (ver `stableStudentId` en roster-import). Sirve para conservar la identidad del
- * estudiante, pero no es un dato que el docente necesite ver.
- */
-const GENERATED_STUDENT_ID = /^workbook-.+-[0-9a-f]{24}$/i;
-
-export function isGeneratedStudentId(externalId: string): boolean {
-  return GENERATED_STUDENT_ID.test(externalId.trim());
-}
+/** Un identificador creado por la app conserva la identidad, pero el docente no necesita verlo. */
+export const isGeneratedStudentId = (externalId: string) => !hasOwnNumber({ externalId });
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number) => numberFormat.format(value);
@@ -87,6 +81,7 @@ export interface PeriodGradeSummary {
  * directa exclusiva o, por defecto, el acumulado del plan con puntos extra.
  */
 export function periodGrade(report: StudentReport, useProfileGrade: boolean): PeriodGradeSummary {
+  useProfileGrade = report.profileApplies ?? useProfileGrade;
   if (report.parts?.length) {
     return accumulated(
       report.provisionalTotal,
@@ -120,6 +115,7 @@ export function periodGrade(report: StudentReport, useProfileGrade: boolean): Pe
 
 /** Devuelve el valor numérico 0–100 coherente con `periodGrade`, o null si está pendiente. */
 export function numericPeriodScore(report: StudentReport, useProfileGrade: boolean): number | null {
+  useProfileGrade = report.profileApplies ?? useProfileGrade;
   if (report.parts?.length) return report.provisionalTotal;
   if (useProfileGrade && report.profileGrade) return report.profileGrade.score;
   if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
@@ -212,6 +208,23 @@ export function pendingActivities(grades: StudentReport['grades']): GradedActivi
     .filter((grade) => grade.score === null && grade.included)
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
 }
+
+/** Situación de una fila del reporte del curso. Sin notas ni clases no se afirma que va bien. */
+export function riskStatus(row: CourseExecutiveReport['students'][number]) {
+  const empty =
+    row.riskLevel === 'en_ruta' &&
+    row.selectedGradeLabel === 'Pendiente' &&
+    row.attendancePercent === null &&
+    !(row.gradedActivities + row.absences + row.tardies);
+  return empty ? 'Sin datos' : RISK_LEVEL_META[row.riskLevel].shortLabel;
+}
+
+/** Si el período tiene algún dato. Uno vacío no se interpreta como buen ni mal rendimiento. */
+export const hasEvidence = (report: StudentReport) =>
+  report.attendance.percent !== null ||
+  report.grades.some((item) => item.score !== null) ||
+  report.competencies.some((item) => item.graded > 0) ||
+  report.categories.some((item) => item.graded > 0);
 
 /** Porcentaje de actividades incluidas que ya cuentan con calificación (0–100). */
 export function completionPercent(report: StudentReport): number | null {
