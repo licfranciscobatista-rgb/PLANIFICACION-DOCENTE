@@ -10,7 +10,7 @@ import {
   type ExtrasContext,
 } from './classroom-extras';
 import { exportWorkspace } from './backup';
-import { batchReader } from './batch-reader';
+import { batchReader, onceForReader } from './batch-reader';
 import { readClosedRules } from './closed-rules';
 import type { DBAdapter } from './db';
 import {
@@ -533,7 +533,7 @@ export class RegistroService {
   /* Informe de un estudiante en un período: asistencia, actividades, competencias y nota · registro/student-report */
 
   report(...args: Args<typeof studentReport.report>) {
-    return studentReport.report(this, ...args);
+    return onceForReader(this.db, ['report', ...args], () => studentReport.report(this, ...args));
   }
 
   /* Cuadro del docente: la nota de cada estudiante por categoría en un período · registro/ledger */
@@ -634,6 +634,14 @@ export class RegistroService {
 
   saveRecoveries(...args: Args<typeof annual.saveRecoveries>) {
     return annual.saveRecoveries(this, ...args);
+  }
+
+  pendingFinalDecisions(...args: Args<typeof annual.pendingFinalDecisions>) {
+    return annual.pendingFinalDecisions(this, ...args);
+  }
+
+  decideFinalGrade(...args: Args<typeof annual.decideFinalGrade>) {
+    return annual.decideFinalGrade(this, ...args);
   }
 
   /* Actividades: crear, compartir, configurar su evaluación, activar y posponer · registro/activities */

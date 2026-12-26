@@ -422,6 +422,9 @@ CREATE TABLE IF NOT EXISTS student_recoveries (
  PRIMARY KEY(owner_id,course_id,student_id),
  FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
 );
+-- What the teacher decided about a final grade just below the minimum, with the exact grade it was
+-- decided on: {choice, stage, exact, decidedAt}. No grade is raised without it.
+ALTER TABLE student_recoveries ADD COLUMN IF NOT EXISTS final_decision jsonb;
 
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS schedule_log jsonb NOT NULL DEFAULT '[]'::jsonb;
 

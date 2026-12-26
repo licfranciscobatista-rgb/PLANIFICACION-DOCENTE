@@ -425,6 +425,8 @@ export default function RegistroApp({
                   <RecoveryPanel
                     course={course}
                     onConfigureCourse={() => go('course-config', course.id)}
+                    onOpenClosing={() => go('course-advanced', course.id)}
+                    onOpenStudent={openStudentProfile}
                   />
                 )}
                 {view === 'attendance' && course && (
@@ -564,6 +566,7 @@ export default function RegistroApp({
                     courses={[...data.courses, ...(data.archivedCourses ?? [])]}
                     studentId={profileStudentId}
                     plans={data.plans}
+                    today={data.today}
                     activePeriod={data.plan.period}
                     teacherProfile={data.teacherProfile}
                     onBack={() => go(profileReturnView)}

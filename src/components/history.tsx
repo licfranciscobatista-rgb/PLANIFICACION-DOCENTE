@@ -16,6 +16,7 @@ const OPERATIONS: Record<string, string> = {
   'student-followup.updated': 'Anotación de seguimiento editada',
   'student-followup.deleted': 'Anotación de seguimiento eliminada',
   'course.recoveries.saved': 'Recuperación y completivos',
+  'student.final-grade.decided': 'Decisión sobre una nota final',
   'course.academic-configuration-updated': 'Datos del curso',
   'attendance.saved': 'Asistencia',
   'daily-assessment.saved': 'Valoración diaria',

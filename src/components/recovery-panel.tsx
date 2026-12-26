@@ -11,13 +11,18 @@ import {
   buildAnnualRecoveryCsv,
   computeAnnualStudentRow,
   emptyRecoveryRecord,
+  nearPassingStudents,
   sameRecovery,
+  type AnnualStudentRow,
   type CourseAnnualRecoverySummary,
+  type FinalStage,
   type RecoveryPeriodKey,
   type StudentRecoveryRecord,
 } from '@/lib/recovery';
 import { lpiCodeFromScore, lpiScoreFor, type LpiCode } from '@/lib/grade-capture-helpers';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import LockNotice from './lock-notice';
+import NearPassingPanel from './near-passing';
 
 const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 
@@ -29,12 +34,24 @@ const PERIOD_TO_FIELD: Record<RecoveryPeriodKey, RpField> = {
   P4: 'rp4',
 };
 
+/** La nota elevada, si el docente la elevó en ese momento del año. */
+const finalAt = (stage: FinalStage, row: AnnualStudentRow) =>
+  row.nearPassing?.stage === stage && row.nearPassing.choice === 'raised' ? row.finalScore : null;
+const RaisedNote = ({ stage, row }: { stage: FinalStage; row: AnnualStudentRow }) =>
+  finalAt(stage, row) === null ? null : (
+    <small className="raised-note">elevada; exacta {fmt.format(row.nearPassing!.exact)}</small>
+  );
+
 export default function RecoveryPanel({
   course,
   onConfigureCourse,
+  onOpenClosing,
+  onOpenStudent,
 }: {
   course: Course;
   onConfigureCourse?: () => void;
+  onOpenClosing: () => void;
+  onOpenStudent: (courseId: string, studentId: string) => void;
 }) {
   const profile = useEvaluationProfile();
   const remote = useRemote<CourseAnnualRecoverySummary>('annual-recovery', {
@@ -151,6 +168,9 @@ export default function RecoveryPanel({
     }
   }
 
+  const closed = course.closedPeriods ?? [];
+  const yearClosed = closed.includes('ANUAL');
+  const nearPassing = liveSummary ? nearPassingStudents(liveSummary) : [];
   const levelSpec = getEducationLevelSpec(course.educationLevel);
   const riskCount = liveSummary?.rows.filter((row) => row.needsAttention).length ?? 0;
   const promotedCount =
@@ -245,8 +265,22 @@ export default function RecoveryPanel({
         </div>
       )}
 
+      {yearClosed && (
+        <LockNotice period="ANUAL" courseCode={course.code} onOpenClosing={onOpenClosing} />
+      )}
+
       {liveSummary && (
         <>
+          <NearPassingPanel
+            students={yearClosed ? [] : nearPassing}
+            blocked={
+              dirty
+                ? 'Guarda primero lo que cambiaste en la sábana: la nota de un estudiante puede ser otra.'
+                : ''
+            }
+            onDecided={() => remote.refresh()}
+            onOpenStudent={onOpenStudent}
+          />
           <div className="metrics compact">
             <div className="metric">
               <span>Estudiantes</span>
@@ -337,6 +371,7 @@ export default function RecoveryPanel({
                         {row.periods.map((cell) => {
                           const field = PERIOD_TO_FIELD[cell.period];
                           const val = rec[field];
+                          const locked = yearClosed || closed.includes(cell.period);
                           const activeLpi = lpiCodeFromScore(val, 100);
                           return (
                             <td key={cell.period} colSpan={2} className="recovery-period-cell">
@@ -377,6 +412,7 @@ export default function RecoveryPanel({
                                           key={code}
                                           type="button"
                                           aria-pressed={selected}
+                                          disabled={locked}
                                           className={`lpi-pill lpi-${code.toLowerCase()}${selected ? ' selected' : ''}`}
                                           onClick={() =>
                                             patchRow(row.student.id, {
@@ -396,6 +432,12 @@ export default function RecoveryPanel({
                                     min={0}
                                     max={100}
                                     step={0.5}
+                                    disabled={locked}
+                                    title={
+                                      locked && !yearClosed
+                                        ? `${cell.period} está cerrado. Reábrelo para corregir su recuperación.`
+                                        : undefined
+                                    }
                                     placeholder={`R${cell.period}`}
                                     aria-label={`Recuperación ${cell.period} de ${row.student.name}`}
                                     value={val ?? ''}
@@ -418,8 +460,9 @@ export default function RecoveryPanel({
                               <strong>
                                 {liveSummary.qualitativeOnly
                                   ? row.finalLabel
-                                  : fmt.format(row.annualAverage)}
+                                  : fmt.format(finalAt('CF', row) ?? row.annualAverage)}
                               </strong>
+                              <RaisedNote stage="CF" row={row} />
                               {row.annualProvisional && (
                                 <small className="muted">provisional</small>
                               )}
@@ -446,6 +489,7 @@ export default function RecoveryPanel({
                                   min={0}
                                   max={100}
                                   step={0.5}
+                                  disabled={yearClosed}
                                   placeholder="Ex."
                                   aria-label={`Examen completivo de ${row.student.name}`}
                                   value={rec.completivoExam ?? ''}
@@ -457,9 +501,13 @@ export default function RecoveryPanel({
                                 />
                                 {row.completivoFinal !== null && (
                                   <small className="muted">
-                                    CC: <strong>{fmt.format(row.completivoFinal)}</strong>
+                                    CC:{' '}
+                                    <strong>
+                                      {fmt.format(finalAt('CC', row) ?? row.completivoFinal)}
+                                    </strong>
                                   </small>
                                 )}
+                                <RaisedNote stage="CC" row={row} />
                               </div>
                             </td>
                             <td>
@@ -470,6 +518,7 @@ export default function RecoveryPanel({
                                   min={0}
                                   max={100}
                                   step={0.5}
+                                  disabled={yearClosed}
                                   placeholder="Ex."
                                   aria-label={`Examen extraordinario de ${row.student.name}`}
                                   value={rec.extraordinarioExam ?? ''}
@@ -481,9 +530,13 @@ export default function RecoveryPanel({
                                 />
                                 {row.extraordinarioFinal !== null && (
                                   <small className="muted">
-                                    CE: <strong>{fmt.format(row.extraordinarioFinal)}</strong>
+                                    CE:{' '}
+                                    <strong>
+                                      {fmt.format(finalAt('CE', row) ?? row.extraordinarioFinal)}
+                                    </strong>
                                   </small>
                                 )}
+                                <RaisedNote stage="CE" row={row} />
                               </div>
                             </td>
                           </>
@@ -522,6 +575,7 @@ export default function RecoveryPanel({
                           <input
                             aria-label={`Observación de recuperación de ${row.student.name}`}
                             maxLength={500}
+                            disabled={yearClosed}
                             placeholder="Opcional"
                             value={rec.notes}
                             onChange={(e) => patchRow(row.student.id, { notes: e.target.value })}

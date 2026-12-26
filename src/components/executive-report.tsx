@@ -26,7 +26,7 @@ import { RISK_LEVEL_META, riskStatus } from '@/lib/student-profile';
 import CourseDownloads from './course-downloads';
 import CourseInsights from './course-insights';
 
-const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
+const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNum = (value: number | null | undefined) =>
   value === null || value === undefined ? '—' : numberFormat.format(value);
 const formatDate = (value: string) => {
@@ -609,6 +609,11 @@ export function ExecutiveReportView({
                   ))}
                   <td>
                     <strong>{formatNum(row.finalAverage)}</strong>
+                    {row.raisedFrom !== null && (
+                      <small className="raised-note">
+                        elevada por el docente; exacta {formatNum(row.raisedFrom)}
+                      </small>
+                    )}
                   </td>
                   <td>
                     {row.attendancePercent === null ? '—' : `${formatNum(row.attendancePercent)} %`}

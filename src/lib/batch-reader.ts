@@ -29,6 +29,21 @@ function forEveryStudent(sql: string, position: number) {
 /** Listas que ya cubre cada lector, para no apilar un lector sobre otro. */
 const coverage = new WeakMap<DBAdapter, Set<string>>();
 
+const computed = new WeakMap<DBAdapter, Map<string, Promise<unknown>>>();
+/**
+ * Un cálculo que varias partes del mismo informe necesitan: con un lector de curso se hace una sola
+ * vez. El resultado se comparte, así que no se modifica.
+ */
+export function onceForReader<T>(db: DBAdapter, key: unknown, work: () => Promise<T>): Promise<T> {
+  if (!coverage.has(db)) return work();
+  const results = computed.get(db) ?? new Map<string, Promise<unknown>>();
+  computed.set(db, results);
+  const name = JSON.stringify(key);
+  const saved = (results.get(name) as Promise<T> | undefined) ?? work();
+  results.set(name, saved);
+  return saved;
+}
+
 /**
  * Lector de vida corta para un informe que recorre todo un curso. Repite cada consulta una sola
  * vez y agrupa las marcadas con `perStudent`. Las reglas de cálculo no cambian: reciben las mismas

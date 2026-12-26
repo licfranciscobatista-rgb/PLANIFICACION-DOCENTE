@@ -64,8 +64,7 @@ const year = (
   });
 
 test('la nota mínima se compara con dos decimales, sin llevarla a entero', () => {
-  // Regla vigente de la aplicación. Si el centro confirma que el MINERD redondea 69.5 a 70 antes de
-  // decidir, este es el comportamiento que hay que cambiar.
+  // Redondear nunca aprueba a nadie: con 69.5 se avisa y decide el docente (near-passing.test.ts).
   for (const [score, status] of [
     [69.49, 'en_recuperacion'],
     [69.5, 'en_recuperacion'],

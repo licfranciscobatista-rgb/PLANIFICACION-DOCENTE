@@ -1094,7 +1094,10 @@ export interface CourseExecutiveReport {
     periodGrades: Record<string, number | null>;
     selectedGrade: number | null;
     selectedGradeLabel: string;
+    /** Nota final del año según la sábana anual; mientras falten períodos, lo que lleva. */
     finalAverage: number | null;
+    /** Nota exacta de quien el docente elevó al mínimo. */
+    raisedFrom: number | null;
     attendancePercent: number | null;
     absences: number;
     tardies: number;

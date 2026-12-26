@@ -15,7 +15,7 @@ import {
 } from 'recharts';
 import type { CompetencyKey, StudentReport } from '@/lib/model';
 
-const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
+const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNum = (value: number | null | undefined) =>
   value === null || value === undefined ? '—' : numberFormat.format(value);
 export interface PeriodEvolutionPoint {

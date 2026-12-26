@@ -23,6 +23,7 @@ import {
   periodGrade,
   studentRiskAssessment,
 } from '../student-profile';
+import { raisedFrom } from '../recovery';
 import { otherEnrolments } from '../student-identity';
 import { computeReteachingAnalytics } from '../classroom-analytics';
 import type { EvidenceBooklet } from '../evidence-booklet';
@@ -39,11 +40,12 @@ export async function courseExecutiveReport(
   await service.ensureOwner(ownerId);
   const course = await service.requireCourse(ownerId, courseId);
   const students = await service.roster(ownerId, courseId);
+  const reader = service.forStudents(students);
   const [plans, currentPlan, evalProfile, registerSummary, followupCounts] = await Promise.all([
-    service.coursePlans(ownerId, courseId),
-    service.currentPlan(ownerId),
-    service.courseEvaluationProfileConfig(ownerId, courseId),
-    service.registerSummary(ownerId, courseId),
+    reader.coursePlans(ownerId, courseId),
+    reader.currentPlan(ownerId),
+    reader.courseEvaluationProfileConfig(ownerId, courseId),
+    reader.registerSummary(ownerId, courseId),
     service.db
       .query<{ student_id: string; count: string }>(
         `SELECT student_id, count(*)::text AS count
@@ -69,7 +71,6 @@ export async function courseExecutiveReport(
   );
 
   // Load reports per period so longitudinal trends and P1-P4 matrix are exact.
-  const reader = service.forStudents(students);
   const reportsByPeriod = new Map<string, StudentReport[]>();
   for (const p of plans) {
     const list: StudentReport[] = [];
@@ -78,6 +79,9 @@ export async function courseExecutiveReport(
     }
     reportsByPeriod.set(p.period, list);
   }
+  const finals = new Map(
+    (await reader.annualRecovery(ownerId, courseId)).rows.map((row) => [row.student.id, row]),
+  );
 
   const avgNumbers = (values: number[]) =>
     values.length ? round(values.reduce((sum, item) => sum + item, 0) / values.length) : null;
@@ -121,10 +125,14 @@ export async function courseExecutiveReport(
         closedGrades[p.period] = null;
       }
     }
-    const scoredValues = Object.values(closedGrades).filter(
-      (value): value is number => value !== null,
-    );
-    const finalAverage = avgNumbers(scoredValues);
+    // Con los cuatro períodos calificados, la nota del año es la de la sábana anual: cuenta la
+    // recuperación, el Completivo, el Extraordinario y lo que decidió el docente si quedó a un paso
+    // del mínimo. Antes de eso, el promedio de los períodos ya cerrados.
+    const final = finals.get(student.id)!;
+    const finalAverage = final.annualProvisional
+      ? avgNumbers(Object.values(closedGrades).filter((value) => value !== null))
+      : final.finalScore;
+    const raised = raisedFrom(final);
 
     if (selectedPeriod === 'ANUAL') {
       const attendanceVals = studentPeriodReports
@@ -148,6 +156,9 @@ export async function courseExecutiveReport(
         riskReasons.push(
           `Promedio anual (${finalAverage}) por debajo del mínimo (${passingScore}).`,
         );
+      } else if (raised !== null) {
+        riskLevel = 'atencion';
+        riskReasons.push(`Nota elevada de ${raised} a ${finalAverage} por decisión del docente.`);
       } else if (finalAverage !== null && finalAverage < passingScore + 5) {
         riskLevel = 'atencion';
         riskReasons.push(`Promedio anual en zona límite (${finalAverage}).`);
@@ -169,6 +180,7 @@ export async function courseExecutiveReport(
         selectedGrade: finalAverage,
         selectedGradeLabel: finalAverage === null ? 'Pendiente' : `${finalAverage} / 100`,
         finalAverage,
+        raisedFrom: raised,
         attendancePercent: attAvg,
         absences,
         tardies,
@@ -202,6 +214,7 @@ export async function courseExecutiveReport(
           ? `${gradeSummary.value} (en curso)`
           : gradeSummary.value,
       finalAverage,
+      raisedFrom: raised,
       attendancePercent: activeRep?.attendance.percent ?? null,
       absences: activeRep?.attendance.absent ?? 0,
       tardies: activeRep?.attendance.late ?? 0,

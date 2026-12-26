@@ -12,6 +12,7 @@ import {
   dataset,
   declaredActions,
   dump,
+  EXPECTED_CONFLICT,
   FOREIGN_MARK,
   mixtures,
   OWN_ACCOUNT_ONLY,
@@ -211,7 +212,9 @@ test('las mismas solicitudes funcionan con los datos propios', async () => {
   const failures: string[] = [];
   for (const [action, input] of Object.entries(posts(db, mine, mine))) {
     const { status, body } = await post(action, await input());
-    if (status !== 200) failures.push(`${action}: ${status} ${body.slice(0, 200)}`);
+    const conflict = EXPECTED_CONFLICT[action];
+    if (conflict ? status !== 409 || !body.includes(conflict) : status !== 200)
+      failures.push(`${action}: ${status} ${body.slice(0, 200)}`);
   }
   assert.deepEqual(failures, []);
 });

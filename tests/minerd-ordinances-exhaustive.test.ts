@@ -36,6 +36,7 @@ function makeSummary(
     scaleType: spec.defaultProfile.scale.type,
     hasCompletivoExtraordinario: spec.hasCompletivoExtraordinario,
     qualitativeOnly: spec.qualitativeOnly,
+    yearEnded: true,
     rows,
   };
 }

@@ -297,6 +297,9 @@ export async function GET(req: NextRequest) {
       case 'annual-recovery':
         data = await service.annualRecovery(owner, q.get('courseId') || '');
         break;
+      case 'pending-final-decisions':
+        data = await service.pendingFinalDecisions(owner);
+        break;
       case 'period-sheet':
         data = await service.periodSheet(owner, q.get('period') || 'P2', q.get('courseId') || '');
         break;
@@ -353,6 +356,9 @@ export async function POST(req: NextRequest) {
         break;
       case 'save-recoveries':
         data = await service.saveRecoveries(owner, body.input);
+        break;
+      case 'decide-final-grade':
+        data = await service.decideFinalGrade(owner, body.input);
         break;
       case 'activity':
         data = await service.createActivity(owner, body.input as ActivityInput);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { SCHOOL_SHIFT_LABELS, getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import type { Course, CourseClosingArchive, TeacherProfile } from './model';
-import type { CourseAnnualRecoverySummary } from './recovery';
+import { raisedFrom, type CourseAnnualRecoverySummary, type FinalStage } from './recovery';
 import { fitText, pdfText } from './pdf-kit';
 import { round2 } from './rounding';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
@@ -44,7 +44,12 @@ interface NormalizedPdfRow {
   attendance: string;
   attendanceAlert: boolean;
   status: string;
+  /** El docente elevó su nota final al mínimo. */
+  raised: boolean;
 }
+
+/** La nota que se elevó lleva un asterisco, y la situación dice cuál era la exacta. */
+const raisedStatus = (exact: number | undefined) => `Promovido*, exacta ${exact}`;
 
 /** Lo que el acta guardó del curso el día en que se emitió. */
 interface ArchiveSummaryShape {
@@ -70,6 +75,7 @@ interface ArchiveSummaryRowShape {
   completivo?: number | null;
   extraordinario?: number | null;
   attendance?: number | null;
+  raised?: { exact?: number };
 }
 
 // Carta horizontal (Landscape): ideal para sábana oficial MINERD con 12 columnas + firmas
@@ -153,7 +159,7 @@ export function closingPdfRows(
         cf:
           r.final === undefined || r.final === null || r.final === 'Pendiente'
             ? '—'
-            : String(r.final),
+            : `${r.final}${r.raised ? '*' : ''}`,
         completivo:
           r.completivo !== undefined && r.completivo !== null ? String(r.completivo) : '—',
         extraordinario:
@@ -162,7 +168,10 @@ export function closingPdfRows(
             : '—',
         attendance: computedAtt !== null ? `${computedAtt}%` : '—',
         attendanceAlert: computedAtt !== null && computedAtt < 80,
-        status: String(r.status || (r.student?.active === false ? 'Retirado' : 'Registrado')),
+        status: r.raised
+          ? raisedStatus(r.raised.exact)
+          : String(r.status || (r.student?.active === false ? 'Retirado' : 'Registrado')),
+        raised: Boolean(r.raised),
       };
     });
   }
@@ -177,6 +186,13 @@ export function closingPdfRows(
         const val = qual ? p.label : p.effective;
         return formatPeriodCell(val, qual ? null : p.recovery);
       };
+      const exact = raisedFrom(r);
+      const finalOf = (stage: FinalStage, value: number | null) =>
+        value === null
+          ? '—'
+          : exact !== null && r.nearPassing?.stage === stage
+            ? `${r.finalScore}*`
+            : String(value);
       return {
         number: r.student.number,
         matricula: rosterMap.get(r.student.id) || r.student.id.slice(0, 8),
@@ -186,18 +202,23 @@ export function closingPdfRows(
         p2: findP('P2'),
         p3: findP('P3'),
         p4: findP('P4'),
-        cf: qual ? r.finalLabel : r.annualAverage !== null ? String(r.annualAverage) : '—',
+        cf: qual ? r.finalLabel : finalOf('CF', r.annualAverage),
         completivo:
-          qual || !annualSummary.hasCompletivoExtraordinario || r.completivoFinal === null
+          qual || !annualSummary.hasCompletivoExtraordinario
             ? '—'
-            : String(r.completivoFinal),
+            : finalOf('CC', r.completivoFinal),
         extraordinario:
-          qual || !annualSummary.hasCompletivoExtraordinario || r.extraordinarioFinal === null
+          qual || !annualSummary.hasCompletivoExtraordinario
             ? '—'
-            : String(r.extraordinarioFinal),
+            : finalOf('CE', r.extraordinarioFinal),
         attendance: r.attendancePercent !== null ? `${r.attendancePercent}%` : '—',
         attendanceAlert: r.attendanceWarning,
-        status: r.student.active ? r.statusLabel : 'Retirado (R)',
+        status: !r.student.active
+          ? 'Retirado (R)'
+          : exact !== null
+            ? raisedStatus(exact)
+            : r.statusLabel,
+        raised: exact !== null,
       };
     });
   }
@@ -540,6 +561,20 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
         }
       });
     }
+
+    if (pageRows.some((row) => row.raised))
+      page.drawText(
+        pdfText(
+          '* Nota final elevada al mínimo aprobatorio por decisión del docente. La situación indica la nota exacta.',
+        ),
+        {
+          x: MARGIN_X + 4,
+          y: HEADER_TOP_Y - pageRows.length * ROW_HEIGHT - 13,
+          size: 7.4,
+          font: fontRegular,
+          color: COLOR_INK,
+        },
+      );
 
     // Bloques de firma oficial (en todas las hojas de cierre para validez por folio)
     const sigY = 66;

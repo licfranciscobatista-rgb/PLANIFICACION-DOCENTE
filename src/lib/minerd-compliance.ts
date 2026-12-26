@@ -1,6 +1,7 @@
 import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import type { Activity, Course, GradeRow, SpecificCompetency } from './model';
 import {
+  isNearPassing,
   recoveredScore,
   type AnnualStudentRow,
   type CourseAnnualRecoverySummary,
@@ -22,6 +23,7 @@ export type ComplianceIssueCode =
   | 'EXTRAORDINARIO_FORMULA_MISMATCH'
   | 'EXTRAORDINARIO_WITHOUT_COMPLETIVO'
   | 'BORDERLINE_FINAL_SCORE'
+  | 'BORDERLINE_PERIOD_SCORE'
   | 'ATTENDANCE_BELOW_80_PROMOTED'
   | 'PENDING_PERIOD_GRADES'
   | 'PARTIAL_RUBRIC_RATINGS'
@@ -135,10 +137,13 @@ function auditStudentRow(
   level: EducationLevelKey | null,
   issues: MinerdComplianceIssue[],
 ) {
-  const isQualitativeLevel = level === 'inicial' || level === 'primaria_c1' || summary.qualitativeOnly;
+  const isQualitativeLevel =
+    level === 'inicial' || level === 'primaria_c1' || summary.qualitativeOnly;
   const isPrimariaC2 = level === 'primaria_c2';
   const spec = getEducationLevelSpec(level);
-  const hasCompExtra = spec ? spec.hasCompletivoExtraordinario : summary.hasCompletivoExtraordinario;
+  const hasCompExtra = spec
+    ? spec.hasCompletivoExtraordinario
+    : summary.hasCompletivoExtraordinario;
 
   // Estudiantes retirados (R / !active): no deben penalizarse ni auditarse como pendientes activos
   if (!row.student.active) {
@@ -164,10 +169,7 @@ function auditStudentRow(
         message: `${row.student.name}: Nivel cualitativo (${level ?? 'I/P/L'}) no admite RP numérica ni exámenes Completivo/Extraordinario.`,
       });
     }
-    if (
-      row.status === 'promovido_completivo' ||
-      row.status === 'promovido_extraordinario'
-    ) {
+    if (row.status === 'promovido_completivo' || row.status === 'promovido_extraordinario') {
       issues.push({
         code: 'QUALITATIVE_INVALID_STATUS',
         severity: 'error',
@@ -305,18 +307,26 @@ function auditStudentRow(
     }
   }
 
-  // 5. Frontera crítica [passingScore - 1, passingScore) (ej. 69.00 .. 69.99)
-  if (
-    row.finalScore !== null &&
-    row.finalScore >= summary.passingScore - 1 &&
-    row.finalScore < summary.passingScore
-  ) {
+  // 5. A un paso del mínimo (ej. 68.00 .. 69.99): el programa avisa y el docente decide
+  if (row.nearPassing && row.nearPassing.choice === null) {
     issues.push({
       code: 'BORDERLINE_FINAL_SCORE',
       severity: 'warning',
       studentId: row.student.id,
       studentName: row.student.name,
-      message: `${row.student.name}: Promedio en frontera (${row.finalScore} < ${summary.passingScore}). Verificar redondeos y evidencias antes del cierre oficial.`,
+      message: `${row.student.name} terminó con ${row.nearPassing.exact} y el mínimo es ${summary.passingScore}. Falta que decidas si la elevas o la dejas así.`,
+    });
+  }
+  for (const p of row.periods) {
+    if (p.effective === null || p.inProgress || !isNearPassing(p.effective, summary.passingScore))
+      continue;
+    issues.push({
+      code: 'BORDERLINE_PERIOD_SCORE',
+      severity: 'warning',
+      studentId: row.student.id,
+      studentName: row.student.name,
+      period: p.period,
+      message: `${row.student.name} terminó ${p.period} con ${p.effective} y el mínimo es ${summary.passingScore}.`,
     });
   }
 
@@ -369,8 +379,11 @@ export function auditCourseMinerdCompliance(
 
   const courseId = course?.id || annualSummary.course.id;
   const courseCode = course?.code || annualSummary.course.code;
-  const level = (course?.educationLevel ?? annualSummary.course.educationLevel ?? null) as EducationLevelKey | null;
-  const isQualitative = level === 'inicial' || level === 'primaria_c1' || annualSummary.qualitativeOnly;
+  const level = (course?.educationLevel ??
+    annualSummary.course.educationLevel ??
+    null) as EducationLevelKey | null;
+  const isQualitative =
+    level === 'inicial' || level === 'primaria_c1' || annualSummary.qualitativeOnly;
 
   const issues: MinerdComplianceIssue[] = [];
 

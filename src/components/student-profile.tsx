@@ -43,8 +43,10 @@ import {
   periodGrade,
   studentRiskAssessment,
 } from '@/lib/student-profile';
+import { nearPassingStudents, yearEnded, type CourseAnnualRecoverySummary } from '@/lib/recovery';
 import { otherEnrolments } from '@/lib/student-identity';
 import { useEvaluationProfile } from './evaluation-profile-context';
+import NearPassingPanel from './near-passing';
 import StudentOtherCourses from './student-other-courses';
 import type { PeriodEvolutionPoint } from './student-profile-charts';
 
@@ -90,6 +92,7 @@ export default function StudentProfilePanel({
   courses,
   studentId,
   plans,
+  today,
   activePeriod,
   teacherProfile,
   onBack,
@@ -103,6 +106,7 @@ export default function StudentProfilePanel({
   courses: Course[];
   studentId: string;
   plans: EvaluationPlan[];
+  today: string;
   activePeriod?: string;
   teacherProfile?: TeacherProfile;
   onBack: () => void;
@@ -130,6 +134,7 @@ export default function StudentProfilePanel({
       courses={courses}
       student={student}
       plans={plans}
+      today={today}
       activePeriod={activePeriod}
       teacherProfile={teacherProfile}
       onBack={onBack}
@@ -146,6 +151,7 @@ function StudentProfileContent({
   courses,
   student,
   plans,
+  today,
   activePeriod,
   teacherProfile,
   onBack,
@@ -158,6 +164,7 @@ function StudentProfileContent({
   courses: Course[];
   student: Course['students'][number];
   plans: EvaluationPlan[];
+  today: string;
   activePeriod?: string;
   teacherProfile?: TeacherProfile;
   onBack: () => void;
@@ -201,6 +208,18 @@ function StudentProfileContent({
   }, [course.id, student.id, selectedPeriod]);
 
   const { data: report, error, loading } = useRemote<StudentReport>('report', reportParams);
+
+  // La nota final del año sale de la sábana anual. La decisión sobre una nota a un paso del mínimo
+  // es del docente: solo aparece en su vista.
+  const closed = course.closedPeriods ?? [];
+  const annual = useRemote<CourseAnnualRecoverySummary>(
+    'annual-recovery',
+    { courseId: course.id },
+    audience === 'direccion' || (audience === 'docente' && yearEnded(closed, plans, today)),
+    undefined,
+    true,
+  );
+  const annualRow = annual.data?.rows.find((row) => row.student.id === student.id);
 
   const followupParams = useMemo(
     () => ({ courseId: course.id, studentId: student.id }),
@@ -305,20 +324,6 @@ function StudentProfileContent({
         }).toString()}`,
       )
     : '';
-
-  const annualAverage = useMemo(() => {
-    const annualPeriods = ['P1', 'P2', 'P3', 'P4'];
-    if (!annualPeriods.every((period) => orderedPlans.some((plan) => plan.period === period))) {
-      return null;
-    }
-    const scores = new Map(periodEvolution.map((item) => [item.period, item.score]));
-    const scored = annualPeriods.map((period) => scores.get(period));
-    const completed = scored.filter((value): value is number => typeof value === 'number');
-    if (completed.length !== annualPeriods.length) return null;
-    return (
-      Math.round((completed.reduce((sum, value) => sum + value, 0) / completed.length) * 100) / 100
-    );
-  }, [orderedPlans, periodEvolution]);
 
   function toggleComparisonPeriod(period: string) {
     setComparisonPeriods((current) => {
@@ -514,17 +519,33 @@ function StudentProfileContent({
             </div>
           </div>
           <div className="student-profile-summary-metrics">
-            <div>
-              <span>{audience === 'direccion' ? 'Promedio anual' : 'Promedio del período'}</span>
-              <strong>
-                {audience === 'direccion' && annualAverage !== null
-                  ? formatNumber(annualAverage)
-                  : grade.value}
-              </strong>
-              <small>
-                {audience === 'direccion' && annualAverage !== null ? 'P1–P4' : grade.detail}
-              </small>
-            </div>
+            {audience === 'direccion' ? (
+              <div>
+                <span>
+                  {annualRow?.annualProvisional === false ? 'Nota final' : 'Promedio anual'}
+                </span>
+                <strong>
+                  {annual.loading
+                    ? 'Calculando…'
+                    : annual.error
+                      ? 'No disponible'
+                      : annual.data?.qualitativeOnly
+                        ? (annualRow?.finalLabel ?? 'Pendiente')
+                        : formatNumber(annualRow?.finalScore ?? null)}
+                </strong>
+                <small>
+                  {annualRow?.annualProvisional === false
+                    ? annualRow.statusLabel
+                    : 'Provisional: faltan períodos por calificar'}
+                </small>
+              </div>
+            ) : (
+              <div>
+                <span>Promedio del período</span>
+                <strong>{grade.value}</strong>
+                <small>{grade.detail}</small>
+              </div>
+            )}
             <div>
               <span>Asistencia</span>
               <strong>
@@ -545,6 +566,17 @@ function StudentProfileContent({
             </div>
           </div>
         </section>
+      )}
+
+      {annual.data && audience === 'docente' && !closed.includes('ANUAL') && !course.archived && (
+        <div className="no-print">
+          <NearPassingPanel
+            students={nearPassingStudents(annual.data).filter(
+              (item) => item.studentId === student.id,
+            )}
+            onDecided={() => annual.refresh()}
+          />
+        </div>
       )}
 
       {error && (

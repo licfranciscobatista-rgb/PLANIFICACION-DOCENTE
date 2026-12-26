@@ -41,7 +41,8 @@ import {
 } from './pdf-kit';
 import { defaultTeacherProfile } from './teacher-config';
 
-const numFmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 1 });
+// Dos decimales, como se calcula: con uno, un 69.96 se leería como 70.
+const numFmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const fmt = (value: number | null | undefined) =>
   value === null || value === undefined ? 'Pend.' : numFmt.format(value);
 export async function buildStudentFamilyPdf(input: {
@@ -804,7 +805,7 @@ export async function buildCourseFinalPdf(input: {
         String(row.student.number).padStart(2, '0'),
         `${row.student.name}${row.student.active ? '' : ' (Inact.)'}`,
         ...periodsCols.map((p) => fmt(row.periodGrades[p])),
-        fmt(row.finalAverage),
+        `${fmt(row.finalAverage)}${row.raisedFrom === null ? '' : '*'}`,
         row.attendancePercent === null ? '—' : `${fmt(row.attendancePercent)}%`,
         `${row.absences}/${row.tardies}`,
         riskStatus(row),
@@ -837,6 +838,18 @@ export async function buildCourseFinalPdf(input: {
       });
       ty -= 15;
     });
+
+    const raised = slice.filter((row) => row.raisedFrom !== null);
+    if (raised.length)
+      for (const line of wrapText(
+        `* Nota final elevada por decisión del docente. Notas exactas: ${raised.map((row) => `N.º ${row.student.number}, ${fmt(row.raisedFrom)}`).join('; ')}.`,
+        regular,
+        7.2,
+        CONTENT_W,
+      )) {
+        ty -= 11;
+        page.drawText(line, { x: M, y: ty, size: 7.2, font: regular, color: C_INK });
+      }
 
     if (pageIdx === totalPages - 1) {
       drawSignatures(page, regular, bold, 42, [

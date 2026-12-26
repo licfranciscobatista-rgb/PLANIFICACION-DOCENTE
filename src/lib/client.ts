@@ -61,20 +61,28 @@ const getPath = (action: string, params: Params) =>
 export async function apiGet<T>(action: string, params: Params = {}, signal?: AbortSignal) {
   return request<T>(getPath(action, params), { cache: 'no-store', signal });
 }
+/** Guardados enviados desde que se abrió la página. Lo leído antes de uno puede haber cambiado. */
+let saves = 0;
 export async function apiPost<T>(
   action: string,
   input: unknown,
   options: { year?: string | null; signal?: AbortSignal } = {},
 ) {
-  return request<T>(
-    'year' in options ? withYear('/api/registro', options.year ?? null) : yearUrl('/api/registro'),
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, input }),
-      signal: options.signal,
-    },
-  );
+  try {
+    return await request<T>(
+      'year' in options
+        ? withYear('/api/registro', options.year ?? null)
+        : yearUrl('/api/registro'),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, input }),
+        signal: options.signal,
+      },
+    );
+  } finally {
+    saves++;
+  }
 }
 
 /** Envía un archivo a una ruta propia y devuelve su respuesta, con los mismos avisos de error. */
@@ -102,11 +110,17 @@ export function keepUnchanged<T>(previous: unknown, next: T): T {
 }
 
 /** Lo último que se vio de cada consulta, para no dejar la pantalla vacía si se cae el internet. */
-const lastSeen = new Map<string, unknown>();
-function remember(path: string, data: unknown) {
+const lastSeen = new Map<string, { data: unknown; saves: number; at: number }>();
+function remember(path: string, data: unknown, savesBefore = saves) {
   lastSeen.delete(path);
-  lastSeen.set(path, data);
+  lastSeen.set(path, { data, saves: savesBefore, at: Date.now() });
   if (lastSeen.size > 40) lastSeen.delete(lastSeen.keys().next().value!);
+}
+const REUSE_MS = 5 * 60_000;
+/** Lo que se leyó hace poco sigue valiendo si después no se guardó nada desde esta página. */
+function recent(path: string) {
+  const seen = lastSeen.get(path);
+  return seen && seen.saves === saves && Date.now() - seen.at < REUSE_MS ? seen : null;
 }
 /**
  * Consulta al servidor. Sin conexión devuelve lo último que se vio o, si no se había consultado, lo
@@ -119,9 +133,10 @@ export async function readRemote<T>(
   withoutConnection?: () => T,
 ): Promise<{ data: T; offline: boolean }> {
   const path = getPath(action, params);
+  const savesBefore = saves;
   try {
     const data = await apiGet<T>(action, params, signal);
-    remember(path, data);
+    remember(path, data, savesBefore);
     return { data, offline: false };
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.code !== 'OFFLINE') throw cause;
@@ -129,7 +144,7 @@ export async function readRemote<T>(
       if (!withoutConnection) throw cause;
       remember(path, withoutConnection());
     }
-    return { data: structuredClone(lastSeen.get(path)) as T, offline: true };
+    return { data: structuredClone(lastSeen.get(path)!.data) as T, offline: true };
   }
 }
 
@@ -139,6 +154,8 @@ export function useRemote<T>(
   enabled = true,
   /** Qué mostrar sin conexión si esa consulta no se había abierto antes. */
   withoutConnection?: () => T,
+  /** Para consultas pesadas: al volver a la pantalla sin haber guardado nada, no se repite. */
+  reuse = false,
 ) {
   const key = JSON.stringify(params);
   const [data, setData] = useState<T>();
@@ -162,6 +179,12 @@ export function useRemote<T>(
       setLoading(false);
       return;
     }
+    const known = reuse && !version ? recent(getPath(action, JSON.parse(key))) : null;
+    if (known) {
+      setData(structuredClone(known.data) as T);
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     setData(undefined);
     setError('');
@@ -181,7 +204,7 @@ export function useRemote<T>(
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [read, version, enabled]);
+  }, [read, version, enabled, reuse, action, key]);
   // refresh fetches again but keeps the current data on screen, so open panels keep their state.
   const refresh = async () => {
     const asked = action + key;

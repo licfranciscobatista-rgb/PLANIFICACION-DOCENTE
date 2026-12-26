@@ -17,6 +17,7 @@ import {
   type AnnualPeriodCell,
   type CourseAnnualRecoverySummary,
   type RecoveryPeriodKey,
+  type FinalStage,
 } from './recovery';
 import { round2 } from './rounding';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
@@ -691,7 +692,13 @@ export async function buildGradebookWorkbook(
   const students = annualSummary.rows.map((row) => row.student.id);
   const matricula = (id: string) => studentById.get(id)?.externalId ?? id;
   const header = (value: string): SheetCell => ({ value, style: 'header' });
-  const whole = (value: number | null) => (value === null ? null : Math.round(round2(value)));
+  /** Entero para digitar. Redondear no aprueba a nadie: un 69.5 va como 69 si no se elevó. */
+  const whole = (value: number | null) => {
+    if (value === null) return null;
+    const rounded = Math.round(round2(value));
+    const { passingScore } = annualSummary;
+    return value < passingScore && rounded >= passingScore ? Math.floor(value) : rounded;
+  };
   const integer = (value: number | null): SheetCell => ({ value: whole(value), style: 'integer' });
 
   // Asistencia de cada período y del año, con las mismas cuentas que el informe del estudiante.
@@ -803,7 +810,10 @@ export async function buildGradebookWorkbook(
               ? { value: scaleLabel(course.evaluationProfile.scale, value).label }
               : integer(value);
         const marks = yearTally?.get(row.student.id);
-        const rounded = whole(row.annualAverage);
+        const near = row.nearPassing;
+        const raised = near?.choice === 'raised';
+        const finalAt = (stage: FinalStage, value: number | null) =>
+          shownAs(raised && near.stage === stage ? row.finalScore : value);
         return [
           { value: row.student.number, style: 'integer' },
           { value: matricula(row.student.id) },
@@ -816,10 +826,10 @@ export async function buildGradebookWorkbook(
             shownAs(row.competencyFinals.find((item) => item.key === key)?.score),
           ]),
           ...RECOVERY_PERIODS.map((period) => shownAs(closed(period)?.effective)),
-          shownAs(row.annualAverage),
+          finalAt('CF', row.annualAverage),
           { value: qualitativeOnly ? null : row.annualAverage, style: 'number' },
-          shownAs(row.completivoFinal),
-          shownAs(row.extraordinarioFinal),
+          finalAt('CC', row.completivoFinal),
+          finalAt('CE', row.extraordinarioFinal),
           { value: row.statusLabel },
           ...[marks?.sessions, marks?.present, marks?.late, marks?.absent, marks?.excused].map(
             (value): SheetCell => ({ value: value ?? null, style: 'integer' }),
@@ -828,12 +838,16 @@ export async function buildGradebookWorkbook(
           {
             value: [
               row.annualProvisional ? 'Faltan períodos por calificar' : '',
-              !qualitativeOnly &&
-              row.annualAverage !== null &&
-              row.annualAverage < annualSummary.passingScore &&
-              rounded! >= annualSummary.passingScore
-                ? `La exacta (${row.annualAverage}) no llega a ${annualSummary.passingScore}; el entero sí`
-                : '',
+              raised
+                ? `Elevada a ${row.finalScore} por decisión del docente; la exacta es ${near.exact}`
+                : near && near.choice === null
+                  ? `Terminó con ${near.exact}: falta decidir si se eleva a ${annualSummary.passingScore}`
+                  : !qualitativeOnly &&
+                      row.finalScore !== null &&
+                      row.finalScore < annualSummary.passingScore &&
+                      Math.round(row.finalScore) >= annualSummary.passingScore
+                    ? `La exacta es ${row.finalScore}: sin elevarla no va como ${annualSummary.passingScore}`
+                    : '',
             ]
               .filter(Boolean)
               .join('. '),

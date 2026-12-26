@@ -1,23 +1,30 @@
 /** Cierre del año: recuperaciones, completivo, extraordinario y situación final. */
+import { z } from 'zod';
 import { lockCourse } from '../course-documents';
 import { educationLevelKeySchema, getEducationLevelSpec, type EducationLevelKey } from '../minerd';
 import {
+  FINAL_STAGES,
   RECOVERY_PERIODS,
   computeAnnualStudentRow,
   emptyRecoveryRecord,
+  nearPassingStudents,
   sameRecovery,
   saveRecoveriesSchema,
+  yearEnded,
   type CourseAnnualRecoverySummary,
+  type FinalDecision,
+  type NearPassingStudent,
   type RecoveryPeriodKey,
   type StudentRecoveryRecord,
 } from '../recovery';
 import { AppError } from '../model';
 import { comparablePeriodScore } from '../profile-grade';
-import { num, str } from '../values';
-import { parse } from './shared';
+import { json, num, str } from '../values';
+import { parse, uid } from './shared';
 import type { RegistroService } from '../service';
 
-const recoveryFields = 'student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes';
+const recoveryFields =
+  'student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes,final_decision';
 function recoveryFromRow(row: Record<string, unknown>): StudentRecoveryRecord {
   return {
     studentId: str(row.student_id),
@@ -28,6 +35,7 @@ function recoveryFromRow(row: Record<string, unknown>): StudentRecoveryRecord {
     completivoExam: num(row.completivo_exam),
     extraordinarioExam: num(row.extraordinario_exam),
     notes: str(row.notes),
+    decision: json<FinalDecision | null>(row.final_decision, null),
   };
 }
 
@@ -39,7 +47,7 @@ export async function annualRecovery(
   await service.ensureOwner(ownerId);
   const courseRow = (
     await service.db.query(
-      'SELECT id,code,name,education_level,subject FROM courses WHERE owner_id=$1 AND id=$2',
+      'SELECT id,code,name,education_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
       [ownerId, courseId],
     )
   ).rows[0];
@@ -165,8 +173,104 @@ export async function annualRecovery(
     scaleType: profile.scale.type,
     hasCompletivoExtraordinario: spec?.hasCompletivoExtraordinario ?? false,
     qualitativeOnly: spec?.qualitativeOnly ?? profile.scale.type === 'minerd_lpi',
+    yearEnded: yearEnded(courseRow.closed_periods as string[], plans, service.today()),
     rows,
   };
+}
+
+/**
+ * Notas finales a un paso del mínimo que esperan la decisión del docente, en todos sus cursos
+ * abiertos cuyo año ya terminó. Mientras dure el año no calcula nada.
+ */
+export async function pendingFinalDecisions(
+  service: RegistroService,
+  ownerId: string,
+): Promise<NearPassingStudent[]> {
+  await service.ensureOwner(ownerId);
+  const courses = (
+    await service.db.query<{ id: string }>(
+      `SELECT c.id FROM courses c
+       WHERE c.owner_id=$1 AND NOT c.archived AND NOT 'ANUAL'=ANY(c.closed_periods)
+         AND ('P4'=ANY(c.closed_periods) OR EXISTS(
+           SELECT 1 FROM evaluation_plans e
+           WHERE e.owner_id=$1 AND e.period='P4' AND e.config->>'endDate'<$2))
+       ORDER BY c.code`,
+      [ownerId, service.today()],
+    )
+  ).rows;
+  const pending: NearPassingStudent[] = [];
+  // De uno en uno: cada sábana lee cuatro períodos completos.
+  for (const { id } of courses)
+    for (const item of nearPassingStudents(await service.annualRecovery(ownerId, id)))
+      if (item.choice === null) pending.push(item);
+  return pending;
+}
+
+const decideFinalGradeSchema = z.object({
+  courseId: uid,
+  studentId: uid,
+  stage: z.enum(FINAL_STAGES),
+  /** La nota que el docente tenía en pantalla. */
+  exact: z.number().finite(),
+  choice: z.enum(['raised', 'kept']),
+});
+
+/**
+ * Guarda lo que el docente decidió sobre una nota final a un paso del mínimo. Vale para esa nota
+ * exacta; si cambió desde que la vio, no se guarda nada y se le pide revisarla.
+ */
+export async function decideFinalGrade(
+  service: RegistroService,
+  ownerId: string,
+  input: unknown,
+): Promise<NearPassingStudent> {
+  const value = parse(decideFinalGradeSchema, input);
+  await service.ensureOwner(ownerId);
+  await service.requireCourse(ownerId, value.courseId);
+  return service.db.transaction(async (tx) => {
+    // Espera a las notas que se estén guardando: se decide sobre la última.
+    await lockCourse(tx, ownerId, value.courseId);
+    await service.assertCourseEditable(tx, ownerId, value.courseId, 'ANUAL');
+    const summary = await service.within(tx).annualRecovery(ownerId, value.courseId);
+    const row = summary.rows.find((item) => item.student.id === value.studentId);
+    if (!row) throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
+    const near = row.nearPassing;
+    if (near?.stage !== value.stage || near.exact !== value.exact)
+      throw new AppError(
+        409,
+        `La nota final de ${row.student.name} cambió desde que la viste. Ahora: ${near?.exact ?? row.finalScore ?? 'pendiente'}, ${row.statusLabel}. Revísala antes de decidir.`,
+        'FINAL_GRADE_CHANGED',
+      );
+    const student = nearPassingStudents(summary).find(
+      (item) => item.studentId === value.studentId,
+    )!;
+    if (near.choice === value.choice) return student;
+    const decision: FinalDecision = {
+      choice: value.choice,
+      stage: near.stage,
+      exact: near.exact,
+      decidedAt: new Date().toISOString(),
+    };
+    await tx.query(
+      `INSERT INTO student_recoveries(owner_id,course_id,student_id,final_decision) VALUES($1,$2,$3,$4::jsonb)
+       ON CONFLICT(owner_id,course_id,student_id) DO UPDATE SET final_decision=EXCLUDED.final_decision,updated_at=now()`,
+      [ownerId, value.courseId, value.studentId, JSON.stringify(decision)],
+    );
+    await service.log(
+      tx,
+      ownerId,
+      'student.final-grade.decided',
+      value.studentId,
+      { decision: row.recovery.decision },
+      {
+        student: row.student.name,
+        course: summary.course.code,
+        decision,
+        finalScore: decision.choice === 'raised' ? summary.passingScore : near.exact,
+      },
+    );
+    return { ...student, choice: decision.choice, decidedAt: decision.decidedAt };
+  });
 }
 
 export async function saveRecoveries(

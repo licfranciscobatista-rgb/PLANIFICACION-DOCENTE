@@ -7,7 +7,7 @@ import {
   type CourseClosingArchive,
   type TeacherProfile,
 } from './model';
-import type { CourseAnnualRecoverySummary } from './recovery';
+import { FINAL_STAGE_LABELS, type CourseAnnualRecoverySummary } from './recovery';
 import { formatReportTimestamp } from './school-clock';
 
 const fields = `id, course_id AS "courseId",course_code AS "courseCode",course_name AS "courseName",period,education_level AS "educationLevel",student_count AS "studentCount",sha256,closed_at AS "closedAt",school_year AS "schoolYear",archive_type AS "archiveType",version,previous_archive_id AS "previousArchiveId",source_revision::text AS "sourceRevision",created_by AS "createdBy", integrity_signature AS "integritySignature"`;
@@ -225,6 +225,15 @@ export async function assemble(
             completivo: r.completivoFinal,
             extraordinario: r.extraordinarioFinal,
             attendance: r.attendancePercent,
+            ...(r.nearPassing?.choice === 'raised'
+              ? {
+                  raised: {
+                    stage: r.nearPassing.stage,
+                    exact: r.nearPassing.exact,
+                    decidedAt: r.nearPassing.decidedAt!,
+                  },
+                }
+              : {}),
           }
         : {}),
     };
@@ -362,6 +371,17 @@ export async function assemble(
         ' |',
     );
   }
+  const raised = rows.flatMap((r) => (r.raised ? [{ ...r, raised: r.raised }] : []));
+  if (raised.length)
+    lines.push(
+      '',
+      '## Notas elevadas por decisión del docente',
+      '',
+      ...raised.map(
+        (r) =>
+          `- ${r.student.number} · ${cell(r.student.name)}: terminó ${FINAL_STAGE_LABELS[r.raised.stage]} con ${r.raised.exact} y su nota final quedó en ${recovery.passingScore}. Decidido el ${formatReportTimestamp(new Date(r.raised.decidedAt))}.`,
+      ),
+    );
   if (recorded.length)
     lines.push(
       '',

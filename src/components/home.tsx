@@ -14,7 +14,9 @@ import {
 import type { Bootstrap, Course, HomeScheduleOverview, TeacherTimetable } from '@/lib/model';
 import { formatDate, useRemote } from '@/lib/client';
 import { getEducationLevelSpec } from '@/lib/minerd';
+import { yearEnded, type NearPassingStudent } from '@/lib/recovery';
 import EarlyWarningPanel from './early-warning';
+import NearPassingPanel from './near-passing';
 import OverdueActivitiesPanel from './overdue-activities';
 import OnboardingChecklist from './onboarding-checklist';
 import type { View } from './app-views';
@@ -36,6 +38,18 @@ export default function Home({
 }) {
   const timetable = useRemote<TeacherTimetable>('teacher-timetable');
   const overview = useRemote<HomeScheduleOverview>('home-schedule-overview');
+  // Las notas finales se calculan cuando el año ya terminó en algún curso que sigue abierto.
+  const finalsReady = data.courses.some(
+    ({ closedPeriods = [] }) =>
+      !closedPeriods.includes('ANUAL') && yearEnded(closedPeriods, data.plans, data.today),
+  );
+  const decisions = useRemote<NearPassingStudent[]>(
+    'pending-final-decisions',
+    {},
+    finalsReady,
+    undefined,
+    true,
+  );
   const [schoolClock, setSchoolClock] = useState<{ date: string; time: string } | null>(null);
   useEffect(() => {
     const updateClock = () => {
@@ -296,6 +310,13 @@ export default function Home({
           </div>
         </section>
       )}
+      <NearPassingPanel
+        students={decisions.data ?? []}
+        showCourse
+        visible={4}
+        onDecided={(changed) => (changed ? decisions.refresh() : undefined)}
+        onOpenStudent={onOpenStudent}
+      />
       <OverdueActivitiesPanel data={data} onGradeActivity={onGradeActivity} onReload={onReload} />
       <EarlyWarningPanel
         today={data.today}

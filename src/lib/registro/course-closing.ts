@@ -15,6 +15,7 @@ import type { DBAdapter } from '../db';
 import { AppError, type CourseClosingArchive } from '../model';
 import { payloadHash } from '../engine';
 import { str } from '../values';
+import { nearPassingStudents } from '../recovery';
 import { auditCourseMinerdCompliance, type MinerdComplianceIssue } from '../minerd-compliance';
 import { parse, uid } from './shared';
 import type { RegistroService } from '../service';
@@ -25,9 +26,13 @@ function closingWarnings(issues: MinerdComplianceIssue[], period: string) {
     .filter(
       (issue) =>
         issue.severity !== 'info' &&
-        // Los períodos sin nota ya se cuentan como pendientes en la misma revisión.
+        // Los períodos sin nota ya se cuentan como pendientes en la misma revisión, y las notas
+        // finales a un paso del mínimo se muestran aparte, con sus dos opciones.
         issue.code !== 'PENDING_PERIOD_GRADES' &&
-        (period === 'ANUAL' || issue.period === period || !issue.studentId),
+        issue.code !== 'BORDERLINE_FINAL_SCORE' &&
+        (period === 'ANUAL'
+          ? issue.code !== 'BORDERLINE_PERIOD_SCORE'
+          : issue.period === period || !issue.studentId),
     )
     .map((issue) => issue.message);
 }
@@ -220,6 +225,8 @@ export async function prepareClosing(
           pending: 0,
           active: 0,
           previewHash: cached.sha256,
+          warnings: [],
+          nearPassing: [],
         };
     }
     const reader = service.within(tx);
@@ -283,6 +290,7 @@ export async function prepareClosing(
       previewHash,
       // Avisan, no impiden cerrar: la decisión es del docente.
       warnings: backup ? [] : closingWarnings(issues, v.period),
+      nearPassing: v.period === 'ANUAL' ? nearPassingStudents(results) : [],
     };
   });
 }

@@ -230,6 +230,14 @@ const recovery = {
 };
 
 /**
+ * Acciones que con lo propio pasan todas las comprobaciones y se detienen en la última, porque el año
+ * de estos datos no está completo. El caso que sí guarda está en `near-passing.test.ts`.
+ */
+export const EXPECTED_CONFLICT: Record<string, string> = {
+  'decide-final-grade': 'FINAL_GRADE_CHANGED',
+};
+
+/**
  * Una entrada válida por cada acción que recibe el ID de algo. `d` es el dueño de esos ID y `me`,
  * quien envía la solicitud: con `d === me` la acción debe funcionar; con otro dueño, rechazarse.
  */
@@ -279,6 +287,13 @@ export function posts(db: DBAdapter, d: Dataset, me: Dataset): Record<string, ()
       rows: rows.map((student) => ({ studentId: student.id, score: 7 })),
     }),
     'save-recoveries': () => ({ courseId, rows: [{ studentId: ana!.id, ...recovery }] }),
+    'decide-final-grade': () => ({
+      courseId,
+      studentId: ana!.id,
+      stage: 'CF',
+      exact: 69.5,
+      choice: 'raised',
+    }),
     activity: () => ({
       requestId: randomUUID(),
       courseId,
@@ -557,6 +572,11 @@ export function mixtures(db: DBAdapter, mine: Dataset, other: Dataset) {
         ...(await base('save-recoveries')),
         rows: [{ studentId: stranger!.id, ...recovery }],
       }),
+    ],
+    [
+      'decide-final-grade',
+      'estudiante ajeno',
+      async () => ({ ...(await base('decide-final-grade')), studentId: stranger!.id }),
     ],
     [
       'save-student-followup',

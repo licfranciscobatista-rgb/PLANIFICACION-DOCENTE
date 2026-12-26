@@ -73,7 +73,15 @@ test('la hoja de carga dice lo mismo que la sábana anual, en enteros y exacto',
     annualSummary.rows.forEach((expected, index) => {
       const row = table[index + 1]!;
       const at = (name: string) => row.get(column.get(name)!) || null;
-      const whole = (value: number | null) => (value === null ? null : String(Math.round(value)));
+      const { passingScore } = annualSummary;
+      const whole = (value: number | null) =>
+        value === null
+          ? null
+          : String(
+              value < passingScore && Math.round(value) >= passingScore
+                ? Math.floor(value)
+                : Math.round(value),
+            );
       const text = (value: unknown) => (value === null ? null : String(value));
       assert.equal(at('Estudiante'), expected.student.name);
       assert.equal(text(at('CF')), whole(expected.annualAverage));
@@ -88,13 +96,16 @@ test('la hoja de carga dice lo mismo que la sábana anual, en enteros y exacto',
   }
 });
 
-test('69.5 se marca para revisar: el entero llega a 70 y la nota exacta no', async () => {
+test('para digitar, 69.5 va como 69: redondear no aprueba y la hoja lo explica', async () => {
   const [course] = courses;
   const annualSummary = structuredClone(await service.annualRecovery(owner, course!.id));
   annualSummary.passingScore = 70;
-  annualSummary.rows[0]!.annualAverage = 69.5;
-  annualSummary.rows[1]!.annualAverage = 69.49;
-  annualSummary.rows[2]!.annualAverage = 70;
+  for (const [index, score] of [69.5, 69.49, 70].entries())
+    Object.assign(annualSummary.rows[index]!, {
+      annualAverage: score,
+      finalScore: score,
+      nearPassing: null,
+    });
   const { bytes } = await buildGradebookWorkbook({
     course: course!,
     teacherProfile: (await service.bootstrap(owner)).teacherProfile,
@@ -107,9 +118,10 @@ test('69.5 se marca para revisar: el entero llega a 70 y la nota exacta no', asy
   const names = [...rows[0]!];
   const at = (row: number, name: string) =>
     rows[row]!.get(names.find(([, value]) => value === name)![0]);
-  assert.equal(at(1, 'CF'), '70');
-  assert.match(String(at(1, 'Revisar')), /La exacta \(69\.5\) no llega a 70; el entero sí/);
+  assert.equal(at(1, 'CF'), '69');
+  assert.match(String(at(1, 'Revisar')), /La exacta es 69\.5: sin elevarla no va como 70/);
   assert.equal(at(2, 'CF'), '69');
+  assert.equal(at(3, 'CF'), '70');
   for (const row of [2, 3]) assert.doesNotMatch(String(at(row, 'Revisar') ?? ''), /exacta/);
 });
 

@@ -8,8 +8,10 @@ import type {
   CourseClosingArchive as Doc,
   DocumentVerification,
 } from '@/lib/model';
+import type { NearPassingStudent } from '@/lib/recovery';
 import DocumentVerifier from './document-verifier';
 import Modal from './modal';
+import NearPassingPanel from './near-passing';
 
 type Review = {
   document: Doc;
@@ -17,6 +19,7 @@ type Review = {
   pending: number;
   previewHash: string;
   warnings: string[];
+  nearPassing: NearPassingStudent[];
 };
 const VISIBLE_WARNINGS = 6;
 type Impact = {
@@ -299,6 +302,7 @@ export function LifecycleActions({
       void run(async () => setImpact(await apiGet<Impact>('deletion-info', { courseId })));
     if (m === 'backup') void run(openBackup);
   }
+  const preview = async () => setReview(await apiPost<Review>('preview-closing', payload));
   async function openBackup() {
     const a = await apiPost<Doc>('generate-closing-archive', { courseId, period: 'RESPALDO' });
     setDoc(await apiGet<Doc>('closing-document', { id: a.id }));
@@ -429,12 +433,10 @@ export function LifecycleActions({
                     <button
                       className="button secondary"
                       disabled={busy || (reissue && reason.trim().length < 5)}
-                      onClick={() =>
-                        run(async () => {
-                          setReview(null);
-                          setReview(await apiPost<Review>('preview-closing', payload));
-                        })
-                      }
+                      onClick={() => {
+                        setReview(null);
+                        void run(preview);
+                      }}
                     >
                       Revisar antes de cerrar
                     </button>
@@ -479,6 +481,11 @@ export function LifecycleActions({
                           )}
                         </div>
                       )}
+                      {/* La decisión cambia el acta: se vuelve a preparar para confirmar la correcta. */}
+                      <NearPassingPanel
+                        students={review.nearPassing}
+                        onDecided={() => run(preview)}
+                      />
                       <pre
                         className="cycle-text"
                         tabIndex={0}
