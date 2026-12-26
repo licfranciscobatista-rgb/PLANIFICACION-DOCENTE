@@ -147,6 +147,11 @@ function preferredSourceIndicator(
 function criterionMaximumPoints(item: Pick<SelectedCriterionDraft, 'levels' | 'weight'>) {
   return Math.max(0, ...item.levels.map((level) => level.points)) * (item.weight || 0);
 }
+/** «los 12 puntos» o «el punto». */
+function thePoints(value: number) {
+  return value === 1 ? 'el punto' : `los ${pointText(value)} puntos`;
+}
+
 function pointText(value: number) {
   return (Math.round((value + Number.EPSILON) * 100) / 100)
     .toFixed(2)
@@ -271,7 +276,7 @@ function instrumentCriteriaProblem(
       return 'Cada criterio debe tener las opciones No logrado y Logrado.';
     const assigned = criteria.reduce((sum, item) => sum + criterionMaximumPoints(item), 0);
     if (Math.round(assigned * 100) / 100 !== Math.round(maximum * 100) / 100)
-      return `Asigna los ${pointText(maximum)} puntos de la actividad entre los criterios. Ahora suman ${pointText(assigned)}.`;
+      return `Asigna ${thePoints(maximum)} de la actividad entre los criterios. Ahora suman ${pointText(assigned)}.`;
     return null;
   }
   if (criteria.length !== 1) return 'La escala de valoración usa una sola escala por actividad.';
@@ -397,14 +402,14 @@ function AlternativeInstrumentEditor({
             <p>
               {mode === 'checklist'
                 ? 'Asigna puntos a cada criterio. Al calificar, cada uno se marca como logrado o no logrado.'
-                : `Configura de 2 a 6 niveles; el resultado se convierte al máximo de ${pointText(maximum)} puntos de la actividad.`}
+                : `Configura de 2 a 6 niveles; el resultado se convierte al máximo de ${pointText(maximum)} ${pluralWord(maximum, 'punto')} de la actividad.`}
             </p>
           </div>
         </div>
         {mode === 'checklist' && (
           <strong>
             {pointText(criteria.reduce((sum, item) => sum + criterionMaximumPoints(item), 0))} /{' '}
-            {pointText(maximum)} puntos
+            {pointText(maximum)} {pluralWord(maximum, 'punto')}
           </strong>
         )}
       </div>
@@ -505,7 +510,7 @@ function AlternativeInstrumentEditor({
             </div>
             <p className="scale-preview">
               {SCALE_PRESETS.find((preset) => usesPreset(criterion.levels, preset))?.hint} Con{' '}
-              {pointText(maximum)} puntos:{' '}
+              {pointText(maximum)} {pluralWord(maximum, 'punto')}:{' '}
               {[...criterion.levels]
                 .reverse()
                 .map(
@@ -2273,7 +2278,8 @@ function SequenceSection({
               </span>
             )}
             <span>
-              <strong>{draft.activities.length}</strong> actividades detectadas
+              <strong>{draft.activities.length}</strong>{' '}
+              {pluralWord(draft.activities.length, 'actividad detectada', 'actividades detectadas')}
             </span>
             <button type="button" className="text-button" onClick={() => setMode('start')}>
               Cambiar origen
@@ -2697,13 +2703,20 @@ function IndicatorsSection({
                         </div>
                         <div className="indicator-usage-counts">
                           <span>
-                            <strong>{summary.assignments.size}</strong> evaluaciones
+                            <strong>{summary.assignments.size}</strong>{' '}
+                            {pluralWord(summary.assignments.size, 'evaluación', 'evaluaciones')}
                           </span>
                           <span>
-                            <strong>{courseCount}</strong> cursos con notas
+                            <strong>{courseCount}</strong> {pluralWord(courseCount, 'curso')} con
+                            notas
                           </span>
                           <span>
-                            <strong>{gradedCount}</strong> estudiantes calificados
+                            <strong>{gradedCount}</strong>{' '}
+                            {pluralWord(
+                              gradedCount,
+                              'estudiante calificado',
+                              'estudiantes calificados',
+                            )}
                           </span>
                         </div>
                       </div>
@@ -2793,7 +2806,7 @@ function AssessmentSourcePreview({ instrument }: { instrument: SourceAssessmentI
       <summary>
         Instrumento fuente. Anexo {instrument.annexNumber}, {kindLabel}
         {instrument.maxPoints !== null
-          ? `, ${instrument.maxPoints} puntos`
+          ? `, ${plural(instrument.maxPoints, 'punto')}`
           : instrument.scored
             ? ', evaluación final'
             : ', diagnóstico sin ponderación'}
@@ -3643,7 +3656,7 @@ function ActivityDrawer({
         : incompleteCriterion
           ? 'Cada criterio necesita un nombre y valores de nivel crecientes.'
           : Math.round(criteriaValueTotal * 100) / 100 !== Math.round(max * 100) / 100
-            ? `Distribuye los ${max} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
+            ? `Distribuye ${thePoints(max)} entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
             : !effectiveAllocations.length ||
                 Math.round(effectiveAllocationTotal * 100) / 100 !== Math.round(max * 100) / 100
               ? 'Revisa la distribución de puntos por indicador.'
@@ -4199,7 +4212,7 @@ function ActivityDrawer({
                     </div>
                   </div>
                   <strong>
-                    {pointText(criteriaValueTotal)} / {pointText(max)} puntos
+                    {pointText(criteriaValueTotal)} / {pointText(max)} {pluralWord(max, 'punto')}
                   </strong>
                 </div>
                 {linkedSequence?.assessmentInstrument && (
@@ -4295,7 +4308,7 @@ function ActivityDrawer({
                     <strong>{plural(activeCriteria.length, 'criterio incluido', 'criterios incluidos')}</strong>
                     <small>
                       Al calificar solo aparecerán los criterios de esta matriz. La suma termina en{' '}
-                      {max} puntos.
+                      {plural(max, 'punto')}.
                     </small>
                   </div>
                   <div className="activity-design-criterion-actions">
@@ -4409,7 +4422,7 @@ function ActivityDrawer({
                               <small>
                                 {activeCriteria.length === 1
                                   ? 'Recibe el total'
-                                  : `De ${max} puntos`}
+                                  : `De ${plural(max, 'punto')}`}
                               </small>
                             </label>
                             <button
@@ -4732,7 +4745,7 @@ function ActivityList({
                             ? 'Criterios elegidos, valoración pendiente'
                             : 'Valoración pendiente'}
                     </span>
-                    <small>Máximo {activity.maxPoints} puntos</small>
+                    <small>Máximo {plural(activity.maxPoints, 'punto')}</small>
                   </td>
                   <td>
                     {activity.scoringMode === 'points' && !activity.indicatorPoints.length ? (
@@ -4867,7 +4880,7 @@ function ActivityList({
                     </span>
                     <small>
                       {plannedPoints !== null && plannedPoints !== undefined
-                        ? `Valor previsto ${plannedPoints} puntos`
+                        ? `Valor previsto ${plural(plannedPoints, 'punto')}`
                         : 'Define el valor al preparar'}
                     </small>
                   </td>
@@ -5322,7 +5335,7 @@ function EvaluationDrawer({
                     : criterionValueEditPending
                       ? 'Confirma el valor de puntos del criterio antes de guardar.'
                       : !criterionValuesMatch
-                        ? `Asigna los ${activity.maxPoints} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
+                        ? `Asigna ${thePoints(activity.maxPoints)} entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
                         : !allocationsValid
                           ? 'Revisa los valores de los criterios para completar la distribución de la actividad.'
                           : null;
@@ -5346,7 +5359,7 @@ function EvaluationDrawer({
         <div className="drawer-heading">
           <div>
             <p className="eyebrow">
-              Valoración de {courseCode.toUpperCase()}, máximo {activity.maxPoints} puntos
+              Valoración de {courseCode.toUpperCase()}, máximo {plural(activity.maxPoints, 'punto')}
             </p>
             <h2 id="evaluation-title">{activity.title}</h2>
             <p className="muted">
@@ -5383,7 +5396,8 @@ function EvaluationDrawer({
                 {matchingSequence.plannedPoints !== null &&
                   matchingSequence.plannedPoints !== undefined && (
                     <p>
-                      <strong>Ponderación fuente:</strong> {matchingSequence.plannedPoints} puntos
+                      <strong>Ponderación fuente:</strong>{' '}
+                      {plural(matchingSequence.plannedPoints, 'punto')}
                     </p>
                   )}
                 {matchingSequence.plannedPercent !== null &&
@@ -5439,7 +5453,7 @@ function EvaluationDrawer({
                 <strong>{METHOD_LABELS[method]}</strong>
                 <span>
                   {method === 'points'
-                    ? `Escribes la nota de cada estudiante sobre ${activity.maxPoints} puntos.`
+                    ? `Escribes la nota de cada estudiante sobre ${plural(activity.maxPoints, 'punto')}.`
                     : method === 'rubric'
                       ? 'Evalúas criterios con niveles y los vinculas a competencias.'
                       : method === 'checklist'

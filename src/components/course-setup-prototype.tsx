@@ -2163,7 +2163,7 @@ function ActivityGradeWorkspace({
           <p>
             {course.name} ·{' '}
             {ACTIVITY_CATEGORIES.find((category) => category.key === activity.category)?.label} ·
-            máximo {activity.maxPoints} puntos
+            máximo {plural(activity.maxPoints, 'punto')}
           </p>
         </div>
         <button type="button" className="course-prototype-back-link" onClick={onBack}>

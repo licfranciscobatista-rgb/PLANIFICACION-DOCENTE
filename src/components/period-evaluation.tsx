@@ -11,7 +11,7 @@ import type {
   PeriodSheetView,
 } from '@/lib/model';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
-import { plural } from './plural';
+import { plural, pluralWord } from './plural';
 
 const fmt = (value: number | null | undefined) =>
   value == null ? '—' : new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 }).format(value);
@@ -454,7 +454,7 @@ function SheetEditor({
         <div className="notice">
           Esta nota reemplaza solo {labels[captureType].toLowerCase()} dentro de los 15 puntos.
           El resto de la valoración diaria sigue calculándose desde Asistencia. Aporte máximo:{' '}
-          {fmt(dimensionMax)} puntos.
+          {fmt(dimensionMax)} {pluralWord(dimensionMax ?? 0, 'punto')}.
         </div>
       ) : (
         <div className="notice">
@@ -911,7 +911,7 @@ function SheetEditor({
                                 ? plural(pending, 'pendiente')
                                 : complete
                                   ? ''
-                                  : `Faltan ${fmt((category?.weight ?? 0) - rawPossible)} puntos por distribuir`}
+                                  : `${pluralWord((category?.weight ?? 0) - rawPossible, 'Falta', 'Faltan')} ${fmt((category?.weight ?? 0) - rawPossible)} ${pluralWord((category?.weight ?? 0) - rawPossible, 'punto')} por distribuir`}
                           </small>
                         </td>
                         <td>

@@ -261,7 +261,7 @@ export function RosterWorkbookImportPanel({
                       <span>{plural(item.rows.length, 'estudiante')}</span>
                       <small>
                         {stats
-                          ? `${stats.added} nuevas, ${stats.updated} actualizaciones, ${stats.retained} anteriores conservados`
+                          ? `${plural(stats.added, 'nueva')}, ${plural(stats.updated, 'actualización', 'actualizaciones')}, ${plural(stats.retained, 'anterior conservado', 'anteriores conservados')}`
                           : 'Curso no encontrado'}
                       </small>
                     </summary>

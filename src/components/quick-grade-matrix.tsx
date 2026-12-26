@@ -544,8 +544,12 @@ export function QuickGradeMatrix({
                 {remote.data.batches.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title || 'Sin título'}:{' '}
-                    {item.columns.filter((column) => !column.activityId).length} renglones sin
-                    actividad vinculada
+                    {plural(
+                      item.columns.filter((column) => !column.activityId).length,
+                      'renglón',
+                      'renglones',
+                    )}{' '}
+                    sin actividad vinculada
                   </option>
                 ))}
               </select>
@@ -1127,7 +1131,8 @@ export function QuickGradeMatrix({
                                       : `Pendiente, ${fmt(part.points)} / 25`}
                                   </strong>
                                   <small>
-                                    {part.entered}/{part.columns.length} renglones
+                                    {part.entered}/
+                                    {plural(part.columns.length, 'renglón', 'renglones')}
                                     {part.raw > 25 ? ', máximo oficial aplicado' : ''}
                                   </small>
                                 </td>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { plural } from './plural';
 import {
   AlertTriangle,
   BookOpenCheck,
@@ -209,7 +210,7 @@ export default function ReteachingInsightsPanel({ report, input }: ReteachingIns
                   </strong>{' '}
                   — Nota: {st.averageScore} · Asistencia: {st.attendancePercent}%
                   {st.unresolvedIncidents > 0
-                    ? ` · ${st.unresolvedIncidents} seguimiento(s) abierto(s)`
+                    ? ` · ${plural(st.unresolvedIncidents, 'seguimiento abierto', 'seguimientos abiertos')}`
                     : ''}
                 </li>
               ))}

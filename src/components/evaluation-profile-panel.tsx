@@ -4,6 +4,7 @@ import { Check, LoaderCircle, Save } from 'lucide-react';
 import { apiPost, errorText } from '@/lib/client';
 import type { ScoringMethod } from '@/lib/model';
 import { EVIDENCE_LABELS, LEVEL_BANDS, PERIOD_GRADE_LABELS } from '@/lib/profile-grade';
+import { plural, pluralWord } from './plural';
 import {
   EVALUATION_PROFILE_PRESETS,
   METHOD_LABELS,
@@ -348,7 +349,7 @@ export function EvaluationProfilePanel({
             <strong>
               {preview.changed === 0
                 ? `Ninguna nota de ${preview.period} cambia con este perfil.`
-                : `Cambian ${preview.changed} de ${preview.students} notas de ${preview.period}.`}
+                : `${pluralWord(preview.changed, 'Cambia', 'Cambian')} ${preview.changed} de ${plural(preview.students, 'nota')} de ${preview.period}.`}
             </strong>
             {preview.largest.length > 0 && (
               <ul>

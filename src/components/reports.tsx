@@ -18,7 +18,7 @@ import { downloadJson, useRemote } from '@/lib/client';
 import type { Course, CourseCompetencySummary, EvaluationPlan, StudentReport } from '@/lib/model';
 import { EVIDENCE_LABELS, PERIOD_GRADE_LABELS, profileChangesGrade } from '@/lib/profile-grade';
 import { useEvaluationProfile } from './evaluation-profile-context';
-import { plural } from './plural';
+import { plural, pluralWord } from './plural';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number | null) =>
@@ -642,7 +642,7 @@ function StudentReportPanel({
             <p className="muted">
               {partMode
                 ? 'Este seguimiento diario se conserva como respaldo y no se suma a las cuatro partes oficiales.'
-                : `Esta categoría aporta hasta ${formatNumber(dailyCategory?.weight ?? 0)} puntos al período. Cada porcentaje distribuye ese máximo; el aporte mostrado suma las valoraciones diarias de clases impartidas.`}
+                : `Esta categoría aporta hasta ${formatNumber(dailyCategory?.weight ?? 0)} ${pluralWord(dailyCategory?.weight ?? 0, 'punto')} al período. Cada porcentaje distribuye ese máximo; el aporte mostrado suma las valoraciones diarias de clases impartidas.`}
             </p>
             {dailyCategory?.dailyBreakdown && (
               <div

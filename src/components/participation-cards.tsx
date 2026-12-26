@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { plural } from './plural';
 import { Minus, Plus, Save } from 'lucide-react';
 import { errorText, formatDate, useRemote } from '@/lib/client';
 import { saveCapture, useWithPending } from '@/lib/capture-queue';
@@ -275,8 +276,11 @@ export default function ParticipationCards({
         <fieldset className="bare-fieldset" disabled={Boolean(locked)}>
           <div className="participation-toolbar">
             <span>
-              <strong>{rated}</strong> de {eligible.length} estudiantes valorados
-              {others > 0 ? `, ${others} ausentes o con excusa no se valoran` : ''}
+              <strong>{rated}</strong> de{' '}
+              {plural(eligible.length, 'estudiante valorado', 'estudiantes valorados')}
+              {others > 0
+                ? `, ${plural(others, 'ausente o con excusa no se valora', 'ausentes o con excusa no se valoran')}`
+                : ''}
             </span>
             <div>
               <button type="button" className="button secondary" onClick={fillAll}>

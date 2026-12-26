@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { CalendarClock, ClipboardCheck, Hourglass, Search, TriangleAlert } from 'lucide-react';
 import { activityCategoryLabel, activityDateLabel } from '@/lib/activity-labels';
 import type { Activity, Course } from '@/lib/model';
+import { plural } from './plural';
 
 type Column = 'prepare' | 'scheduled' | 'grading' | 'done';
 const COLUMNS: { id: Column; label: string; hint: string }[] = [
@@ -150,7 +151,7 @@ export default function ActivityBoard({
           <span>Notas registradas</span>
           <strong>{summary.rate === null ? '—' : `${summary.rate}%`}</strong>
           <small>
-            {summary.graded} de {summary.expected} notas esperadas
+            {summary.graded} de {plural(summary.expected, 'nota esperada', 'notas esperadas')}
           </small>
           {summary.rate !== null && (
             <span className="stats-bar-track" aria-hidden="true">
@@ -211,8 +212,8 @@ export default function ActivityBoard({
                     </div>
                     <strong>{activity.title}</strong>
                     <small>
-                      {activityDateLabel(activity.date)}, {activity.period}, {activity.maxPoints}{' '}
-                      puntos
+                      {activityDateLabel(activity.date)}, {activity.period},{' '}
+                      {plural(activity.maxPoints, 'punto')}
                     </small>
                     {column.id !== 'prepare' && students > 0 && (
                       <div className="screen-progress">

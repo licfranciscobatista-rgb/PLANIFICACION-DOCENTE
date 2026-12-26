@@ -10,6 +10,7 @@ import {
   type PartEditorColumn,
   type PartSheet,
 } from '@/lib/part-grade-editor';
+import { pluralWord } from './plural';
 
 const CATEGORY_NAMES: Record<string, string> = {
   exam: 'Examen',
@@ -155,8 +156,9 @@ export default function PartActivityAssign({
           </label>
           {!options.length && (
             <p className="part-grade-hint">
-              No hay actividades de {fmt.format(column.maxPoints)} puntos sin notas en {courseCode},{' '}
-              {period}. Puedes crearla ahora.
+              No hay actividades de {fmt.format(column.maxPoints)}{' '}
+              {pluralWord(column.maxPoints, 'punto')} sin notas en {courseCode}, {period}. Puedes
+              crearla ahora.
             </p>
           )}
         </fieldset>
