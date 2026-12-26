@@ -26,13 +26,15 @@ import {
  * vive en la misma base. Cada acción se prueba primero con lo propio, para saber que la solicitud
  * es válida, y después con los ID de la otra cuenta.
  */
+// Render ejecuta esta suite al publicar. Allí la demo está prohibida y APP_URL es el sitio real.
+for (const name of ['DATABASE_URL', 'RENDER', 'RENDER_SERVICE_ID', 'APP_URL'])
+  delete process.env[name];
 const root = path.join(os.tmpdir(), `registro-aislamiento-${randomUUID()}`);
 process.env.DEMO_MODE = 'true';
 process.env.DEMO_DATABASE_ROOT = root;
 process.env.DEMO_DATABASE_PATH = 'pruebas';
 process.env.DEMO_SEED_ROSTER = 'false';
 process.env.DEMO_TODAY = '2026-11-20';
-delete process.env.DATABASE_URL;
 
 let db: DBAdapter;
 let mine: Dataset;
