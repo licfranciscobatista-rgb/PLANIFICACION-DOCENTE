@@ -318,7 +318,10 @@ function SheetEditor({
     setError('');
     setMessage('');
     try {
-      const saved = await apiPost<PeriodSheetPlan>('period-sheet-plan', value);
+      const saved = await apiPost<PeriodSheetPlan>('period-sheet-plan', {
+        ...value,
+        courseId: data.courseId || undefined,
+      });
       const next = Object.fromEntries(
         data.rows.map((row) => [
           row.student.id,

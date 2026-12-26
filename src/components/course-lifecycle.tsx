@@ -1,8 +1,7 @@
 'use client';
-import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Archive, CalendarDays, Download, FileCheck2, FileText, X } from 'lucide-react';
-import { apiGet, apiPost, errorText } from '@/lib/client';
+import { useState } from 'react';
+import { Archive, CalendarDays, Download, FileCheck2, FileText } from 'lucide-react';
+import { apiGet, apiPost, errorText, useRemote } from '@/lib/client';
 import type {
   Course,
   ClosingMetadata,
@@ -10,6 +9,7 @@ import type {
   DocumentVerification,
 } from '@/lib/model';
 import DocumentVerifier from './document-verifier';
+import Modal from './modal';
 
 type Review = { document: Doc; active: number; pending: number; previewHash: string };
 type Impact = {
@@ -23,7 +23,11 @@ const stamp = (a: ClosingMetadata) =>
 const title = (a: ClosingMetadata) =>
   a.courseCode +
   ' · ' +
-  (a.archiveType === 'backup' ? 'Respaldo preventivo' : a.period) +
+  (a.archiveType === 'backup'
+    ? 'Respaldo preventivo'
+    : a.archiveType === 'handover'
+      ? 'Entrega parcial'
+      : a.period) +
   ' · v' +
   a.version;
 const nameOf = (a: ClosingMetadata) =>
@@ -39,50 +43,6 @@ const download = (blob: Blob, name: string) => {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 };
-function Modal({
-  title,
-  close,
-  busy,
-  children,
-}: {
-  title: string;
-  close: () => void;
-  busy: boolean;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return createPortal(
-    <dialog
-      className="cycle-dialog"
-      aria-label={title}
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-    >
-      <div className="cycle-row">
-        <h2>{title}</h2>
-        <button
-          type="button"
-          className="button secondary compact"
-          disabled={busy}
-          onClick={close}
-          aria-label="Cerrar ventana"
-        >
-          <X size={17} />
-        </button>
-      </div>
-      {children}
-    </dialog>,
-    document.body,
-  );
-}
 export function YearPicker({ year, years }: { year: string; years: string[] }) {
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
@@ -164,6 +124,15 @@ function Verified({ doc }: { doc: Doc }) {
         {doc.integritySignature?.startsWith('hmac:') ? ' · HMAC verificado' : ''}
       </p>
     </>
+  );
+}
+/** Abre un acta por su identificador, ya comprobada por el servidor. */
+export function DocumentDialog({ id, close }: { id: string; close: () => void }) {
+  const { data, error } = useRemote<Doc>('closing-document', { id });
+  return (
+    <Modal title={data ? title(data) : 'Acta'} close={close}>
+      {data ? <Verified doc={data} /> : <p role="status">{error || 'Abriendo el acta…'}</p>}
+    </Modal>
   );
 }
 export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; year: string }) {

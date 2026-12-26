@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock3, CopyCheck, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
-import { apiGet, apiPost, errorText } from '@/lib/client';
+import { apiGet, apiPost, errorText, useRemote } from '@/lib/client';
 import {
   EDUCATION_LEVEL_KEYS,
   EDUCATION_LEVEL_SPECS,
   getEducationLevelSpec,
   type EducationLevelKey,
 } from '@/lib/minerd';
-import type { ClosingMetadata, Course, RecyclableCourse } from '@/lib/model';
+import type { ClosingMetadata, Course, CourseHandovers, RecyclableCourse } from '@/lib/model';
+import CourseHandoverPanel from '@/components/course-handover';
 import { DocumentList, LifecycleActions, YearPicker } from '@/components/course-lifecycle';
 
 export default function CoursesAdvancedPanel({
@@ -32,7 +33,7 @@ export default function CoursesAdvancedPanel({
   endDate: string;
   year: string;
   schoolYears: string[];
-  onReload: () => void;
+  onReload: () => Promise<void>;
   onBackToSimple: () => void;
 }) {
   const [recyclable, setRecyclable] = useState<RecyclableCourse[]>([]);
@@ -48,6 +49,12 @@ export default function CoursesAdvancedPanel({
   const [recycleBusy, setRecycleBusy] = useState(false);
   const [recycleError, setRecycleError] = useState('');
   const [recycleSuccess, setRecycleSuccess] = useState('');
+  const handovers = useRemote<CourseHandovers>('handovers');
+  const inHandover = new Set(
+    (handovers.data?.outgoing ?? [])
+      .filter((item) => item.status !== 'entregado')
+      .map((item) => item.courseId),
+  );
 
   async function loadRecyclable() {
     setLoadingRecyclable(true);
@@ -169,6 +176,13 @@ export default function CoursesAdvancedPanel({
       </div>
 
       <YearPicker year={year} years={schoolYears} />
+      <CourseHandoverPanel
+        courses={courses}
+        handovers={handovers.data}
+        onChange={async () => {
+          await Promise.all([handovers.refresh(), onReload()]);
+        }}
+      />
 
       {inactiveCourses.length > 0 && (
         <section className="panel">
@@ -429,16 +443,24 @@ export default function CoursesAdvancedPanel({
               <article key={course.id} className="course-overview-card is-archived">
                 <div className="course-overview-head">
                   <span className="course-code-badge">{course.code}</span>
-                  <span className="pill-badge">Solo lectura</span>
+                  <span className="pill-badge">
+                    {inHandover.has(course.id) ? 'En entrega' : 'Solo lectura'}
+                  </span>
                 </div>
                 <h3>{course.name}</h3>
-                <p className="muted-copy">{year} · Archivado</p>
-                <LifecycleActions
-                  course={course}
-                  activePeriod={activePeriod}
-                  reload={onReload}
-                  entries={closingArchives}
-                />
+                <p className="muted-copy">
+                  {inHandover.has(course.id)
+                    ? 'Espera a que el otro docente lo reciba. Puedes cancelarlo arriba.'
+                    : `${year} · Archivado`}
+                </p>
+                {!inHandover.has(course.id) && (
+                  <LifecycleActions
+                    course={course}
+                    activePeriod={activePeriod}
+                    reload={onReload}
+                    entries={closingArchives}
+                  />
+                )}
               </article>
             ))}
           </div>

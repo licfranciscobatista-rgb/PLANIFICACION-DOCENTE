@@ -11,6 +11,8 @@ export interface ClosedRules {
   plan: EvaluationPlan | null;
   sheet: PeriodSheetPlan | null;
   profile: EvaluationProfileConfig | null;
+  /** Vinieron con un curso recibido: rigen también mientras el período sigue abierto. */
+  inherited: boolean;
 }
 
 const parsed = <T>(value: unknown): T | null =>
@@ -21,7 +23,7 @@ const parsed = <T>(value: unknown): T | null =>
 /** Por período; la clave `ANUAL` existe cuando el curso cerró el año completo. */
 export async function readClosedRules(db: DBAdapter, owner: string, courseId: string) {
   const { rows } = await db.query<Record<string, unknown>>(
-    'SELECT period,plan,sheet,profile FROM course_closed_rules WHERE owner_id=$1 AND course_id=$2',
+    'SELECT period,plan,sheet,profile,inherited FROM course_closed_rules WHERE owner_id=$1 AND course_id=$2',
     [owner, courseId],
   );
   return new Map<string, ClosedRules>(
@@ -31,6 +33,7 @@ export async function readClosedRules(db: DBAdapter, owner: string, courseId: st
         plan: parsed<EvaluationPlan>(row.plan),
         sheet: parsed<PeriodSheetPlan>(row.sheet),
         profile: parsed<EvaluationProfileConfig>(row.profile),
+        inherited: Boolean(row.inherited),
       },
     ]),
   );
@@ -66,7 +69,7 @@ export async function freezeRules(
     );
 }
 
-/** Al reabrir, el período vuelve a seguir las reglas vigentes. */
+/** Al reabrir, el período vuelve a seguir las reglas vigentes, salvo que vinieran con el curso. */
 export async function releaseRules(
   tx: DBAdapter,
   owner: string,
@@ -74,7 +77,7 @@ export async function releaseRules(
   stillClosed: string[],
 ) {
   await tx.query(
-    'DELETE FROM course_closed_rules WHERE owner_id=$1 AND course_id=$2 AND NOT period=ANY($3::text[])',
+    'DELETE FROM course_closed_rules WHERE owner_id=$1 AND course_id=$2 AND NOT period=ANY($3::text[]) AND NOT inherited',
     [owner, courseId, stillClosed],
   );
 }

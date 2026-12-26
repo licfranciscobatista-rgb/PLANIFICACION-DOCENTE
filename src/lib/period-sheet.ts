@@ -44,6 +44,8 @@ const columnSchema = z.object({
   captureKey: z.enum(['participation', 'discipline', 'exam', 'notebook']).optional(),
 });
 const planSchema = z.object({
+  /** El curso desde el que se edita: uno recibido de otro docente tiene su propio cuadro. */
+  courseId: z.string().uuid().optional(),
   period: periodSchema,
   revision: z.number().int().min(0),
   enabled: z.boolean(),
@@ -217,6 +219,43 @@ async function lockPlan(db: DBAdapter, owner: string, period: string, revision: 
     );
   return before;
 }
+/** Un curso recibido de otro docente conserva su propio cuadro en los períodos que traía. */
+async function lockReceivedSheet(
+  db: DBAdapter,
+  owner: string,
+  courseId: string,
+  period: string,
+  revision: number,
+): Promise<PeriodSheetPlan | null> {
+  const row = (
+    await db.query<{ sheet: PeriodSheetPlan | string | null; locked: boolean }>(
+      `SELECT r.sheet,c.archived OR c.closed_periods && ARRAY[$3::text,'ANUAL'] AS locked
+       FROM course_closed_rules r JOIN courses c ON c.id=r.course_id AND c.owner_id=r.owner_id
+       WHERE r.owner_id=$1 AND r.course_id=$2 AND r.period=$3 AND r.inherited FOR UPDATE OF r`,
+      [owner, courseId, period],
+    )
+  ).rows[0];
+  if (!row?.sheet) return null;
+  if (row.locked)
+    throw new AppError(409, `El período ${period} está cerrado en solo lectura.`, 'PERIOD_LOCKED');
+  const sheet: PeriodSheetPlan = typeof row.sheet === 'string' ? JSON.parse(row.sheet) : row.sheet;
+  if (sheet.revision !== revision)
+    throw new AppError(
+      409,
+      'El cuadro cambió en otra sesión. Recarga antes de guardar; tu borrador sigue visible.',
+    );
+  return sheet;
+}
+const saveReceivedSheet = (
+  db: DBAdapter,
+  owner: string,
+  courseId: string,
+  sheet: PeriodSheetPlan,
+) =>
+  db.query(
+    'UPDATE course_closed_rules SET sheet=$4::jsonb WHERE owner_id=$1 AND course_id=$2 AND period=$3',
+    [owner, courseId, sheet.period, JSON.stringify(sheet)],
+  );
 async function audit(
   db: DBAdapter,
   owner: string,
@@ -236,7 +275,7 @@ export async function savePeriodSheetPlan(
   input: unknown,
   categoryWeights: Record<string, number> = {},
 ) {
-  const value = parse(planSchema, input);
+  const { courseId, ...value } = parse(planSchema, input);
   if (new Set(value.columns.map((column) => column.id)).size !== value.columns.length)
     throw new AppError(400, 'No repitas columnas.');
   const categorized = value.columns.some((column) => Boolean(column.category));
@@ -312,7 +351,11 @@ export async function savePeriodSheetPlan(
     throw new AppError(400, 'Añade al menos una columna para calificar.');
   for (const column of value.columns) if (column.date) requireDate(column.date);
   return db.transaction(async (tx) => {
-    const before = await lockPlan(tx, owner, value.period, value.revision);
+    // Desde un curso recibido se cambia solo su cuadro, no el que comparten los demás cursos.
+    const received = courseId
+      ? await lockReceivedSheet(tx, owner, courseId, value.period, value.revision)
+      : null;
+    const before = received ?? (await lockPlan(tx, owner, value.period, value.revision));
     if (
       !value.enabled &&
       !(
@@ -328,8 +371,13 @@ export async function savePeriodSheetPlan(
       );
     const recorded = (
       await tx.query(
-        'SELECT column_id,max(score) AS maximum FROM period_scores WHERE owner_id=$1 AND period=$2 AND score IS NOT NULL GROUP BY column_id',
-        [owner, value.period],
+        // Las notas de un curso recibido pertenecen a su propio cuadro.
+        `SELECT p.column_id,max(p.score) AS maximum FROM period_scores p
+         WHERE p.owner_id=$1 AND p.period=$2 AND p.score IS NOT NULL AND ($3::uuid IS NULL OR p.course_id=$3)
+           AND ($3::uuid IS NOT NULL OR NOT EXISTS(SELECT 1 FROM course_closed_rules r
+             WHERE r.owner_id=p.owner_id AND r.course_id=p.course_id AND r.period=p.period AND r.inherited))
+         GROUP BY p.column_id`,
+        [owner, value.period, received ? courseId : null],
       )
     ).rows;
     for (const record of recorded) {
@@ -341,10 +389,12 @@ export async function savePeriodSheetPlan(
         );
     }
     const after = { ...value, revision: before.revision + 1 };
-    await tx.query(
-      'UPDATE period_score_plans SET columns=$1::jsonb,enabled=$2,revision=$3 WHERE owner_id=$4 AND period=$5',
-      [JSON.stringify(value.columns), value.enabled, after.revision, owner, value.period],
-    );
+    if (received) await saveReceivedSheet(tx, owner, courseId!, after);
+    else
+      await tx.query(
+        'UPDATE period_score_plans SET columns=$1::jsonb,enabled=$2,revision=$3 WHERE owner_id=$4 AND period=$5',
+        [JSON.stringify(value.columns), value.enabled, after.revision, owner, value.period],
+      );
     await audit(tx, owner, value.period, 'period-sheet.configured', before, after);
     return after;
   });
@@ -352,7 +402,14 @@ export async function savePeriodSheetPlan(
 export async function savePeriodSheetGrades(db: DBAdapter, owner: string, input: unknown) {
   const value = parse(gradesSchema, input);
   return db.transaction(async (tx) => {
-    const plan = await lockPlan(tx, owner, value.period, value.revision);
+    const received = await lockReceivedSheet(
+      tx,
+      owner,
+      value.courseId,
+      value.period,
+      value.revision,
+    );
+    const plan = received ?? (await lockPlan(tx, owner, value.period, value.revision));
     if (
       !(
         await tx.query('SELECT id FROM courses WHERE owner_id=$1 AND id=$2', [
@@ -408,10 +465,16 @@ export async function savePeriodSheetGrades(db: DBAdapter, owner: string, input:
         ),
       ],
     );
-    await tx.query(
-      'UPDATE period_score_plans SET revision=revision+1 WHERE owner_id=$1 AND period=$2',
-      [owner, value.period],
-    );
+    if (received)
+      await saveReceivedSheet(tx, owner, value.courseId, {
+        ...received,
+        revision: received.revision + 1,
+      });
+    else
+      await tx.query(
+        'UPDATE period_score_plans SET revision=revision+1 WHERE owner_id=$1 AND period=$2',
+        [owner, value.period],
+      );
     await audit(tx, owner, value.period, 'period-sheet.graded', old, value);
     return { revision: plan.revision + 1, savedRows: value.rows.length };
   });

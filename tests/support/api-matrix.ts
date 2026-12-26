@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { acceptHandover, createHandover } from '../../src/lib/course-handover';
 import type { DBAdapter } from '../../src/lib/db';
 import { createQuickGradeBatch } from '../../src/lib/quick-grades';
 import type { RegistroService } from '../../src/lib/service';
@@ -155,6 +156,31 @@ export async function dataset(db: DBAdapter, service: RegistroService, owner: st
   const { previewHash } = await service.prepareClosing(owner, cut, false);
   const acta = await service.generateClosingArchive(owner, { ...cut, previewHash });
   await service.archiveCourse(owner, { courseId: archived.id, archived: true });
+  // Entregas a otro docente: una por crear, una en espera y una ya recibida.
+  const [transfer, leaving, delivered] = [await course(), await course(), await course()];
+  await service.saveStudentFollowup(owner, {
+    courseId: delivered.id,
+    studentId: delivered.students[0]!.id,
+    period: 'P2',
+    entryDate: '2026-11-18',
+    kind: 'nota_docente',
+    visibility: 'docente',
+    title: `Privada ${tag}`,
+    notes: tag,
+  });
+  const receiver = { id: `${owner}-relevo`, name: 'Relevo', email: `${owner}@relevo.do` };
+  const handOver = (courseId: string) =>
+    createHandover(
+      db,
+      service,
+      owner,
+      { id: owner, name: '', email: '' },
+      { courseId, email: receiver.email, reason: `Reasignación ${tag}` },
+    );
+  const waiting = await handOver(leaving.id);
+  const done = await handOver(delivered.id);
+  await service.bootstrap(receiver.id);
+  await acceptHandover(db, service, receiver, { code: done.code });
   return {
     owner,
     tag,
@@ -176,6 +202,9 @@ export async function dataset(db: DBAdapter, service: RegistroService, owner: st
     parts,
     sheetColumn,
     acta,
+    transfer,
+    waiting,
+    done,
     competencies: (await service.specificCompetencies(owner, db, main.id)).map(
       ({ id, code, label }) => ({ id, code, label }),
     ),
@@ -324,6 +353,13 @@ export function posts(db: DBAdapter, d: Dataset, me: Dataset): Record<string, ()
       reason: 'Corregir una nota',
     }),
     'archive-course': () => ({ courseId: d.closed.id, archived: true }),
+    'create-handover': () => ({
+      courseId: d.transfer.id,
+      email: 'otra.persona@escuela.do',
+      reason: 'Reasignación',
+    }),
+    'cancel-handover': () => ({ id: d.waiting.id }),
+    'use-own-rules': () => ({ courseId }),
     'generate-closing-archive': () => ({ courseId: d.archived.id, period: 'RESPALDO' }),
     'delete-course': () => ({ courseId: d.empty.id, confirmCode: d.empty.code }),
     'specific-competencies': () => ({
@@ -478,8 +514,11 @@ export const OWN_ACCOUNT_ONLY = [
   'plan',
   'activate-plan',
 ];
-/** Comprueba un documento que la persona ya tiene; lo cubre tests/document-verifier.test.ts. */
-export const BY_CONTENT = ['verify-document'];
+/**
+ * Dependen de algo que la persona ya tiene en sus manos: un documento
+ * (tests/document-verifier.test.ts) o un código de entrega (tests/course-handover.test.ts).
+ */
+export const BY_CONTENT = ['verify-document', 'preview-handover', 'accept-handover'];
 export const ADMIN_ONLY = ['find-accounts', 'set-account-plan', 'admin-accounts'];
 
 /** Algo mío mezclado con algo de otra cuenta en la misma solicitud. */
@@ -614,6 +653,7 @@ export const reads = (d: Dataset) =>
     studentId: d.main.students[0]!.id,
     activityId: d.graded.id,
     id: d.acta.id,
+    handoverId: d.done.id,
     period: 'P2',
     date: '2026-11-10',
     block: '2',

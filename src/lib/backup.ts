@@ -38,6 +38,7 @@ const SECTIONS = {
   studentFollowups: 'student_followups',
   familyMessages: 'family_messages',
   teachingResources: 'teaching_resources',
+  courseHandovers: 'course_handovers',
   audit: 'audit_entries',
 } as const;
 
@@ -60,7 +61,8 @@ export async function exportWorkspace(tx: DBAdapter, owner: string) {
   for (const [section, table] of Object.entries(SECTIONS) as [Section, string][])
     sections[section] = (
       await tx.query<{ row: Record<string, unknown> }>(
-        `SELECT to_jsonb(t)-'owner_id' AS row FROM ${table} t WHERE owner_id=$1`,
+        // La huella del código de entrega no es un dato del registro.
+        `SELECT to_jsonb(t)-ARRAY['owner_id','code_hash'] AS row FROM ${table} t WHERE owner_id=$1`,
         [owner],
       )
     ).rows.map(({ row }) =>

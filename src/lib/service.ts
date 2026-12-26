@@ -23,6 +23,7 @@ import { z } from 'zod';
 import { exportWorkspace } from './backup';
 import { batchReader, perStudent } from './batch-reader';
 import { freezeRules, readClosedRules, releaseRules } from './closed-rules';
+import { assertNotInHandover } from './course-handover';
 import type { DBAdapter } from './db';
 import {
   defaultProfileForLevel,
@@ -963,6 +964,10 @@ export class RegistroService {
   ) {}
   private today() {
     return this.options.today?.() ?? todayInSchool();
+  }
+  /** Este mismo servicio leyendo dentro de una transacción ya abierta. */
+  readOnly(tx: DBAdapter) {
+    return new RegistroService(tx, { ...this.options, readOnly: true });
   }
   /** Este mismo servicio, de solo lectura, para recorrer la lista de un curso sin repetir consultas. */
   private forStudents(students: { id: string }[]) {
@@ -2541,6 +2546,7 @@ export class RegistroService {
       if (!existing) throw new AppError(404, 'No encontré el curso seleccionado.', 'NOT_FOUND');
       if (Boolean(existing.archived) === value.archived)
         return { courseId: value.courseId, archived: value.archived };
+      await assertNotInHandover(tx, value.courseId);
       await tx.query(
         'UPDATE courses SET archived=$1, archived_at=$2,lifecycle_revision=lifecycle_revision+1 WHERE owner_id=$3 AND id=$4',
         [value.archived, value.archived ? new Date().toISOString() : null, ownerId, value.courseId],
@@ -2691,7 +2697,7 @@ export class RegistroService {
             previewHash: cached.sha256,
           };
       }
-      const reader = new RegistroService(tx, { ...this.options, readOnly: true });
+      const reader = this.readOnly(tx);
       const teacher = await reader.teacherProfile(ownerId);
       const results = await reader.annualRecovery(ownerId, c.id);
       const bundle = await assemble(tx, ownerId, c, teacher, results, v.period, v.reason);
@@ -2768,6 +2774,7 @@ export class RegistroService {
       const { code, name } = c;
       if (value.confirmCode.toUpperCase() !== code.trim().toUpperCase())
         throw new AppError(400, 'Escribe exactamente el código del curso.', 'CONFIRM_COURSE_CODE');
+      await assertNotInHandover(tx, c.id);
       const counts = await impact(tx, ownerId, c.id);
       const blocked = retentionMessage(c, counts);
       if (blocked) throw new AppError(409, blocked);
@@ -6865,9 +6872,15 @@ export class RegistroService {
       typeof input === 'object' && input !== null && 'period' in input
         ? String((input as { period: unknown }).period)
         : '';
+    const courseId = uid.safeParse((input as { courseId?: unknown } | null)?.courseId).data;
     let categoryWeights: Record<string, number> = {};
     try {
-      const evaluationPlan = await this.planForPeriod(ownerId, period);
+      // Un curso recibido de otro docente se rige por las reglas que traía.
+      const own = courseId && (await readClosedRules(this.db, ownerId, courseId)).get(period);
+      const evaluationPlan =
+        own && own.inherited && own.plan
+          ? normalizedPlan(own.plan)
+          : await this.planForPeriod(ownerId, period);
       categoryWeights = periodSheetWeights(evaluationPlan.categories);
     } catch (error) {
       if (!(error instanceof AppError && error.status === 404)) throw error;

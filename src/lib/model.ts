@@ -146,7 +146,7 @@ export interface CourseClosingArchive {
   educationLevel: string | null;
   studentCount: number;
   schoolYear: string;
-  archiveType: 'legacy' | 'period' | 'annual' | 'backup';
+  archiveType: 'legacy' | 'period' | 'annual' | 'backup' | 'handover';
   version: number;
   previousArchiveId: string | null;
   sourceRevision: string | null;
@@ -968,6 +968,55 @@ export interface CourseFamilyReports {
     periodEvolution: { period: string; score: number | null; attendance: number | null }[];
     followups: StudentFollowup[];
   }[];
+}
+export interface HandoverCreated {
+  id: string;
+  /** Solo se muestra una vez; la base guarda su huella. */
+  code: string;
+  expiresAt: string;
+  archiveId: string;
+}
+export interface CourseHandovers {
+  outgoing: {
+    id: string;
+    courseId: string;
+    courseCode: string;
+    courseName: string;
+    recipientEmail: string;
+    createdAt: string;
+    expiresAt: string;
+    acceptedAt: string | null;
+    archiveId: string;
+    /** Observaciones privadas que se quedaron en esta cuenta. */
+    privateNotes: number;
+    status: 'esperando' | 'vencido' | 'entregado';
+  }[];
+  received: {
+    id: string;
+    courseId: string;
+    courseCode: string;
+    courseName: string;
+    fromLabel: string;
+    acceptedAt: string;
+    archiveId: string;
+    /** Períodos abiertos que siguen las reglas del docente anterior. */
+    inheritedPeriods: string[];
+  }[];
+}
+export interface HandoverPreview {
+  courseCode: string;
+  courseName: string;
+  subject: string;
+  gradeLevel: string;
+  section: string;
+  schoolYear: string;
+  fromLabel: string;
+  expiresAt: string;
+  closedPeriods: string[];
+  counts: Record<string, number>;
+  codeTaken: boolean;
+  /** Por qué esta cuenta todavía no puede recibirlo. */
+  blocked: string | null;
 }
 /** Un estudiante en cada lista del docente donde aparece. */
 export interface StudentAcrossCourses {

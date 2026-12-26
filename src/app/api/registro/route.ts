@@ -16,6 +16,15 @@ import {
   requireSameOrigin,
 } from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
+import {
+  acceptHandover,
+  cancelHandover,
+  createHandover,
+  listHandovers,
+  previewHandover,
+  privateNotesDocument,
+  followOwnRules,
+} from '@/lib/course-handover';
 import { verifyDocument } from '@/lib/document-verifier';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
@@ -180,6 +189,18 @@ export async function GET(req: NextRequest) {
           q.get('studentId') || '',
         );
         break;
+      case 'handovers':
+        data = await listHandovers(await getDatabase(), owner);
+        break;
+      case 'handover-private-notes': {
+        const id = q.get('handoverId');
+        const notes = await privateNotesDocument(await getDatabase(), owner, id);
+        return download(
+          new TextEncoder().encode(notes.content),
+          'text/markdown; charset=utf-8',
+          `observaciones-privadas-${fileSlug(notes.code)}.md`,
+        );
+      }
       case 'student-across-courses':
         data = await service.studentAcrossCourses(
           owner,
@@ -490,6 +511,21 @@ export async function POST(req: NextRequest) {
         data = await service.importRoster(owner, input.courseId, input.rows);
         break;
       }
+      case 'create-handover':
+        data = await createHandover(await getDatabase(), service, owner, identity, body.input);
+        break;
+      case 'cancel-handover':
+        data = await cancelHandover(await getDatabase(), owner, body.input);
+        break;
+      case 'preview-handover':
+        data = await previewHandover(await getDatabase(), service, identity, body.input);
+        break;
+      case 'accept-handover':
+        data = await acceptHandover(await getDatabase(), service, identity, body.input);
+        break;
+      case 'use-own-rules':
+        data = await followOwnRules(await getDatabase(), owner, body.input);
+        break;
       case 'save-student-followup':
         data = await service.saveStudentFollowup(owner, body.input);
         break;

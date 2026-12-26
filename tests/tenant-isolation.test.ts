@@ -181,7 +181,12 @@ test('un curso archivado rechaza en la API toda acción que lo toque', async () 
   const before = await dump(db, mine.owner);
   // Estas no escriben en el curso: consultan, copian de él o lo restauran.
   const allowed = ['course', 'preview-closing', 'criterion', 'archive-criterion', 'reopen-period'];
-  const lifecycle = ['archive-course', 'generate-closing-archive', 'delete-course'];
+  const lifecycle = [
+    'archive-course',
+    'generate-closing-archive',
+    'delete-course',
+    'cancel-handover',
+  ];
   const open: string[] = [];
   for (const [action, input] of Object.entries(posts(db, mine, mine))) {
     if (allowed.includes(action) || lifecycle.includes(action)) continue;

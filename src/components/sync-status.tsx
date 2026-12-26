@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { CloudAlert, CloudCheck, CloudOff, CloudUpload, LoaderCircle, X } from 'lucide-react';
+import { CloudAlert, CloudCheck, CloudOff, CloudUpload, LoaderCircle } from 'lucide-react';
 import {
   compareWithServer,
   resolvePending,
@@ -12,6 +11,7 @@ import {
 } from '@/lib/capture-queue';
 import { errorText } from '@/lib/client';
 import type { Difference, PendingSave } from '@/lib/outbox';
+import Modal from './modal';
 
 const saves = (count: number) => (count === 1 ? '1 guardado' : `${count} guardados`);
 const time = (value: string) =>
@@ -80,15 +80,17 @@ export default function SyncStatus({ onSent }: { onSent: () => void }) {
             : { kind: 'waiting', icon: CloudOff, text: 'Sin conexión' };
   return (
     <>
-      <button
-        type="button"
-        className={`sync-pill is-${state.kind}`}
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
-      >
-        <state.icon size={16} aria-hidden="true" />
-        <span role="status">{state.text}</span>
-      </button>
+      <div role="status">
+        <button
+          type="button"
+          className={`sync-pill is-${state.kind}`}
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+        >
+          <state.icon size={16} aria-hidden="true" />
+          {state.text}
+        </button>
+      </div>
       {open && (
         <PendingDialog
           items={items}
@@ -112,34 +114,9 @@ function PendingDialog({
   needsLogin: boolean;
   close: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = ref.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
   const waiting = items.some((item) => !item.problem);
-  return createPortal(
-    <dialog
-      ref={ref}
-      className="cycle-dialog"
-      aria-label="Guardados de este equipo"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-    >
-      <div className="cycle-row">
-        <h2>Guardados de este equipo</h2>
-        <button
-          type="button"
-          className="button secondary compact"
-          onClick={close}
-          aria-label="Cerrar ventana"
-        >
-          <X size={17} />
-        </button>
-      </div>
+  return (
+    <Modal title="Guardados de este equipo" close={close}>
       <p>
         {needsLogin
           ? 'Tu sesión terminó. Inicia sesión otra vez con la misma cuenta y lo pendiente se enviará solo.'
@@ -170,8 +147,7 @@ function PendingDialog({
           </button>
         )
       )}
-    </dialog>,
-    document.body,
+    </Modal>
   );
 }
 

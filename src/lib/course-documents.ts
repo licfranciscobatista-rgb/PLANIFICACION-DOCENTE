@@ -122,6 +122,47 @@ function cell(v: unknown) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 }
+/** Lo que el acta de entrega añade a los resultados del curso. */
+export interface HandoverDetails {
+  recipientEmail: string;
+  /** Actas ya emitidas de los períodos cerrados. */
+  closings: { period: string; version: number; sha256: string }[];
+  /** Actividades que todavía no tienen la nota de todos los estudiantes activos. */
+  pendingWork: { period: string; title: string; date: string; graded: number; students: number }[];
+  lastClass: string | null;
+  /** Observaciones que quedan con el docente que entrega. */
+  privateNotes: number;
+}
+/** Cada nota escrita hasta hoy, en columnas: actividades, cuadro directo y capturas sin asignar. */
+async function recordedScores(tx: DBAdapter, owner: string, courseId: string) {
+  const { rows } = await tx.query<{
+    id: string;
+    period: string;
+    label: string;
+    max: string;
+    scores: Record<string, number>;
+  }>(
+    `SELECT * FROM (
+       SELECT a.id::text AS id,a.period,a.title||' ('||a.activity_date::text||')' AS label,a.max_points::text AS max,a.activity_date::text AS position,
+         (SELECT jsonb_object_agg(g.student_id,g.score) FROM grades g WHERE g.owner_id=a.owner_id AND g.activity_id=a.id AND g.score IS NOT NULL) AS scores
+       FROM activities a WHERE a.owner_id=$1 AND a.course_id=$2
+       UNION ALL
+       SELECT c->>'id',s.period,'Cuadro: '||(c->>'label'),c->>'maxPoints','x'||n::text,
+         (SELECT jsonb_object_agg(p.student_id,p.score) FROM period_scores p WHERE p.owner_id=$1 AND p.course_id=$2 AND p.period=s.period AND p.column_id=(c->>'id')::uuid AND p.score IS NOT NULL)
+       FROM (SELECT e.period,coalesce(r.sheet->'columns',s.columns,'[]'::jsonb) AS columns FROM evaluation_plans e
+         LEFT JOIN period_score_plans s ON s.owner_id=e.owner_id AND s.period=e.period
+         LEFT JOIN course_closed_rules r ON r.owner_id=e.owner_id AND r.course_id=$2 AND r.period=e.period WHERE e.owner_id=$1) s
+       CROSS JOIN LATERAL jsonb_array_elements(s.columns) WITH ORDINALITY AS cols(c,n)
+       UNION ALL
+       SELECT q.id::text,b.period,'Captura: '||coalesce(nullif(q.title,''),q.label),q.max_points::text,'y'||q.position::text,
+         (SELECT jsonb_object_agg(v.student_id,v.score) FROM quick_grade_scores v WHERE v.owner_id=$1 AND v.column_id=q.id AND v.score IS NOT NULL)
+       FROM quick_grade_batches b JOIN quick_grade_columns q ON q.owner_id=b.owner_id AND q.batch_id=b.id
+       WHERE b.owner_id=$1 AND b.course_id=$2 AND q.activity_id IS NULL
+     ) evidence WHERE scores IS NOT NULL ORDER BY period,position,label,id`,
+    [owner, courseId],
+  );
+  return rows.map((row, index) => ({ ...row, key: `N${index + 1}` }));
+}
 export async function assemble(
   tx: DBAdapter,
   owner: string,
@@ -130,9 +171,10 @@ export async function assemble(
   recovery: CourseAnnualRecoverySummary,
   period: string,
   reason: string,
+  handover?: HandoverDetails,
 ) {
   const slice = period.startsWith('P');
-  const type = slice ? 'period' : period === 'ANUAL' ? 'annual' : 'backup';
+  const type = handover ? 'handover' : slice ? 'period' : period === 'ANUAL' ? 'annual' : 'backup';
   const plans = (
     await tx.query<{ period: string; config: { startDate: string; endDate: string } }>(
       `SELECT e.period,COALESCE(r.plan,e.config) AS config FROM evaluation_plans e
@@ -206,15 +248,18 @@ export async function assemble(
       )
     ).rows[0].actor,
   );
+  const recorded = handover ? await recordedScores(tx, owner, c.id) : [];
   const id = randomUUID(),
     now = new Date(),
     version = (latest?.version ?? 0) + 1;
   const title =
-    type === 'backup'
-      ? 'Respaldo preventivo · sin certificación'
-      : slice
-        ? 'Cierre de período ' + period
-        : 'Cierre anual';
+    type === 'handover'
+      ? 'Acta de entrega parcial'
+      : type === 'backup'
+        ? 'Respaldo preventivo · sin certificación'
+        : slice
+          ? 'Cierre de período ' + period
+          : 'Cierre anual';
   const lines = [
     '# ' + title + ' · ' + cell(c.code) + ' — ' + cell(c.name),
     '',
@@ -248,6 +293,34 @@ export async function assemble(
       ' · Motivo: ' +
       cell(reason || 'Emisión inicial'),
     '',
+    ...(handover
+      ? [
+          '## Entrega del curso',
+          '',
+          '- Entrega: ' + cell(teacher.fullName) + ' · Recibe: ' + cell(handover.recipientEmail),
+          '- Última clase registrada: ' + (handover.lastClass ?? 'Ninguna'),
+          '- Períodos cerrados: ' +
+            (handover.closings
+              .map((item) => `${item.period} (acta v${item.version}, SHA-256 ${item.sha256})`)
+              .join(', ') || 'Ninguno'),
+          '- El curso pasa completo: matrícula, asistencia, actividades, notas, recuperaciones y observaciones, con las reglas de evaluación usadas hasta hoy.',
+          ...(handover.privateNotes
+            ? [
+                `- Observaciones privadas que conserva quien entrega: ${handover.privateNotes}. No forman parte de esta acta.`,
+              ]
+            : []),
+          '',
+          '### Pendiente al momento de la entrega',
+          '',
+          ...(handover.pendingWork.length
+            ? handover.pendingWork.map(
+                (item) =>
+                  `- ${item.period} · ${cell(item.title)} (${item.date}): ${item.graded} de ${item.students} calificados`,
+              )
+            : ['- Ninguna actividad con notas pendientes.']),
+          '',
+        ]
+      : []),
     '## Resultados por estudiante',
     '',
     '| N.º | Matrícula | Estudiante | Evaluación y recuperación | Marcas por bloque P/A/T/E/R |' +
@@ -257,7 +330,13 @@ export async function assemble(
   for (const r of rows) {
     const grades = r.periods
       .map(
-        (p) => p.period + ' ' + p.label + (p.recovery === null ? '' : ' (RP ' + p.recovery + ')'),
+        (p) =>
+          p.period +
+          ' ' +
+          p.label +
+          // Quien recibe el curso necesita saber cuánto llevaba cada uno en el período abierto.
+          (handover && p.inProgress ? ', acumulado ' + p.original : '') +
+          (p.recovery === null ? '' : ' (RP ' + p.recovery + ')'),
       )
       .join(' · ');
     lines.push(
@@ -283,6 +362,24 @@ export async function assemble(
         ' |',
     );
   }
+  if (recorded.length)
+    lines.push(
+      '',
+      '## Notas registradas hasta la entrega',
+      '',
+      ...recorded.map(
+        (item) => `- ${item.key} · ${item.period} · ${cell(item.label)}: sobre ${Number(item.max)}`,
+      ),
+      '',
+      '| N.º | Estudiante | ' + recorded.map((item) => item.key).join(' | ') + ' |',
+      '| --- | --- |' + ' --- |'.repeat(recorded.length),
+      ...rows.map(
+        (r) =>
+          `| ${r.student.number} | ${cell(r.student.name)} | ` +
+          recorded.map((item) => item.scores[r.student.id] ?? '—').join(' | ') +
+          ' |',
+      ),
+    );
   lines.push('', '## Competencias');
   for (const r of rows)
     for (const p of r.periods)
@@ -309,6 +406,7 @@ export async function assemble(
           .join(' · '),
     ),
     '',
+    ...(handover ? ['Entrega: __________________    Recibe: __________________', ''] : []),
     'Revisión de coordinación: __________________    Fecha: __________',
   );
   const markdownContent = lines.join('\n');
@@ -337,6 +435,7 @@ export async function assemble(
         rows,
         activities,
         reason,
+        ...(handover ? { handover } : {}),
         teacher,
         grade: c.grade_level,
         section: c.section,
@@ -351,6 +450,27 @@ export async function assemble(
     pending: pending.length,
     active: rows.filter((r) => r.student.active).length,
   };
+}
+/** El mismo documento en la bóveda de quien recibe el curso, con la firma de su cuenta. */
+export async function copyDocument(
+  tx: DBAdapter,
+  owner: string,
+  document: CourseClosingArchive,
+): Promise<CourseClosingArchive> {
+  const { rows } = await tx.query<{ version: number }>(
+    'SELECT coalesce(max(version),0)::int+1 AS version FROM course_closing_archives WHERE owner_id=$1 AND course_id=$2 AND period=$3',
+    [owner, document.courseId, document.period],
+  );
+  const copy: CourseClosingArchive = {
+    ...document,
+    id: randomUUID(),
+    version: rows[0].version,
+    previousArchiveId: null,
+    integritySignature: null,
+  };
+  copy.integritySignature = signature(copy, owner);
+  await storeDocument(tx, owner, copy);
+  return copy;
 }
 export async function storeDocument(tx: DBAdapter, owner: string, a: CourseClosingArchive) {
   await tx.query(
