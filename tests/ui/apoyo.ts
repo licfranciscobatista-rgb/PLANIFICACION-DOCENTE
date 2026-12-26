@@ -267,3 +267,29 @@ export async function sinTapar(control: Locator, barra: Locator, donde: string) 
   const tapado = alto > 0 && ancho > 0 ? Math.round(alto) : 0;
   expect(tapado, `${donde}: la barra tapa ${tapado} px del control`).toBe(0);
 }
+
+/** Una secuencia didáctica ficticia ya revisada, con cuatro actividades y un indicador. */
+export async function prepararSecuencia(page: Page) {
+  await api(page, 'curriculum-sequence', {
+    source: 'manual',
+    sourceName: 'Secuencia de la prueba',
+    sourceText: '',
+    reviewed: true,
+    planningMode: 'sequence',
+    activePlanningPeriod: 'P2',
+    periodAssignments: [{ activityId: 'sec-1', period: 'P2' }],
+    activities: [1, 2, 3, 4].map((numero) => ({
+      id: `sec-${numero}`,
+      code: `${numero}`,
+      theme: 'Tema ficticio',
+      title: `Actividad de secuencia ${numero}`,
+      lessonType: 'practica',
+      description: 'Contenido ficticio.',
+      evidence: 'Cuaderno',
+      indicatorIds: ['ind-1'],
+    })),
+    indicators: [
+      { id: 'ind-1', code: 'I1', label: 'Resuelve problemas', competency: 'logico_matematica' },
+    ],
+  });
+}

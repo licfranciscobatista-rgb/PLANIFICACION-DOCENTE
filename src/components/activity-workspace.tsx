@@ -60,6 +60,7 @@ import {
 import { useEvaluationProfile } from './evaluation-profile-context';
 import { ACTIVITY_CATEGORY_LABELS } from '@/lib/activity-labels';
 import { plural, pluralWord } from './plural';
+import { useDialogFocus } from './use-dialog-focus';
 
 type Section = 'all' | 'criteria' | 'indicators' | 'sequence';
 type LevelDraft = { label: string; points: number; description: string };
@@ -1943,7 +1944,8 @@ export function ActivityWorkspace({
           setError={setActivityError}
           onClose={() => {
             setShowEvaluation(null);
-            onChange();
+            // Sin guardar no cambió nada. Solo tras un guardado fallido conviene traer lo último.
+            if (activityError) onChange();
           }}
           onSaved={() => {
             setShowEvaluation(null);
@@ -2006,6 +2008,7 @@ function SequenceAssignmentPicker({
   async function save() {
     if (await onSave()) onClose();
   }
+  const dialog = useDialogFocus<HTMLElement>(onClose, busy);
   return (
     <div
       className="modal-backdrop"
@@ -2016,6 +2019,8 @@ function SequenceAssignmentPicker({
     >
       <section
         className="drawer sequence-assignment-picker"
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="sequence-assignment-title"
@@ -3684,6 +3689,7 @@ function ActivityDrawer({
       return;
     onClose();
   };
+  const dialog = useDialogFocus<HTMLElement>(close, busy);
 
   return (
     <div
@@ -3695,6 +3701,8 @@ function ActivityDrawer({
     >
       <section
         className="drawer activity-drawer compact-activity-drawer workflow-fullscreen activity-design-workspace"
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-activity-title"
@@ -5348,6 +5356,7 @@ function EvaluationDrawer({
                         : !allocationsValid
                           ? 'Revisa los valores de los criterios para completar la distribución de la actividad.'
                           : null;
+  const dialog = useDialogFocus<HTMLElement>(onClose, busy);
   return (
     <div
       className="modal-backdrop workflow-fullscreen-backdrop"
@@ -5358,6 +5367,8 @@ function EvaluationDrawer({
     >
       <section
         className="drawer evaluation-drawer workflow-fullscreen"
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="evaluation-title"
