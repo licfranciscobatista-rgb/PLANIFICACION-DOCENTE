@@ -8131,11 +8131,11 @@ body:has(.modal-backdrop) {
 }
 .indicator-assignment-details {
   margin-top: 14px;
-  border-top: 1px solid #edf1ef;
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 .indicator-assignment-details summary {
-  color: #477363;
+  color: var(--teal-dark);
   font-size: 10px;
   font-weight: 650;
   cursor: pointer;
@@ -8146,7 +8146,7 @@ body:has(.modal-backdrop) {
 .indicator-assignment-details td small {
   display: block;
   margin: 2px 0;
-  color: #758781;
+  color: var(--muted);
   font-size: 9px;
 }
 .indicator-unused {

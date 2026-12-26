@@ -48,6 +48,13 @@ test.beforeAll(async ({ browser, baseURL }) => {
       status: ['P', 'A'][index],
     })),
   });
+  // Antes de la secuencia: con ella revisada no se admiten indicadores escritos a mano.
+  await crearActividad(page, vigente, `Con rúbrica ${marca}`, '2026-11-13', 'rubric', [
+    ['Insuficiente', 1],
+    ['Suficiente', 2],
+    ['Bueno', 3],
+    ['Excelente', 4],
+  ]);
   await prepararSecuencia(page, true, true);
   await api(page, 'activity', {
     courseId: vigente.id,
@@ -198,7 +205,10 @@ const CASOS: { nombre: string; abrirlo: (page: Page) => Promise<unknown> }[] = [
   })),
   {
     nombre: 'panel · uso de los indicadores',
-    abrirlo: (page) => planificacion(page, 'Indicadores de logro'),
+    abrirlo: async (page) => {
+      await planificacion(page, 'Indicadores de logro');
+      await expect(page.getByText('Ver puntos asignados').first()).toBeVisible();
+    },
   },
   {
     nombre: 'panel · edición de los indicadores',
@@ -223,6 +233,13 @@ const CASOS: { nombre: string; abrirlo: (page: Page) => Promise<unknown> }[] = [
     },
   },
   { nombre: 'panel · secuencia por distribuir en los períodos', abrirlo: actividades },
+  {
+    nombre: 'panel · historial con sus cambios desplegados',
+    abrirlo: async (page) => {
+      await ir(page, undefined, 'Historial y respaldo');
+      await expect(page.getByText('Ver cambio').first()).toBeVisible();
+    },
+  },
 ];
 
 for (const { nombre, abrirlo } of CASOS)
