@@ -95,5 +95,6 @@ for (const { equipo, width, height } of EQUIPOS)
       await usarConTeclado(page, page.getByRole('button', { name: /^Elegir actividades/ }));
       const { curriculumSequence } = await api<Bootstrap>(page, 'bootstrap');
       expect(curriculumSequence?.activities.length, 'cerrar no cambia la secuencia').toBe(4);
+      await prepararSecuencia(page, false);
     });
   });

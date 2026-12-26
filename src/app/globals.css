@@ -829,7 +829,7 @@ small {
 }
 .course-emblem {
   background: #e9f4ee;
-  color: #417a61;
+  color: #356b53;
   display: grid;
   place-items: center;
   width: 48px;
@@ -1415,6 +1415,13 @@ body:has(.modal-backdrop) {
   height: 290px;
   min-width: 0;
   padding: 20px;
+}
+/* Los ejes siguen el tema; con el gris fijo de la librería no se leían en el oscuro. */
+.chart-box .recharts-cartesian-axis-tick-value {
+  fill: var(--muted);
+}
+.chart-box .recharts-cartesian-grid line {
+  stroke: var(--line);
 }
 .report-grid {
   display: grid;
@@ -2251,6 +2258,19 @@ body:has(.modal-backdrop) {
 }
 .plan-actions p + p {
   margin-top: 7px;
+}
+/* En el teléfono, el plan y el historial caben sin desplazarse de lado: sin controles dentro, con el
+   teclado no se podía llegar a las columnas ocultas. */
+@media (max-width: 600px) {
+  .plan-actions + .panel > .table-wrap > .data-table,
+  .section-heading:has(a[download]) + .panel > .table-wrap > .data-table {
+    font-size: 11px;
+    white-space: normal;
+  }
+  .plan-actions + .panel > .table-wrap > .data-table :is(th, td),
+  .section-heading:has(a[download]) + .panel > .table-wrap > .data-table :is(th, td) {
+    padding: 10px 6px;
+  }
 }
 .plan-editor {
   padding: 25px;
@@ -6919,7 +6939,12 @@ body:has(.modal-backdrop) {
   gap: 9px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid #eaf0ee;
+  border-top: 1px solid var(--line);
+}
+/* Dentro de un panel, el botón no toca la esquina redondeada. */
+.sequence-workspace > .sequence-save-actions {
+  margin-top: 0;
+  padding: 14px 24px 18px;
 }
 .sequence-save-actions.unbalanced {
   color: #ad6250;
@@ -7632,7 +7657,7 @@ body:has(.modal-backdrop) {
 }
 .planning-period-selector strong {
   font-size: 15px;
-  color: #2b6e58;
+  color: var(--teal);
 }
 .planning-period-selector span {
   font-size: 10px;
@@ -7640,7 +7665,7 @@ body:has(.modal-backdrop) {
 }
 .planning-period-selector small {
   font-size: 9px;
-  color: #758781;
+  color: var(--muted);
 }
 .period-allocation-row > span {
   display: grid;
@@ -8381,12 +8406,12 @@ body:has(.modal-backdrop) {
 }
 .sequence-assignment-option p {
   margin: 0;
-  color: #71827d;
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.45;
 }
 .sequence-assignment-option small {
-  color: #7b8b86;
+  color: var(--muted);
   font-size: 9px;
 }
 .sequence-assignment-option > .button {
@@ -8427,12 +8452,12 @@ body:has(.modal-backdrop) {
   background: #fbfdfc;
 }
 .planned-activity-row > td:first-child {
-  color: #758780;
+  color: var(--muted);
 }
 .planned-activity-row > td > small {
   display: block;
   margin-top: 5px;
-  color: #798b85;
+  color: var(--muted);
   font-size: 9px;
 }
 @media (max-width: 650px) {

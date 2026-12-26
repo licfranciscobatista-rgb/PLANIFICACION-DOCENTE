@@ -30,6 +30,12 @@ const servidor = (serverPort: number, databaseName: string) => {
   };
 };
 
+// Con `--project flujos` solo hace falta su servidor.
+const pedidos = process.argv.flatMap((arg, index, all) =>
+  arg.startsWith('--project=') ? [arg.slice(10)] : arg === '--project' ? [all[index + 1]] : [],
+);
+const incluye = (proyecto: string) => !pedidos.length || pedidos.includes(proyecto);
+
 export default defineConfig({
   testDir: 'tests/ui',
   timeout: 90_000,
@@ -45,6 +51,7 @@ export default defineConfig({
     locale: 'es-DO',
     timezoneId: 'America/Santo_Domingo',
     reducedMotion: 'reduce',
+    screenshot: 'only-on-failure',
   },
   projects: [
     {
@@ -58,5 +65,8 @@ export default defineConfig({
       use: { baseURL: `http://127.0.0.1:${flowPort}`, actionTimeout: 10_000 },
     },
   ],
-  webServer: [servidor(port, 'pantallas'), servidor(flowPort, 'recorridos')],
+  webServer: [
+    ...(incluye('pantallas') ? [servidor(port, 'pantallas')] : []),
+    ...(incluye('flujos') ? [servidor(flowPort, 'recorridos')] : []),
+  ],
 });

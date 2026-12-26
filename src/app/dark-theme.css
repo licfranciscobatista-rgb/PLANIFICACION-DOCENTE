@@ -888,6 +888,13 @@ html[data-theme='dark'] .workflow-fullscreen .evaluation-section {
   background: #192327;
   border-color: #354449;
 }
+html[data-theme='dark'] .workflow-fullscreen .evaluation-section h3 {
+  color: #c5e1d7;
+}
+html[data-theme='dark'] .workflow-fullscreen .evaluation-allocation {
+  background: #202d31;
+  border-color: #354449;
+}
 html[data-theme='dark'] .workflow-fullscreen .criterion-level {
   background: #202d31;
   border-color: #354449;
@@ -909,9 +916,6 @@ html[data-theme='dark'] .plan-legend strong {
 }
 html[data-theme='dark'] .balanced {
   color: #5fbf94;
-}
-html[data-theme='dark'] .plan-actions .muted {
-  color: #4d6168;
 }
 html[data-theme='dark'] .criteria-import-header h3,
 html[data-theme='dark'] .empty-state h2 {

@@ -134,6 +134,23 @@ export async function api<T>(
   );
 }
 
+/**
+ * Pulsa un botón de guardar y espera a que el servidor lo acepte. Se comprueba la respuesta y no el
+ * mensaje, porque algunas pantallas se recargan al guardar y lo borran enseguida.
+ */
+export async function guardar(page: Page, action: string, boton: Locator) {
+  const [respuesta] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        Boolean(response.request().postData()?.includes(`"action":"${action}"`)),
+    ),
+    boton.click(),
+  ]);
+  expect(respuesta.status(), `${action}: ${await respuesta.text()}`).toBe(200);
+  await esperarContenido(page);
+}
+
 /** Un curso propio para la prueba, con su lista. Sin nivel admite todos los métodos de calificar. */
 export async function crearCurso(page: Page, code: string, nombres: string[]): Promise<Course> {
   const { plan } = await api<Bootstrap>(page, 'bootstrap');
@@ -268,13 +285,22 @@ export async function sinTapar(control: Locator, barra: Locator, donde: string) 
   expect(tapado, `${donde}: la barra tapa ${tapado} px del control`).toBe(0);
 }
 
-/** Una secuencia didáctica ficticia ya revisada, con cuatro actividades y un indicador. */
-export async function prepararSecuencia(page: Page) {
+/**
+ * Una secuencia didáctica ficticia con cuatro actividades y un indicador. Es de toda la cuenta: quien
+ * la use la deja sin revisar al terminar, para que las demás pruebas puedan crear sus indicadores.
+ */
+export async function prepararSecuencia(page: Page, reviewed = true) {
+  // El servidor exige conservar los indicadores en uso, incluso los que un docente escribió a mano en
+  // una actividad (ver «Errores del servidor» en docs/HANDOFF-LOCAL.md).
+  const { activities } = await api<Bootstrap>(page, 'bootstrap');
+  const enUso = activities
+    .flatMap((activity) => activity.indicatorPoints)
+    .filter((point) => point.indicatorId !== 'ind-1');
   await api(page, 'curriculum-sequence', {
     source: 'manual',
     sourceName: 'Secuencia de la prueba',
     sourceText: '',
-    reviewed: true,
+    reviewed,
     planningMode: 'sequence',
     activePlanningPeriod: 'P2',
     periodAssignments: [{ activityId: 'sec-1', period: 'P2' }],
@@ -290,6 +316,12 @@ export async function prepararSecuencia(page: Page) {
     })),
     indicators: [
       { id: 'ind-1', code: 'I1', label: 'Resuelve problemas', competency: 'logico_matematica' },
+      ...new Map(
+        enUso.map(({ indicatorId, code, label, competency }) => [
+          indicatorId,
+          { id: indicatorId, code, label, competency },
+        ]),
+      ).values(),
     ],
   });
 }
