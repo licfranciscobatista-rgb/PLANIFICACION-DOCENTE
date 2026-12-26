@@ -4888,8 +4888,8 @@ body:has(.modal-backdrop) {
   min-width: 170px;
 }
 .competency-matrix tfoot th {
-  background: #f0f5f3;
-  color: #42675b;
+  background: var(--surface-soft);
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .competency-summary > .notice {
@@ -4964,8 +4964,8 @@ body:has(.modal-backdrop) {
   color: var(--muted);
 }
 .ledger-excluded {
-  color: #806e4b;
-  background: #fbfaf6;
+  color: var(--muted);
+  background: var(--surface-soft);
 }
 .ledger-excluded strong,
 .ledger-excluded small {
@@ -6826,24 +6826,24 @@ body:has(.modal-backdrop) {
   gap: 12px;
   margin: 12px 0;
   padding: 10px 12px;
-  border: 1px solid #e5ece9;
+  border: 1px solid var(--line);
   border-radius: 9px;
-  background: #f8fbf9;
-  color: #536c70;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 10px;
 }
 .sequence-import-meta strong {
-  color: #2c5c50;
+  color: var(--teal-dark);
 }
 .sequence-text {
   margin: 10px 0;
   padding: 11px;
-  border: 1px solid #e6edeb;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fafcfb;
+  background: var(--surface-soft);
 }
 .sequence-text summary {
-  color: #43806d;
+  color: var(--teal-dark);
   font-size: 10px;
   font-weight: 700;
   cursor: pointer;
@@ -6852,7 +6852,7 @@ body:has(.modal-backdrop) {
   max-height: 260px;
   overflow: auto;
   white-space: pre-wrap;
-  color: #576e73;
+  color: var(--muted);
   font: 10px/1.55 inherit;
 }
 .sequence-two-column {
@@ -6879,7 +6879,7 @@ body:has(.modal-backdrop) {
   gap: 5px;
 }
 .sequence-indicator-row label small {
-  color: #778a8d;
+  color: var(--muted);
   font-size: 9px;
 }
 .sequence-indicator-row input,
@@ -6909,7 +6909,7 @@ body:has(.modal-backdrop) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
-  color: #2b6454;
+  color: var(--teal-dark);
   font-size: 11px;
 }
 .sequence-activity-card .form-grid {
@@ -6964,6 +6964,17 @@ body:has(.modal-backdrop) {
 .sequence-workspace > .sequence-save-actions {
   margin-top: 0;
   padding: 14px 24px 18px;
+}
+/* Con contenido, la ficha tampoco toca los bordes de su panel. */
+.sequence-workspace
+  > :is(
+    .notice,
+    .sequence-activity-card,
+    .sequence-import-meta,
+    .sequence-indicator-row,
+    .sequence-text
+  ) {
+  margin-inline: 24px;
 }
 .sequence-save-actions.unbalanced {
   color: #ad6250;
@@ -7089,15 +7100,15 @@ body:has(.modal-backdrop) {
 .sequence-source-evaluation {
   margin-top: 10px;
   padding: 10px 12px;
-  border: 1px solid #dce9e4;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f7faf8;
-  color: #526a68;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.5;
 }
 .sequence-source-evaluation summary {
-  color: #3d7866;
+  color: var(--teal-dark);
   font-weight: 700;
   cursor: pointer;
 }
@@ -7133,15 +7144,15 @@ body:has(.modal-backdrop) {
 .source-instrument-preview {
   margin-top: 9px;
   padding: 10px 12px;
-  border: 1px solid #d8e9e2;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f7fbf8;
-  color: #4e6762;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.55;
 }
 .source-instrument-preview summary {
-  color: #367560;
+  color: var(--teal-dark);
   font-weight: 750;
   cursor: pointer;
 }
@@ -7149,7 +7160,7 @@ body:has(.modal-backdrop) {
   padding-top: 9px;
 }
 .source-instrument-body > strong {
-  color: #2e5750;
+  color: var(--ink);
 }
 .source-instrument-body ol {
   display: grid;
@@ -7175,10 +7186,10 @@ body:has(.modal-backdrop) {
   background: #fff;
 }
 .source-instrument-levels strong {
-  color: #3c725e;
+  color: var(--teal-dark);
 }
 .source-instrument-levels span {
-  color: #647a76;
+  color: var(--muted);
 }
 .source-instrument-body .notice {
   margin-top: 9px;
@@ -7284,7 +7295,7 @@ body:has(.modal-backdrop) {
 }
 .criterion-catalog-card h3 {
   margin: 0;
-  color: #284b50;
+  color: var(--ink);
   font-size: 13px;
 }
 .criterion-catalog-levels {
@@ -7294,17 +7305,17 @@ body:has(.modal-backdrop) {
 }
 .criterion-catalog-levels > div {
   padding: 9px;
-  border: 1px solid #e9efed;
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: #f8faf9;
+  background: var(--surface-soft);
 }
 .criterion-catalog-levels strong {
   font-size: 9px;
-  color: #3d6e5f;
+  color: var(--teal-dark);
 }
 .criterion-catalog-levels p {
   margin: 6px 0 0;
-  color: #6c7d81;
+  color: var(--muted);
   font-size: 9px;
   line-height: 1.5;
 }
@@ -7328,7 +7339,7 @@ body:has(.modal-backdrop) {
   background: #fafcfb;
 }
 .criterion-level > span {
-  color: #387760;
+  color: var(--teal-dark);
   font-size: 9px;
   font-weight: 750;
 }
@@ -7344,7 +7355,7 @@ body:has(.modal-backdrop) {
 .criteria-import-card {
   margin: 14px 0;
   padding: 14px;
-  background: #f7faf9;
+  background: var(--surface-soft);
 }
 .criteria-import-header {
   display: flex;
@@ -7388,7 +7399,7 @@ body:has(.modal-backdrop) {
 }
 .criteria-import-preview details > summary {
   cursor: pointer;
-  color: #326d5b;
+  color: var(--teal-dark);
   font-size: 12px;
   font-weight: 700;
 }
@@ -7401,13 +7412,13 @@ body:has(.modal-backdrop) {
 }
 .criteria-import-list article {
   padding: 10px;
-  border: 1px solid #e5eeeb;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fbfdfc;
+  background: var(--surface-soft);
 }
 .criteria-import-list article > strong {
   font-size: 12px;
-  color: #244b50;
+  color: var(--ink);
 }
 .criteria-import-list article > div {
   display: grid;
@@ -7416,12 +7427,12 @@ body:has(.modal-backdrop) {
 }
 .criteria-import-list p {
   margin: 8px 0 0;
-  color: #50656a;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
 }
 .criteria-import-list b {
-  color: #34765f;
+  color: var(--teal-dark);
 }
 .course-setup-panel {
   padding: 18px;
@@ -7900,14 +7911,14 @@ body:has(.modal-backdrop) {
   padding: 8px 10px;
   border-left: 3px solid #86b89d;
   border-radius: 0 6px 6px 0;
-  background: #f1f8f3;
-  color: #506b61;
+  background: var(--teal-pale);
+  color: var(--ink);
   font-size: 10px;
   line-height: 1.55;
 }
 .source-related-indicator strong,
 .source-related-competencies strong {
-  color: #347058;
+  color: var(--teal-dark);
 }
 .activity-sequence-steps {
   display: grid;
@@ -8092,7 +8103,7 @@ body:has(.modal-backdrop) {
 }
 .indicator-usage-card-heading p {
   margin: 0;
-  color: #788c86;
+  color: var(--muted);
   font-size: 10px;
 }
 .indicator-usage-counts {
@@ -8105,13 +8116,13 @@ body:has(.modal-backdrop) {
   gap: 4px;
   padding: 9px 10px;
   border-radius: 8px;
-  background: #f5f8f6;
-  color: #63716d;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 9px;
   text-align: center;
 }
 .indicator-usage-counts strong {
-  color: #315d50;
+  color: var(--ink);
   font-size: 17px;
 }
 .indicator-assignment-details {
@@ -8447,7 +8458,7 @@ body:has(.modal-backdrop) {
   background: #f3faf6;
 }
 .linked-sequence-activity > span {
-  color: #34745d;
+  color: var(--teal-dark);
   font-size: 11px;
   font-weight: 700;
 }
@@ -8457,7 +8468,7 @@ body:has(.modal-backdrop) {
 }
 .linked-sequence-activity p {
   margin: 0;
-  color: #71827d;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -8522,17 +8533,17 @@ body:has(.modal-backdrop) {
   place-items: center;
   min-width: 86px;
   min-height: 64px;
-  border: 1px solid #dcece5;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #f3faf6;
-  color: #32745a;
+  background: var(--surface-soft);
+  color: var(--teal-dark);
   font-size: 18px;
   font-weight: 750;
 }
 .attendance-confirmation-total small {
   font-size: 9px;
   font-weight: 500;
-  color: #728a7e;
+  color: var(--muted);
 }
 .attendance-review-counts {
   display: grid;
@@ -8546,9 +8557,9 @@ body:has(.modal-backdrop) {
   justify-content: space-between;
   gap: 9px;
   padding: 10px 12px;
-  border: 1px solid #e7edef;
+  border: 1px solid var(--line);
   border-radius: 9px;
-  background: #fbfcfc;
+  background: var(--surface-soft);
   font-size: 10px;
   color: var(--muted);
 }
@@ -8556,9 +8567,9 @@ body:has(.modal-backdrop) {
   font-size: 17px;
 }
 .attendance-review-count.pending {
-  border-color: #f0dfbd;
-  background: #fff9ed;
-  color: #896730;
+  border-color: transparent;
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
 }
 .attendance-confirmation-actions {
   justify-content: flex-end;

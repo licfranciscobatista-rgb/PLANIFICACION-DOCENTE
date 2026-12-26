@@ -285,11 +285,38 @@ export async function sinTapar(control: Locator, barra: Locator, donde: string) 
   expect(tapado, `${donde}: la barra tapa ${tapado} px del control`).toBe(0);
 }
 
+/** La rúbrica que una secuencia importada trae para una de sus actividades. */
+const RUBRICA_DE_ORIGEN = {
+  evaluationPurpose: 'sumativa',
+  plannedPoints: 20,
+  plannedPercent: 10,
+  instrument: 'Rúbrica analítica',
+  feedback: 'Comentar el procedimiento.',
+  assessmentInstrument: {
+    annexNumber: 1,
+    title: 'Rúbrica de la secuencia',
+    kind: 'rubric',
+    criteria: ['Representa la función', 'Interpreta la pendiente'],
+    levels: ['Insuficiente', 'Suficiente', 'Bueno', 'Excelente'].map((label, index) => ({
+      label,
+      points: index + 1,
+      description: `Descriptor de ${label}`,
+    })),
+    maxPoints: 20,
+    scoringNote: '',
+    scored: true,
+    relatedIndicatorText: 'Resuelve problemas con funciones',
+    relatedCompetencyText: 'Competencia lógico-matemática',
+  },
+};
+
 /**
  * Una secuencia didáctica ficticia con cuatro actividades y un indicador. Es de toda la cuenta: quien
  * la use la deja sin revisar al terminar, para que las demás pruebas puedan crear sus indicadores.
+ * `importada` simula un archivo cargado: guarda su texto, y las dos primeras actividades, asignadas al
+ * período, traen su rúbrica.
  */
-export async function prepararSecuencia(page: Page, reviewed = true) {
+export async function prepararSecuencia(page: Page, reviewed = true, importada = false) {
   // El servidor exige conservar los indicadores en uso, incluso los que un docente escribió a mano en
   // una actividad (ver «Errores del servidor» en docs/HANDOFF-LOCAL.md).
   const { activities } = await api<Bootstrap>(page, 'bootstrap');
@@ -297,13 +324,16 @@ export async function prepararSecuencia(page: Page, reviewed = true) {
     .flatMap((activity) => activity.indicatorPoints)
     .filter((point) => point.indicatorId !== 'ind-1');
   await api(page, 'curriculum-sequence', {
-    source: 'manual',
+    source: importada ? 'uploaded' : 'manual',
     sourceName: 'Secuencia de la prueba',
-    sourceText: '',
+    sourceText: importada ? 'Texto ficticio del archivo.' : '',
     reviewed,
     planningMode: 'sequence',
     activePlanningPeriod: 'P2',
-    periodAssignments: [{ activityId: 'sec-1', period: 'P2' }],
+    periodAssignments: (importada ? ['sec-1', 'sec-2'] : ['sec-1']).map((activityId) => ({
+      activityId,
+      period: 'P2',
+    })),
     activities: [1, 2, 3, 4].map((numero) => ({
       id: `sec-${numero}`,
       code: `${numero}`,
@@ -313,6 +343,7 @@ export async function prepararSecuencia(page: Page, reviewed = true) {
       description: 'Contenido ficticio.',
       evidence: 'Cuaderno',
       indicatorIds: ['ind-1'],
+      ...(importada && numero <= 2 ? RUBRICA_DE_ORIGEN : {}),
     })),
     indicators: [
       { id: 'ind-1', code: 'I1', label: 'Resuelve problemas', competency: 'logico_matematica' },

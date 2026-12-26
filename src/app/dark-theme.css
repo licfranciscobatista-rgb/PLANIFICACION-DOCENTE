@@ -637,6 +637,7 @@ html[data-theme='dark'] .criteria-admin-workspace {
 }
 html[data-theme='dark'] .period-assigned-summary,
 html[data-theme='dark'] .sequence-assignment-option,
+html[data-theme='dark'] .sequence-indicator-row,
 html[data-theme='dark'] .linked-sequence-activity {
   background: #202d31;
   border-color: #354449;
