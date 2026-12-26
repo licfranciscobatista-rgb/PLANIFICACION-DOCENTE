@@ -1,6 +1,6 @@
 /**
- * Mide consultas y tiempo de los informes pesados de un curso.
- *   npx tsx scripts/benchmark-reports.ts [estudiantes] [latencia ms]
+ * Mide consultas y tiempo de los informes y guardados más pesados de un curso.
+ *   npx tsx scripts/benchmark-course.ts [estudiantes] [latencia ms]
  * Usa una base PGlite en memoria con datos ficticios. La latencia se suma a cada consulta
  * para imitar la red entre Render y Neon. Los datos son los mismos en cada ejecución.
  */
@@ -101,7 +101,104 @@ async function main() {
     }
   }
   const service = new RegistroService(measured(raw), { today: () => '2027-06-20' });
+  const rubric = [1, 2, 3, 4].map((n) => ({
+    id: `c${n}`,
+    label: `Criterio ${n}`,
+    competency: 'logico_matematica' as const,
+    levels: [0, 1, 2, 3].map((points) => ({
+      label: `Nivel ${points}`,
+      points,
+      description: `Descriptor ${points}`,
+    })),
+  }));
+  const graded = await setup.createActivity(owner, {
+    requestId: randomUUID(),
+    courseId: course.id,
+    period: 'P2',
+    category: 'sequence',
+    title: 'Rúbrica de medición',
+    date: '2026-11-20',
+    maxPoints: 12,
+    scoringMode: 'rubric',
+    rubric,
+    activeForGrading: true,
+  });
   const cases: [string, () => Promise<unknown>][] = [
+    [
+      'guardar notas con rúbrica',
+      () =>
+        service.saveGrades(owner, {
+          requestId: randomUUID(),
+          activityId: graded.id,
+          revision: 0,
+          rows: students.map((student, index) => ({
+            studentId: student.id,
+            score: null,
+            criterionLevels: { c1: index % 4, c2: 1, c3: 2, c4: 3 },
+          })),
+        }),
+    ],
+    [
+      'guardar asistencia',
+      () =>
+        service.saveAttendance(owner, {
+          requestId: randomUUID(),
+          courseId: course.id,
+          date: '2026-11-25',
+          block: 2,
+          revision: 0,
+          lessonType: 'teoria',
+          rows: students.map((student) => ({ studentId: student.id, status: 'P' as const })),
+        }),
+    ],
+    [
+      'guardar valoración diaria',
+      () =>
+        service.saveDailyAssessment(owner, {
+          requestId: randomUUID(),
+          courseId: course.id,
+          date: '2026-11-25',
+          block: 2,
+          revision: 1,
+          assessmentRevision: 0,
+          rows: students.map((student) => ({
+            studentId: student.id,
+            behavior: 9,
+            participation: 8,
+            discipline: 10,
+          })),
+        }),
+    ],
+    [
+      'guardar recuperaciones',
+      () =>
+        service.saveRecoveries(owner, {
+          courseId: course.id,
+          rows: students.map((student) => ({
+            studentId: student.id,
+            rp1: 75,
+            rp2: null,
+            rp3: null,
+            rp4: null,
+            completivoExam: null,
+            extraordinarioExam: null,
+            notes: '',
+          })),
+        }),
+    ],
+    [
+      'importar una nómina',
+      () =>
+        service.importRoster(
+          owner,
+          course.id,
+          students.map((student) => ({
+            externalId: student.externalId,
+            number: student.number,
+            name: `${student.name} B`,
+          })),
+        ),
+    ],
     ['courseExecutiveReport ANUAL', () => service.courseExecutiveReport(owner, course.id, 'ANUAL')],
     ['annualRecovery', () => service.annualRecovery(owner, course.id)],
     ['teacherLedger P2', () => service.teacherLedger(owner, 'P2', course.id)],
@@ -117,7 +214,9 @@ async function main() {
     const result = await run();
     const ms = Math.round(performance.now() - start);
     // Los ID son aleatorios: la huella compara solo los valores calculados.
-    const values = JSON.stringify(result).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id');
+    const values = JSON.stringify(result)
+      .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id')
+      .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'hora');
     const digest = createHash('sha256').update(values).digest('hex').slice(0, 12);
     console.log(
       `${label.padEnd(34)} ${String(queries).padStart(5)} consultas ${String(ms).padStart(7)} ms  huella ${digest}`,

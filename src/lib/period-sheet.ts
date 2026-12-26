@@ -385,12 +385,28 @@ export async function savePeriodSheetGrades(db: DBAdapter, owner: string, input:
         const column = plan.columns.find((column) => column.id === id);
         if (!column || (score !== null && score > column.maxPoints))
           throw new AppError(400, 'Revisa la columna y su puntuación máxima.');
-        await tx.query(
-          'INSERT INTO period_scores(owner_id,period,course_id,student_id,column_id,score) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(owner_id,period,course_id,student_id,column_id) DO UPDATE SET score=EXCLUDED.score',
-          [owner, value.period, value.courseId, row.studentId, id, score],
-        );
       }
     }
+    await tx.query(
+      `INSERT INTO period_scores(owner_id,period,course_id,student_id,column_id,score)
+       SELECT $1,$2,$3::uuid,r.student_id,r.column_id,r.score
+       FROM jsonb_to_recordset($4::jsonb) AS r(student_id uuid,column_id uuid,score numeric)
+       ON CONFLICT(owner_id,period,course_id,student_id,column_id) DO UPDATE SET score=EXCLUDED.score`,
+      [
+        owner,
+        value.period,
+        value.courseId,
+        JSON.stringify(
+          value.rows.flatMap((row) =>
+            Object.entries(row.scores).map(([id, score]) => ({
+              student_id: row.studentId,
+              column_id: id,
+              score,
+            })),
+          ),
+        ),
+      ],
+    );
     await tx.query(
       'UPDATE period_score_plans SET revision=revision+1 WHERE owner_id=$1 AND period=$2',
       [owner, value.period],

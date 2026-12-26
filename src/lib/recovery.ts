@@ -96,23 +96,42 @@ export interface CourseAnnualRecoverySummary {
   rows: AnnualStudentRow[];
 }
 
+const recoveryScore = z.number().finite().min(0).max(100).nullable();
+const recoveryValues = {
+  rp1: recoveryScore,
+  rp2: recoveryScore,
+  rp3: recoveryScore,
+  rp4: recoveryScore,
+  completivoExam: recoveryScore,
+  extraordinarioExam: recoveryScore,
+  notes: z.string().max(500).optional().default(''),
+};
 export const saveRecoveriesSchema = z.object({
   courseId: z.string().uuid(),
   rows: z
     .array(
       z.object({
         studentId: z.string().uuid(),
-        rp1: z.number().finite().min(0).max(100).nullable(),
-        rp2: z.number().finite().min(0).max(100).nullable(),
-        rp3: z.number().finite().min(0).max(100).nullable(),
-        rp4: z.number().finite().min(0).max(100).nullable(),
-        completivoExam: z.number().finite().min(0).max(100).nullable(),
-        extraordinarioExam: z.number().finite().min(0).max(100).nullable(),
-        notes: z.string().max(500).optional().default(''),
+        ...recoveryValues,
+        /** Lo que la persona veía al editar. Si ya no es lo guardado, el servidor no lo reemplaza. */
+        before: z.object(recoveryValues).optional(),
       }),
     )
     .max(200),
 });
+
+type RecoveryValues = Omit<StudentRecoveryRecord, 'studentId'>;
+export function sameRecovery(a: RecoveryValues, b: RecoveryValues) {
+  return (
+    a.rp1 === b.rp1 &&
+    a.rp2 === b.rp2 &&
+    a.rp3 === b.rp3 &&
+    a.rp4 === b.rp4 &&
+    a.completivoExam === b.completivoExam &&
+    a.extraordinarioExam === b.extraordinarioExam &&
+    a.notes.trim() === b.notes.trim()
+  );
+}
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 

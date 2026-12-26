@@ -34,6 +34,7 @@ import {
   RECOVERY_PERIODS,
   computeAnnualStudentRow,
   emptyRecoveryRecord,
+  sameRecovery,
   saveRecoveriesSchema,
   type CourseAnnualRecoverySummary,
   type RecoveryPeriodKey,
@@ -1111,6 +1112,40 @@ export class RegistroService {
     await tx.query(
       'INSERT INTO audit_entries(id,owner_id,operation,entity_id,before_data,after_data) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb)',
       [randomUUID(), ownerId, operation, entityId, JSON.stringify(before), JSON.stringify(after)],
+    );
+  }
+  /** Varias entradas del historial en una sola escritura. */
+  private async logAll(
+    tx: DBAdapter,
+    ownerId: string,
+    operation: string,
+    entries: { entityId: string; before: unknown; after: unknown }[],
+  ) {
+    await tx.query(
+      `INSERT INTO audit_entries(id,owner_id,operation,entity_id,before_data,after_data)
+       SELECT r.id,$1,$2,r.entity_id,r.before_data,r.after_data
+       FROM jsonb_to_recordset($3::jsonb) AS r(id uuid,entity_id text,before_data jsonb,after_data jsonb)`,
+      [
+        ownerId,
+        operation,
+        JSON.stringify(
+          entries.map((entry) => ({
+            id: randomUUID(),
+            entity_id: entry.entityId,
+            before_data: entry.before,
+            after_data: entry.after,
+          })),
+        ),
+      ],
+    );
+  }
+  private async insertStudents(tx: DBAdapter, ownerId: string, courseId: string, rows: Student[]) {
+    if (!rows.length) return;
+    await tx.query(
+      `INSERT INTO students(id,owner_id,course_id,external_id,number,name,active)
+       SELECT r.id,$1,$2::uuid,r."externalId",r.number,r.name,r.active
+       FROM jsonb_to_recordset($3::jsonb) AS r(id uuid,"externalId" text,number integer,name text,active boolean)`,
+      [ownerId, courseId, JSON.stringify(rows)],
     );
   }
   private async evaluationCriteria(
@@ -2198,10 +2233,6 @@ export class RegistroService {
             name: str(row.name),
             active: Boolean(row.active),
           };
-          await tx.query(
-            'INSERT INTO students(id,owner_id,course_id,external_id,number,name,active) VALUES($1,$2,$3,$4,$5,$6,$7)',
-            [item.id, ownerId, id, item.externalId, item.number, item.name, item.active],
-          );
           copiedStudents.push(item);
         }
       } else if (value.recycledStudents?.length) {
@@ -2217,13 +2248,10 @@ export class RegistroService {
             name: recycled.name.trim(),
             active: true,
           };
-          await tx.query(
-            'INSERT INTO students(id,owner_id,course_id,external_id,number,name,active) VALUES($1,$2,$3,$4,$5,$6,$7)',
-            [item.id, ownerId, id, item.externalId, item.number, item.name, true],
-          );
           copiedStudents.push(item);
         }
       }
+      await this.insertStudents(tx, ownerId, id, copiedStudents);
       const hasLoadedCourseCalendar = classCalendar.sessions.some(
         (slot) =>
           slot.courseCode === code && slot.date >= value.startDate && slot.date <= value.endDate,
@@ -2587,8 +2615,11 @@ export class RegistroService {
     );
     await this.ensureOwner(ownerId);
     return this.db.transaction(async (tx) => {
-      await tx.exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      // El bloqueo del curso espera a las notas y marcas que se están guardando, y detiene las
+      // nuevas. Todo lo que se lee después ya las incluye: no uses REPEATABLE READ aquí, porque
+      // fija los datos antes de esa espera y el acta saldría sin lo último que se guardó.
       const c = await lockCourse(tx, ownerId, v.courseId);
+      await tx.query('SELECT period FROM evaluation_plans WHERE owner_id=$1 FOR SHARE', [ownerId]);
       const backup = v.period === 'RESPALDO';
       if (
         !backup &&
@@ -3585,6 +3616,7 @@ export class RegistroService {
     sourceFingerprint: string,
     rows: AttendanceImportRecord[],
     tx: DBAdapter,
+    lock = false,
   ) {
     if (!/^[a-f0-9]{64}$/i.test(sourceFingerprint))
       throw new AppError(400, 'No pude verificar la huella del archivo Excel.');
@@ -3672,7 +3704,8 @@ export class RegistroService {
       );
     const existing = (
       await tx.query(
-        'SELECT cs.course_id,cs.session_date::text AS date,cs.block,cs.id AS session_id,cs.revision,cs.assessment_revision,cs.lesson_type,cs.topic,cs.notes,a.student_id,a.status,a.behavior,a.behavior_max,a.participation,a.participation_max,a.discipline,a.discipline_max,a.daily_assessment_required,a.comment FROM class_sessions cs LEFT JOIN attendance a ON a.owner_id=cs.owner_id AND a.session_id=cs.id WHERE cs.owner_id=$1 AND cs.course_id=ANY($2::uuid[]) AND cs.session_date BETWEEN $3 AND $4 ORDER BY cs.session_date,cs.block,a.student_id',
+        'SELECT cs.course_id,cs.session_date::text AS date,cs.block,cs.id AS session_id,cs.revision,cs.assessment_revision,cs.lesson_type,cs.topic,cs.notes,a.student_id,a.status,a.behavior,a.behavior_max,a.participation,a.participation_max,a.discipline,a.discipline_max,a.daily_assessment_required,a.comment FROM class_sessions cs LEFT JOIN attendance a ON a.owner_id=cs.owner_id AND a.session_id=cs.id WHERE cs.owner_id=$1 AND cs.course_id=ANY($2::uuid[]) AND cs.session_date BETWEEN $3 AND $4 ORDER BY cs.session_date,cs.block,a.student_id' +
+          (lock ? ' FOR UPDATE OF cs' : ''),
         [ownerId, courseIds, start, end],
       )
     ).rows;
@@ -3799,6 +3832,7 @@ export class RegistroService {
         value.sourceFingerprint,
         value.rows,
         tx,
+        true,
       );
       if (preview.previewId !== value.previewId)
         throw new AppError(
@@ -3847,84 +3881,96 @@ export class RegistroService {
         withdrawals: actionable.filter((entry) => entry.status === 'R').length,
         withdrawalsSkipped,
       };
-      for (const [sessionKey, entries] of bySession) {
-        const first = entries[0]!;
-        let snapshot = sessions.get(sessionKey)!;
-        const beforeSession = snapshot.id
-          ? {
-              id: snapshot.id,
-              lessonType: snapshot.lessonType,
-              topic: snapshot.topic,
-              notes: snapshot.notes,
-              revision: snapshot.revision,
-              assessmentRevision: snapshot.assessmentRevision,
-            }
-          : null;
-        if (!snapshot.id) {
-          const created = (
-            await tx.query(
-              "INSERT INTO class_sessions(id,owner_id,course_id,session_date,block,lesson_type,topic,notes,revision) VALUES($1,$2,$3,$4,$5,'importada','','',0) RETURNING id,revision,assessment_revision,lesson_type,topic,notes",
-              [randomUUID(), ownerId, first.courseId, first.date, first.block],
-            )
-          ).rows[0]!;
-          snapshot = {
-            ...snapshot,
-            id: str(created.id),
-            revision: Number(created.revision),
-            assessmentRevision: Number(created.assessment_revision),
-            lessonType: str(created.lesson_type),
-            topic: str(created.topic),
-            notes: str(created.notes),
-          };
-        }
-        const beforeRows = [] as { studentId: string; row: unknown }[];
-        const afterRows = [] as { studentId: string; row: unknown }[];
-        for (const entry of entries) {
-          const before = snapshot.rows.get(entry.studentId) ?? null;
-          beforeRows.push({ studentId: entry.studentId, row: before });
-          await tx.query(
-            "INSERT INTO attendance(owner_id,course_id,session_id,student_id,status) VALUES($1,$2,$3,$4,$5) ON CONFLICT(session_id,student_id) DO UPDATE SET status=EXCLUDED.status,behavior=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN NULL ELSE attendance.behavior END,participation=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN NULL ELSE attendance.participation END,discipline=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN NULL ELSE attendance.discipline END,daily_assessment_required=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN false ELSE attendance.daily_assessment_required END,updated_at=now()",
-            [ownerId, entry.courseId, snapshot.id, entry.studentId, entry.status],
-          );
-          const after = (
-            await tx.query(
-              'SELECT status,behavior,behavior_max,participation,participation_max,discipline,discipline_max,daily_assessment_required,comment FROM attendance WHERE owner_id=$1 AND session_id=$2 AND student_id=$3',
-              [ownerId, snapshot.id, entry.studentId],
-            )
-          ).rows[0]!;
-          afterRows.push({ studentId: entry.studentId, row: attendanceSnapshot(after) });
-        }
-        const afterRevision = snapshot.revision + 1;
+      const targets = [...bySession].map(([sessionKey, entries]) => {
+        const snapshot = sessions.get(sessionKey)!;
+        return {
+          entries,
+          snapshot,
+          id: snapshot.id ?? randomUUID(),
+          lessonType: snapshot.id ? snapshot.lessonType : 'importada',
+        };
+      });
+      const created = targets.filter((target) => !target.snapshot.id);
+      if (created.length)
         await tx.query(
-          'UPDATE class_sessions SET revision=$3,updated_at=now() WHERE owner_id=$1 AND id=$2',
-          [ownerId, snapshot.id, afterRevision],
+          `INSERT INTO class_sessions(id,owner_id,course_id,session_date,block,lesson_type,topic,notes,revision)
+           SELECT r.id,$1,r.course_id,r.session_date,r.block,'importada','','',0
+           FROM jsonb_to_recordset($2::jsonb) AS r(id uuid,course_id uuid,session_date date,block integer)`,
+          [
+            ownerId,
+            JSON.stringify(
+              created.map(({ id, snapshot }) => ({
+                id,
+                course_id: snapshot.courseId,
+                session_date: snapshot.date,
+                block: snapshot.block,
+              })),
+            ),
+          ],
         );
-        const afterSession = {
-          id: snapshot.id,
-          lessonType: snapshot.lessonType,
+      // Quien no asistió pierde las valoraciones de esa clase; a los demás se les conservan.
+      const written = (
+        await tx.query(
+          `INSERT INTO attendance(owner_id,course_id,session_id,student_id,status)
+           SELECT $1,r.course_id,r.session_id,r.student_id,r.status
+           FROM jsonb_to_recordset($2::jsonb) AS r(course_id uuid,session_id uuid,student_id uuid,status text)
+           ON CONFLICT(session_id,student_id) DO UPDATE SET status=EXCLUDED.status,behavior=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN NULL ELSE attendance.behavior END,participation=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN NULL ELSE attendance.participation END,discipline=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN NULL ELSE attendance.discipline END,daily_assessment_required=CASE WHEN EXCLUDED.status IN ('A','E','R') THEN false ELSE attendance.daily_assessment_required END,updated_at=now()
+           RETURNING session_id,student_id,status,behavior,behavior_max,participation,participation_max,discipline,discipline_max,daily_assessment_required,comment`,
+          [
+            ownerId,
+            JSON.stringify(
+              targets.flatMap(({ id, entries }) =>
+                entries.map((entry) => ({
+                  course_id: entry.courseId,
+                  session_id: id,
+                  student_id: entry.studentId,
+                  status: entry.status,
+                })),
+              ),
+            ),
+          ],
+        )
+      ).rows;
+      const after = new Map(
+        written.map((row) => [`${str(row.session_id)}:${str(row.student_id)}`, row]),
+      );
+      await tx.query(
+        'UPDATE class_sessions SET revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=ANY($2::uuid[])',
+        [ownerId, targets.map((target) => target.id)],
+      );
+      const history = targets.map(({ id, snapshot, entries, lessonType }) => {
+        const state = {
+          id,
+          lessonType,
           topic: snapshot.topic,
           notes: snapshot.notes,
-          revision: afterRevision,
+          revision: snapshot.revision,
           assessmentRevision: snapshot.assessmentRevision,
         };
+        const beforeRows = entries.map(({ studentId }) => ({
+          studentId,
+          row: snapshot.rows.get(studentId) ?? null,
+        }));
+        const afterRows = entries.map(({ studentId }) => ({
+          studentId,
+          row: attendanceSnapshot(after.get(`${id}:${studentId}`)!),
+        }));
         restoreSessions.push({
-          courseId: first.courseId,
-          date: first.date,
-          block: first.block,
-          beforeSession,
-          afterSession,
+          courseId: snapshot.courseId,
+          date: snapshot.date,
+          block: snapshot.block,
+          beforeSession: snapshot.id ? state : null,
+          afterSession: { ...state, revision: snapshot.revision + 1 },
           beforeRows,
           afterRows,
         });
-        await this.log(
-          tx,
-          ownerId,
-          'attendance.imported',
-          str(snapshot.id),
-          { fileName: value.fileName, rows: beforeRows },
-          { fileName: value.fileName, rows: afterRows },
-        );
-      }
+        return {
+          entityId: id,
+          before: { fileName: value.fileName, rows: beforeRows },
+          after: { fileName: value.fileName, rows: afterRows },
+        };
+      });
+      await this.logAll(tx, ownerId, 'attendance.imported', history);
       await tx.query(
         'INSERT INTO attendance_import_batches(id,owner_id,file_name,summary,restoration) VALUES($1,$2,$3,$4::jsonb,$5::jsonb)',
         [
@@ -4007,16 +4053,30 @@ export class RegistroService {
             }
           : null;
       const conflicts: string[] = [];
-      for (const session of restoration.sessions) {
-        const current = (
+      const sessionIds = restoration.sessions.map((session) => session.afterSession.id);
+      const currentSessions = new Map(
+        (
           await tx.query(
-            'SELECT id,revision,assessment_revision,lesson_type,topic,notes FROM class_sessions WHERE owner_id=$1 AND course_id=$2 AND session_date=$3 AND block=$4 FOR UPDATE',
-            [ownerId, session.courseId, session.date, session.block],
+            'SELECT id,revision,assessment_revision,lesson_type,topic,notes FROM class_sessions WHERE owner_id=$1 AND id=ANY($2::uuid[]) ORDER BY session_date,block,id FOR UPDATE',
+            [ownerId, sessionIds],
           )
-        ).rows[0];
+        ).rows.map((row) => [str(row.id), row]),
+      );
+      const currentRows = new Map<string, Map<string, Row>>();
+      for (const row of (
+        await tx.query(
+          'SELECT session_id,student_id,status,behavior,behavior_max,participation,participation_max,discipline,discipline_max,daily_assessment_required,comment FROM attendance WHERE owner_id=$1 AND session_id=ANY($2::uuid[])',
+          [ownerId, sessionIds],
+        )
+      ).rows) {
+        const marks = currentRows.get(str(row.session_id)) ?? new Map<string, Row>();
+        marks.set(str(row.student_id), row);
+        currentRows.set(str(row.session_id), marks);
+      }
+      for (const session of restoration.sessions) {
+        const current = currentSessions.get(session.afterSession.id);
         if (
           !current ||
-          str(current.id) !== session.afterSession.id ||
           Number(current.revision) !== session.afterSession.revision ||
           Number(current.assessment_revision) !== session.afterSession.assessmentRevision ||
           str(current.lesson_type) !== session.afterSession.lessonType ||
@@ -4026,33 +4086,17 @@ export class RegistroService {
           conflicts.push(`${session.date} bloque ${session.block}`);
           continue;
         }
-        for (const expected of session.afterRows) {
-          const currentRow =
-            (
-              await tx.query(
-                'SELECT status,behavior,behavior_max,participation,participation_max,discipline,discipline_max,daily_assessment_required,comment FROM attendance WHERE owner_id=$1 AND session_id=$2 AND student_id=$3',
-                [ownerId, session.afterSession.id, expected.studentId],
-              )
-            ).rows[0] ?? null;
-          if (payloadHash(normalizeRow(currentRow)) !== payloadHash(expected.row))
+        const marks = currentRows.get(session.afterSession.id) ?? new Map<string, Row>();
+        for (const expected of session.afterRows)
+          if (
+            payloadHash(normalizeRow(marks.get(expected.studentId) ?? null)) !==
+            payloadHash(expected.row)
+          )
             conflicts.push(
               `${session.date} bloque ${session.block}, estudiante ${expected.studentId.slice(0, 8)}`,
             );
-        }
-        if (!session.beforeSession) {
-          const currentCount = Number(
-            (
-              await tx.query(
-                'SELECT count(*)::int AS count FROM attendance WHERE owner_id=$1 AND session_id=$2',
-                [ownerId, session.afterSession.id],
-              )
-            ).rows[0]?.count ?? 0,
-          );
-          if (currentCount !== session.afterRows.length)
-            conflicts.push(
-              `${session.date} bloque ${session.block}, contiene registros posteriores`,
-            );
-        }
+        if (!session.beforeSession && marks.size !== session.afterRows.length)
+          conflicts.push(`${session.date} bloque ${session.block}, contiene registros posteriores`);
       }
       if (conflicts.length)
         throw new AppError(
@@ -4060,60 +4104,64 @@ export class RegistroService {
           `No deshice nada porque hay cambios posteriores en: ${conflicts.slice(0, 8).join('; ')}${conflicts.length > 8 ? '…' : ''}.`,
           'IMPORT_REVERT_CONFLICT',
         );
-      let reverted = 0;
-      for (const session of restoration.sessions) {
-        const sessionId = session.afterSession.id;
-        for (const before of session.beforeRows) {
-          if (!before.row)
-            await tx.query(
-              'DELETE FROM attendance WHERE owner_id=$1 AND session_id=$2 AND student_id=$3',
-              [ownerId, sessionId, before.studentId],
-            );
-          else
-            await tx.query(
-              'UPDATE attendance SET status=$4,behavior=$5,behavior_max=$6,participation=$7,participation_max=$8,discipline=$9,discipline_max=$10,daily_assessment_required=$11,comment=$12,updated_at=now() WHERE owner_id=$1 AND session_id=$2 AND student_id=$3',
-              [
-                ownerId,
-                sessionId,
-                before.studentId,
-                before.row.status,
-                before.row.behavior,
-                before.row.behaviorMax,
-                before.row.participation,
-                before.row.participationMax,
-                before.row.discipline,
-                before.row.disciplineMax,
-                before.row.dailyAssessmentRequired,
-                before.row.comment,
-              ],
-            );
-          reverted++;
-        }
-        if (!session.beforeSession)
-          await tx.query('DELETE FROM class_sessions WHERE owner_id=$1 AND id=$2', [
-            ownerId,
-            sessionId,
-          ]);
-        else
-          await tx.query(
-            'UPDATE class_sessions SET lesson_type=$3,topic=$4,notes=$5,revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=$2',
-            [
-              ownerId,
-              sessionId,
-              session.beforeSession.lessonType,
-              session.beforeSession.topic,
-              session.beforeSession.notes,
-            ],
-          );
-        await this.log(
-          tx,
+      const restored = restoration.sessions.flatMap((session) =>
+        session.beforeRows.map(({ studentId, row }) => ({
+          session_id: session.afterSession.id,
+          student_id: studentId,
+          previous: row,
+        })),
+      );
+      const reverted = restored.length;
+      await tx.query(
+        `DELETE FROM attendance a USING jsonb_to_recordset($2::jsonb) AS r(session_id uuid,student_id uuid)
+         WHERE a.owner_id=$1 AND a.session_id=r.session_id AND a.student_id=r.student_id`,
+        [ownerId, JSON.stringify(restored.filter((item) => !item.previous))],
+      );
+      await tx.query(
+        `UPDATE attendance a SET status=r.status,behavior=r.behavior,behavior_max=r."behaviorMax",participation=r.participation,participation_max=r."participationMax",discipline=r.discipline,discipline_max=r."disciplineMax",daily_assessment_required=r."dailyAssessmentRequired",comment=r.comment,updated_at=now()
+         FROM jsonb_to_recordset($2::jsonb) AS r(session_id uuid,student_id uuid,status text,behavior numeric,"behaviorMax" numeric,participation numeric,"participationMax" numeric,discipline numeric,"disciplineMax" numeric,"dailyAssessmentRequired" boolean,comment text)
+         WHERE a.owner_id=$1 AND a.session_id=r.session_id AND a.student_id=r.student_id`,
+        [
           ownerId,
-          'attendance.import.reverted',
-          sessionId,
-          { fileName: str(batch.file_name), rows: session.afterRows },
-          { fileName: str(batch.file_name), restored: session.beforeRows },
-        );
-      }
+          JSON.stringify(
+            restored.flatMap(({ session_id, student_id, previous }) =>
+              previous ? [{ ...previous, session_id, student_id }] : [],
+            ),
+          ),
+        ],
+      );
+      // Las clases que creó la importación desaparecen; las que ya existían recuperan sus datos.
+      await tx.query('DELETE FROM class_sessions WHERE owner_id=$1 AND id=ANY($2::uuid[])', [
+        ownerId,
+        restoration.sessions
+          .filter((session) => !session.beforeSession)
+          .map((session) => session.afterSession.id),
+      ]);
+      await tx.query(
+        `UPDATE class_sessions s SET lesson_type=r."lessonType",topic=r.topic,notes=r.notes,revision=s.revision+1,updated_at=now()
+         FROM jsonb_to_recordset($2::jsonb) AS r(id uuid,"lessonType" text,topic text,notes text)
+         WHERE s.owner_id=$1 AND s.id=r.id`,
+        [
+          ownerId,
+          JSON.stringify(
+            restoration.sessions.flatMap((session) =>
+              session.beforeSession
+                ? [{ ...session.beforeSession, id: session.afterSession.id }]
+                : [],
+            ),
+          ),
+        ],
+      );
+      await this.logAll(
+        tx,
+        ownerId,
+        'attendance.import.reverted',
+        restoration.sessions.map((session) => ({
+          entityId: session.afterSession.id,
+          before: { fileName: str(batch.file_name), rows: session.afterRows },
+          after: { fileName: str(batch.file_name), restored: session.beforeRows },
+        })),
+      );
       await tx.query(
         "UPDATE attendance_import_batches SET status='reverted',reverted_at=now() WHERE owner_id=$1 AND id=$2",
         [ownerId, batchId],
@@ -4652,30 +4700,40 @@ export class RegistroService {
             'REVISION_CONFLICT',
           );
         const before = await this.attendanceView(ownerId, v.courseId, v.date, v.block, tx);
-        for (const r of v.rows) {
-          const ineligible =
-            r.status === null || r.status === 'A' || r.status === 'E' || r.status === 'R';
-          await tx.query(
-            "INSERT INTO attendance(owner_id,course_id,session_id,student_id,status,behavior,behavior_max,participation,participation_max,discipline,discipline_max,daily_assessment_required,comment) VALUES($1,$2,$3,$4,$5,CASE WHEN NOT $7 AND $8 THEN $9::numeric ELSE NULL::numeric END,$6,CASE WHEN NOT $7 AND $10 THEN $11::numeric ELSE NULL::numeric END,$6,CASE WHEN NOT $7 AND $14 THEN $15::numeric ELSE NULL::numeric END,$6,(NOT $7 AND ($8 OR $10 OR $14)),CASE WHEN $12 THEN $13 ELSE '' END) ON CONFLICT(session_id,student_id) DO UPDATE SET status=EXCLUDED.status,behavior=CASE WHEN $7 THEN NULL ELSE CASE WHEN $8 THEN EXCLUDED.behavior ELSE attendance.behavior END END,behavior_max=EXCLUDED.behavior_max,participation=CASE WHEN $7 THEN NULL ELSE CASE WHEN $10 THEN EXCLUDED.participation ELSE attendance.participation END END,participation_max=EXCLUDED.participation_max,discipline=CASE WHEN $7 THEN NULL ELSE CASE WHEN $14 THEN EXCLUDED.discipline ELSE attendance.discipline END END,discipline_max=EXCLUDED.discipline_max,daily_assessment_required=CASE WHEN $7 THEN false WHEN $8 OR $10 OR $14 THEN true ELSE attendance.daily_assessment_required END,comment=CASE WHEN $12 THEN EXCLUDED.comment ELSE attendance.comment END,updated_at=now()",
-            [
-              ownerId,
-              v.courseId,
-              locked.id,
-              r.studentId,
-              r.status,
-              behaviorMax,
-              ineligible,
-              r.behavior !== undefined,
-              r.behavior ?? null,
-              r.participation !== undefined,
-              r.participation ?? null,
-              r.comment !== undefined,
-              r.comment ?? '',
-              r.discipline !== undefined,
-              r.discipline ?? null,
-            ],
-          );
-        }
+        // Lo que no se envió se conserva; quien no asistió queda sin valoración. La clase está
+        // bloqueada desde arriba, así que las marcas leídas aquí no pueden cambiar a la vez.
+        await tx.query(
+          `INSERT INTO attendance(owner_id,course_id,session_id,student_id,status,behavior,behavior_max,participation,participation_max,discipline,discipline_max,daily_assessment_required,comment)
+           SELECT $1,$2::uuid,$3::uuid,r.student_id,r.status,
+             CASE WHEN r.present THEN CASE WHEN r.has_behavior THEN r.behavior ELSE old.behavior END END,$4::numeric,
+             CASE WHEN r.present THEN CASE WHEN r.has_participation THEN r.participation ELSE old.participation END END,$4::numeric,
+             CASE WHEN r.present THEN CASE WHEN r.has_discipline THEN r.discipline ELSE old.discipline END END,$4::numeric,
+             r.present AND (r.has_behavior OR r.has_participation OR r.has_discipline OR COALESCE(old.daily_assessment_required,false)),
+             COALESCE(r.comment,old.comment,'')
+           FROM jsonb_to_recordset($5::jsonb) AS r(student_id uuid,status text,present boolean,behavior numeric,has_behavior boolean,participation numeric,has_participation boolean,discipline numeric,has_discipline boolean,comment text)
+           LEFT JOIN attendance old ON old.session_id=$3::uuid AND old.student_id=r.student_id
+           ON CONFLICT(session_id,student_id) DO UPDATE SET status=EXCLUDED.status,behavior=EXCLUDED.behavior,behavior_max=EXCLUDED.behavior_max,participation=EXCLUDED.participation,participation_max=EXCLUDED.participation_max,discipline=EXCLUDED.discipline,discipline_max=EXCLUDED.discipline_max,daily_assessment_required=EXCLUDED.daily_assessment_required,comment=EXCLUDED.comment,updated_at=now()`,
+          [
+            ownerId,
+            v.courseId,
+            locked.id,
+            behaviorMax,
+            JSON.stringify(
+              v.rows.map((r) => ({
+                student_id: r.studentId,
+                status: r.status,
+                present: r.status === 'P' || r.status === 'T',
+                behavior: r.behavior ?? null,
+                has_behavior: r.behavior !== undefined,
+                participation: r.participation ?? null,
+                has_participation: r.participation !== undefined,
+                discipline: r.discipline ?? null,
+                has_discipline: r.discipline !== undefined,
+                comment: r.comment,
+              })),
+            ),
+          ],
+        );
         const revision = v.revision + 1;
         await tx.query(
           'UPDATE class_sessions SET lesson_type=$3,topic=$4,notes=$5,revision=$6,updated_at=now() WHERE owner_id=$1 AND id=$2',
@@ -4757,31 +4815,38 @@ export class RegistroService {
             'No hay estudiantes presentes o tardíos para valorar en este bloque.',
             'NO_ASSESSABLE_STUDENTS',
           );
-        for (const row of v.rows) {
-          const current = before.rows.find((item) => item.studentId === row.studentId);
-          const eligible = current?.status === 'P' || current?.status === 'T';
-          if (!eligible) {
-            await tx.query(
-              "UPDATE attendance SET behavior=NULL,participation=NULL,discipline=NULL,daily_assessment_required=false,comment='',updated_at=now() WHERE owner_id=$1 AND session_id=$2 AND student_id=$3",
-              [ownerId, locked.id, row.studentId],
-            );
-            continue;
-          }
-          // Un aspecto que no se evalúa en esta clase queda vacío; la clase lo registra aparte.
-          await tx.query(
-            'UPDATE attendance SET behavior=$4,behavior_max=$5,participation=$6,participation_max=$5,discipline=$7,discipline_max=$5,daily_assessment_required=true,comment=$8,updated_at=now() WHERE owner_id=$1 AND session_id=$2 AND student_id=$3',
-            [
-              ownerId,
-              locked.id,
-              row.studentId,
-              skip.has('behavior') ? null : row.behavior,
-              max,
-              skip.has('participation') ? null : row.participation,
-              skip.has('discipline') ? null : row.discipline,
-              row.comment ?? '',
-            ],
-          );
-        }
+        const statusOf = new Map(before.rows.map((row) => [row.studentId, row.status]));
+        // Un aspecto que no se evalúa en esta clase queda vacío; la clase lo registra aparte.
+        // Quien no asistió queda sin valoración ni comentario.
+        await tx.query(
+          `UPDATE attendance a SET
+             behavior=CASE WHEN r.present THEN r.behavior END,
+             behavior_max=CASE WHEN r.present THEN $3::numeric ELSE a.behavior_max END,
+             participation=CASE WHEN r.present THEN r.participation END,
+             participation_max=CASE WHEN r.present THEN $3::numeric ELSE a.participation_max END,
+             discipline=CASE WHEN r.present THEN r.discipline END,
+             discipline_max=CASE WHEN r.present THEN $3::numeric ELSE a.discipline_max END,
+             daily_assessment_required=r.present,
+             comment=CASE WHEN r.present THEN r.comment ELSE '' END,
+             updated_at=now()
+           FROM jsonb_to_recordset($4::jsonb) AS r(student_id uuid,present boolean,behavior numeric,participation numeric,discipline numeric,comment text)
+           WHERE a.owner_id=$1 AND a.session_id=$2 AND a.student_id=r.student_id`,
+          [
+            ownerId,
+            locked.id,
+            max,
+            JSON.stringify(
+              v.rows.map((row) => ({
+                student_id: row.studentId,
+                present: ['P', 'T'].includes(statusOf.get(row.studentId) ?? ''),
+                behavior: skip.has('behavior') ? null : row.behavior,
+                participation: skip.has('participation') ? null : row.participation,
+                discipline: skip.has('discipline') ? null : row.discipline,
+                comment: row.comment ?? '',
+              })),
+            ),
+          ],
+        );
         const revision = v.assessmentRevision + 1;
         await tx.query(
           'UPDATE class_sessions SET assessment_revision=$3,skipped_dimensions=$4,updated_at=now() WHERE owner_id=$1 AND id=$2',
@@ -6388,42 +6453,49 @@ export class RegistroService {
             throw new AppError(400, `La nota no puede superar ${a.maxPoints}.`);
           return { ...r, score, levels };
         });
-        for (const r of normalized) {
+        await tx.query(
+          `INSERT INTO grades(owner_id,course_id,activity_id,student_id,score,criterion_levels,comment)
+           SELECT $1,$2::uuid,$3::uuid,r.student_id,r.score,r.levels,r.comment
+           FROM jsonb_to_recordset($4::jsonb) AS r(student_id uuid,score numeric,levels jsonb,comment text)
+           ON CONFLICT(activity_id,student_id) DO UPDATE SET score=EXCLUDED.score,criterion_levels=EXCLUDED.criterion_levels,comment=EXCLUDED.comment,updated_at=now()`,
+          [
+            ownerId,
+            a.courseId,
+            a.id,
+            JSON.stringify(
+              normalized.map((r) => ({
+                student_id: r.studentId,
+                score: r.score,
+                levels: r.levels,
+                comment: r.comment ?? '',
+              })),
+            ),
+          ],
+        );
+        await tx.query(
+          'DELETE FROM grade_criterion_ratings WHERE owner_id=$1 AND activity_id=$2 AND student_id=ANY($3::uuid[])',
+          [ownerId, a.id, normalized.map((r) => r.studentId)],
+        );
+        const ratings = normalized.flatMap((r) =>
+          Object.entries(r.levels ?? {}).map(([criterionKey, index]) => {
+            const level = a.rubric.find((item) => item.id === criterionKey)!.levels[index]!;
+            return {
+              student_id: r.studentId,
+              criterion_key: criterionKey,
+              level_position: index,
+              level_label: level.label,
+              points: level.points,
+              descriptor: level.description ?? '',
+            };
+          }),
+        );
+        if (ratings.length)
           await tx.query(
-            'INSERT INTO grades(owner_id,course_id,activity_id,student_id,score,criterion_levels,comment) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) ON CONFLICT(activity_id,student_id) DO UPDATE SET score=EXCLUDED.score,criterion_levels=EXCLUDED.criterion_levels,comment=EXCLUDED.comment,updated_at=now()',
-            [
-              ownerId,
-              a.courseId,
-              a.id,
-              r.studentId,
-              r.score,
-              JSON.stringify(r.levels),
-              r.comment ?? '',
-            ],
+            `INSERT INTO grade_criterion_ratings(owner_id,activity_id,student_id,criterion_key,level_position,level_label,points,descriptor)
+             SELECT $1,$2::uuid,r.student_id,r.criterion_key,r.level_position,r.level_label,r.points,r.descriptor
+             FROM jsonb_to_recordset($3::jsonb) AS r(student_id uuid,criterion_key text,level_position integer,level_label text,points numeric,descriptor text)`,
+            [ownerId, a.id, JSON.stringify(ratings)],
           );
-          await tx.query(
-            'DELETE FROM grade_criterion_ratings WHERE owner_id=$1 AND activity_id=$2 AND student_id=$3',
-            [ownerId, a.id, r.studentId],
-          );
-          if (r.levels)
-            for (const [criterionKey, index] of Object.entries(r.levels)) {
-              const criterion = a.rubric.find((item) => item.id === criterionKey)!;
-              const level = criterion.levels[index];
-              await tx.query(
-                'INSERT INTO grade_criterion_ratings(owner_id,activity_id,student_id,criterion_key,level_position,level_label,points,descriptor) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-                [
-                  ownerId,
-                  a.id,
-                  r.studentId,
-                  criterionKey,
-                  index,
-                  level.label,
-                  level.points,
-                  level.description ?? '',
-                ],
-              );
-            }
-        }
         const revision = v.revision + 1;
         await tx.query(
           'UPDATE activities SET revision=$3,evaluation_configured=true,updated_at=now() WHERE owner_id=$1 AND id=$2',
@@ -6562,15 +6634,30 @@ export class RegistroService {
       const { reviews, conflicts } = await this.reviewRosterBatches(ownerId, batches, tx);
       if (conflicts.length)
         throw new AppError(409, conflicts[0].message, 'ROSTER_IDENTITY_CONFLICT');
+      // Dos listas a la vez se cuentan una después de otra, para respetar el límite de la cuenta.
+      await tx.query('SELECT owner_id FROM workspaces WHERE owner_id=$1 FOR UPDATE', [ownerId]);
       const studentsBefore = await this.activeStudentCount(ownerId, tx);
       const results = [];
       for (const review of reviews) {
         await this.assertCourseEditable(tx, ownerId, review.courseId);
-        for (const row of review.rows)
-          await tx.query(
-            'INSERT INTO students(id,owner_id,course_id,external_id,number,name) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(owner_id,course_id,external_id) DO UPDATE SET number=EXCLUDED.number,name=EXCLUDED.name,active=true',
-            [randomUUID(), ownerId, review.courseId, row.externalId, row.number, row.name],
-          );
+        await tx.query(
+          `INSERT INTO students(id,owner_id,course_id,external_id,number,name)
+           SELECT r.id,$1,$2::uuid,r.external_id,r.number,r.name
+           FROM jsonb_to_recordset($3::jsonb) AS r(id uuid,external_id text,number integer,name text)
+           ON CONFLICT(owner_id,course_id,external_id) DO UPDATE SET number=EXCLUDED.number,name=EXCLUDED.name,active=true`,
+          [
+            ownerId,
+            review.courseId,
+            JSON.stringify(
+              review.rows.map((row) => ({
+                id: randomUUID(),
+                external_id: row.externalId,
+                number: row.number,
+                name: row.name,
+              })),
+            ),
+          ],
+        );
         const after = await this.roster(ownerId, review.courseId, tx);
         await this.log(tx, ownerId, 'roster.imported', review.courseId, review.before, after);
         results.push({
@@ -6632,11 +6719,12 @@ export class RegistroService {
         );
       if (new Set(value.rows.map((row) => row.number)).size !== value.rows.length)
         throw new AppError(400, 'Cada estudiante debe tener un lugar distinto.');
-      for (const row of value.rows)
-        await tx.query(
-          'UPDATE students SET name=$1,number=$2 WHERE owner_id=$3 AND course_id=$4 AND id=$5',
-          [row.name, row.number, ownerId, value.courseId, row.id],
-        );
+      await tx.query(
+        `UPDATE students s SET name=r.name,number=r.number
+         FROM jsonb_to_recordset($3::jsonb) AS r(id uuid,name text,number integer)
+         WHERE s.owner_id=$1 AND s.course_id=$2 AND s.id=r.id`,
+        [ownerId, value.courseId, JSON.stringify(value.rows)],
+      );
       const after = await this.roster(ownerId, value.courseId, tx);
       await this.log(tx, ownerId, 'roster.managed', value.courseId, before, after);
       return after;
@@ -8393,14 +8481,16 @@ export class RegistroService {
     if (new Set(studentIds).size !== studentIds.length)
       throw new AppError(400, 'Un estudiante aparece más de una vez en la hoja de recuperación.');
     await this.db.transaction(async (tx) => {
+      // También cubre a quien todavía no tiene fila de recuperación, que no se podría bloquear.
+      await lockCourse(tx, ownerId, value.courseId);
       await this.assertCourseEditable(tx, ownerId, value.courseId);
       const enrolled = (
-        await tx.query(
-          'SELECT id FROM students WHERE owner_id=$1 AND course_id=$2 AND id = ANY($3::uuid[])',
+        await tx.query<{ id: string; name: string }>(
+          'SELECT id,name FROM students WHERE owner_id=$1 AND course_id=$2 AND id = ANY($3::uuid[])',
           [ownerId, value.courseId, studentIds],
         )
-      ).rows.length;
-      if (enrolled !== studentIds.length)
+      ).rows;
+      if (enrolled.length !== studentIds.length)
         throw new AppError(404, 'Un estudiante de la hoja no pertenece a este curso.', 'NOT_FOUND');
       // Keep what each student had before, so the history shows what changed.
       const before = (
@@ -8409,35 +8499,42 @@ export class RegistroService {
           [ownerId, value.courseId, studentIds],
         )
       ).rows.map(recoveryFromRow);
-      for (const row of value.rows) {
-        await tx.query(
-          `INSERT INTO student_recoveries(owner_id,course_id,student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes,updated_at)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
-           ON CONFLICT(owner_id,course_id,student_id) DO UPDATE SET
-             rp1=EXCLUDED.rp1, rp2=EXCLUDED.rp2, rp3=EXCLUDED.rp3, rp4=EXCLUDED.rp4,
-             completivo_exam=EXCLUDED.completivo_exam, extraordinario_exam=EXCLUDED.extraordinario_exam,
-             notes=EXCLUDED.notes, updated_at=now()`,
-          [
-            ownerId,
-            value.courseId,
-            row.studentId,
-            row.rp1,
-            row.rp2,
-            row.rp3,
-            row.rp4,
-            row.completivoExam,
-            row.extraordinarioExam,
-            row.notes.trim(),
-          ],
+      const stored = new Map(before.map((row) => [row.studentId, row]));
+      const changed = value.rows.find(
+        (row) =>
+          row.before &&
+          !sameRecovery(
+            row.before,
+            stored.get(row.studentId) ?? emptyRecoveryRecord(row.studentId),
+          ),
+      );
+      if (changed)
+        throw new AppError(
+          409,
+          `La recuperación de ${enrolled.find((item) => str(item.id) === changed.studentId)!.name} cambió en otra ventana. No se guardó nada: recarga la hoja para ver lo último antes de corregirla.`,
+          'REVISION_CONFLICT',
         );
-      }
+      const rows = value.rows.map(({ before: _seen, ...row }) => ({
+        ...row,
+        notes: row.notes.trim(),
+      }));
+      await tx.query(
+        `INSERT INTO student_recoveries(owner_id,course_id,student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes,updated_at)
+         SELECT $1,$2::uuid,r."studentId",r.rp1,r.rp2,r.rp3,r.rp4,r."completivoExam",r."extraordinarioExam",r.notes,now()
+         FROM jsonb_to_recordset($3::jsonb) AS r("studentId" uuid,rp1 numeric,rp2 numeric,rp3 numeric,rp4 numeric,"completivoExam" numeric,"extraordinarioExam" numeric,notes text)
+         ON CONFLICT(owner_id,course_id,student_id) DO UPDATE SET
+           rp1=EXCLUDED.rp1, rp2=EXCLUDED.rp2, rp3=EXCLUDED.rp3, rp4=EXCLUDED.rp4,
+           completivo_exam=EXCLUDED.completivo_exam, extraordinario_exam=EXCLUDED.extraordinario_exam,
+           notes=EXCLUDED.notes, updated_at=now()`,
+        [ownerId, value.courseId, JSON.stringify(rows)],
+      );
       await this.log(
         tx,
         ownerId,
         'course.recoveries.saved',
         value.courseId,
         { rows: before },
-        { rows: value.rows.map((row) => ({ ...row, notes: row.notes.trim() })) },
+        { rows },
       );
     });
     return this.annualRecovery(ownerId, value.courseId);

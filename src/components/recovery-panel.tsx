@@ -10,6 +10,7 @@ import {
   buildAnnualRecoveryCsv,
   computeAnnualStudentRow,
   emptyRecoveryRecord,
+  sameRecovery,
   type CourseAnnualRecoverySummary,
   type RecoveryPeriodKey,
   type StudentRecoveryRecord,
@@ -127,9 +128,15 @@ export default function RecoveryPanel({
     setError('');
     setMessage('');
     try {
-      const rows = liveSummary.rows.map(
-        (row) => drafts[row.student.id] ?? emptyRecoveryRecord(row.student.id),
-      );
+      // Solo lo que cambió, con lo que había al abrir: así no se pisa lo que otra ventana guardó.
+      const rows = (remote.data?.rows ?? []).flatMap(({ student, recovery: before }) => {
+        const draft = drafts[student.id];
+        return draft && !sameRecovery(draft, before) ? [{ ...draft, before }] : [];
+      });
+      if (!rows.length) {
+        setMessage('No hay cambios por guardar.');
+        return;
+      }
       await apiPost<CourseAnnualRecoverySummary>('save-recoveries', {
         courseId: course.id,
         rows,

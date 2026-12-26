@@ -30,44 +30,6 @@ export interface ExtrasContext {
   ) => Promise<void>;
 }
 
-const EXTRAS_SCHEMA = `
-  CREATE TABLE IF NOT EXISTS family_messages (
-    id uuid PRIMARY KEY,
-    owner_id text NOT NULL,
-    course_id uuid NOT NULL,
-    student_id uuid,
-    category text NOT NULL,
-    subject text NOT NULL CHECK(length(trim(subject)) BETWEEN 1 AND 200),
-    body text NOT NULL DEFAULT '',
-    status text NOT NULL DEFAULT 'borrador' CHECK(status IN ('borrador','enviado')),
-    channel text NOT NULL DEFAULT '',
-    sent_at timestamptz,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-  );
-  CREATE INDEX IF NOT EXISTS idx_family_messages_owner ON family_messages(owner_id, created_at DESC);
-  CREATE TABLE IF NOT EXISTS teaching_resources (
-    id uuid PRIMARY KEY,
-    owner_id text NOT NULL,
-    course_id uuid,
-    title text NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
-    url text NOT NULL CHECK(length(url) BETWEEN 1 AND 2000),
-    kind text NOT NULL,
-    folder text NOT NULL DEFAULT 'General',
-    tags jsonb NOT NULL DEFAULT '[]'::jsonb,
-    notes text NOT NULL DEFAULT '',
-    favorite boolean NOT NULL DEFAULT false,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-  );
-  CREATE INDEX IF NOT EXISTS idx_teaching_resources_owner ON teaching_resources(owner_id, created_at DESC);
-`;
-
-async function ensureTables(ctx: ExtrasContext) {
-  if (ctx.readOnly) return;
-  await ctx.db.exec(EXTRAS_SCHEMA);
-}
-
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
 
 /* Comunicación con familias */
@@ -103,7 +65,6 @@ const messageSchema = z.object({
 });
 
 export async function listFamilyMessages(ctx: ExtrasContext): Promise<FamilyMessage[]> {
-  await ensureTables(ctx);
   const rows = (
     await ctx.db.query(
       `SELECT ${messageFields} FROM family_messages WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 500`,
@@ -117,7 +78,6 @@ export async function saveFamilyMessage(
   ctx: ExtrasContext,
   input: unknown,
 ): Promise<FamilyMessage> {
-  await ensureTables(ctx);
   const result = messageSchema.safeParse(input);
   if (!result.success)
     throw new AppError(400, result.error.issues[0]?.message ?? 'Revisa los datos del mensaje.');
@@ -191,7 +151,6 @@ export async function deleteFamilyMessage(
   ctx: ExtrasContext,
   id: unknown,
 ): Promise<{ deleted: true; id: string }> {
-  await ensureTables(ctx);
   const parsed = z.string().uuid().safeParse(id);
   if (!parsed.success) throw new AppError(400, 'Mensaje no válido.');
   return ctx.db.transaction(async (tx) => {
@@ -257,7 +216,6 @@ const resourceSchema = z.object({
 });
 
 export async function listTeachingResources(ctx: ExtrasContext): Promise<TeachingResource[]> {
-  await ensureTables(ctx);
   const rows = (
     await ctx.db.query(
       `SELECT ${resourceFields} FROM teaching_resources WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 1000`,
@@ -271,7 +229,6 @@ export async function saveTeachingResource(
   ctx: ExtrasContext,
   input: unknown,
 ): Promise<TeachingResource> {
-  await ensureTables(ctx);
   const result = resourceSchema.safeParse(input);
   if (!result.success)
     throw new AppError(400, result.error.issues[0]?.message ?? 'Revisa los datos del recurso.');
@@ -331,7 +288,6 @@ export async function deleteTeachingResource(
   ctx: ExtrasContext,
   id: unknown,
 ): Promise<{ deleted: true; id: string }> {
-  await ensureTables(ctx);
   const parsed = z.string().uuid().safeParse(id);
   if (!parsed.success) throw new AppError(400, 'Recurso no válido.');
   return ctx.db.transaction(async (tx) => {

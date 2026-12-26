@@ -1,6 +1,7 @@
 import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessError, demoMode, requireOwner } from '@/lib/auth';
+import { failure, privateHeaders as headers } from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
 import { AppError } from '@/lib/model';
 import { parseRosterWorkbook } from '@/lib/roster-import';
@@ -9,21 +10,14 @@ import { readLimitedFormData } from '@/lib/limited-form';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 const maxWorkbookBytes = 25 * 1024 * 1024;
 
-function fail(error: unknown) {
-  if (error instanceof AccessError || error instanceof AppError)
-    return NextResponse.json({ error: error.message }, { status: error.status, headers });
-  console.error(
-    'Registro: fallo al importar una nómina',
-    error instanceof Error ? error.name : 'unknown',
+const fail = (error: unknown) =>
+  failure(
+    error,
+    'Nómina importada',
+    'No se pudo analizar el libro. El archivo original permanece intacto.',
   );
-  return NextResponse.json(
-    { error: 'No se pudo analizar el libro. El archivo original permanece intacto.' },
-    { status: 500, headers },
-  );
-}
 
 function serviceOptions() {
   return {

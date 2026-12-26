@@ -2,6 +2,7 @@ import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { AccessError, demoMode, requireOwnerIdentity } from '@/lib/auth';
+import { failure, privateHeaders as headers } from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
 import { AppError } from '@/lib/model';
 import {
@@ -14,23 +15,14 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('invite'), email: z.string().max(254) }),
   z.object({ action: z.literal('claim'), code: z.string().max(128) }),
   z.object({ action: z.literal('revoke'), id: z.string().uuid() }),
 ]);
 
-function failure(error: unknown) {
-  if (error instanceof AppError || error instanceof AccessError) {
-    return NextResponse.json({ error: error.message }, { status: error.status, headers });
-  }
-  console.error('Supervisión: fallo interno', error instanceof Error ? error.name : 'unknown');
-  return NextResponse.json(
-    { error: 'No se pudo completar la operación de supervisión.' },
-    { status: 500, headers },
-  );
-}
+const fail = (error: unknown) =>
+  failure(error, 'Supervisión', 'No se pudo completar la operación de supervisión.');
 
 export async function GET(request: NextRequest) {
   try {
@@ -50,7 +42,7 @@ export async function GET(request: NextRequest) {
           });
     return NextResponse.json({ data }, { headers });
   } catch (error) {
-    return failure(error);
+    return fail(error);
   }
 }
 
@@ -98,6 +90,6 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ data }, { headers });
   } catch (error) {
-    return failure(error);
+    return fail(error);
   }
 }

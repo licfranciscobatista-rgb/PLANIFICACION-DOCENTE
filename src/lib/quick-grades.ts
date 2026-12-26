@@ -476,15 +476,27 @@ export async function saveQuickGradeScores(db: DBAdapter, owner: string, input: 
         [owner, value.batchId],
       )
     ).rows;
-    for (const row of value.rows)
-      for (const column of cols) {
-        if (column.activity_id) continue;
-        const score = row.scores[str(column.id)] ?? null;
-        await tx.query(
-          'INSERT INTO quick_grade_scores(owner_id,batch_id,column_id,course_id,student_id,score) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(column_id,student_id) DO UPDATE SET score=EXCLUDED.score',
-          [owner, value.batchId, column.id, batch.course_id, row.studentId, score],
-        );
-      }
+    const open = cols.filter((column) => !column.activity_id).map((column) => str(column.id));
+    await tx.query(
+      `INSERT INTO quick_grade_scores(owner_id,batch_id,column_id,course_id,student_id,score)
+       SELECT $1,$2::uuid,r.column_id,$3::uuid,r.student_id,r.score
+       FROM jsonb_to_recordset($4::jsonb) AS r(column_id uuid,student_id uuid,score numeric)
+       ON CONFLICT(column_id,student_id) DO UPDATE SET score=EXCLUDED.score`,
+      [
+        owner,
+        value.batchId,
+        batch.course_id,
+        JSON.stringify(
+          value.rows.flatMap((row) =>
+            open.map((id) => ({
+              column_id: id,
+              student_id: row.studentId,
+              score: row.scores[id] ?? null,
+            })),
+          ),
+        ),
+      ],
+    );
     await tx.query(
       'UPDATE quick_grade_batches SET revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=$2',
       [owner, value.batchId],
@@ -911,19 +923,19 @@ export async function resolveQuickGradeColumn(db: DBAdapter, owner: string, inpu
       score: num(row.score),
       comment: str(row.comment),
     }));
-    const gradesAfter = [];
-    for (const student of roster) {
-      const score = saved.find((item) => str(item.student_id) === str(student.id))?.score ?? null;
-      await tx.query(
-        'INSERT INTO grades(owner_id,course_id,activity_id,student_id,score,criterion_levels,comment) VALUES($1,$2,$3,$4,$5,NULL,$6) ON CONFLICT(activity_id,student_id) DO UPDATE SET score=EXCLUDED.score,comment=EXCLUDED.comment,updated_at=now()',
-        [owner, batch.course_id, activityId, student.id, score, 'Captura rápida desde matriz.'],
-      );
-      gradesAfter.push({
-        studentId: str(student.id),
-        score: num(score),
-        comment: 'Captura rápida desde matriz.',
-      });
-    }
+    const scoreOf = new Map(saved.map((item) => [str(item.student_id), num(item.score)]));
+    const gradesAfter = roster.map((student) => ({
+      studentId: str(student.id),
+      score: scoreOf.get(str(student.id)) ?? null,
+      comment: 'Captura rápida desde matriz.',
+    }));
+    await tx.query(
+      `INSERT INTO grades(owner_id,course_id,activity_id,student_id,score,criterion_levels,comment)
+       SELECT $1,$2::uuid,$3::uuid,r."studentId",r.score,NULL,r.comment
+       FROM jsonb_to_recordset($4::jsonb) AS r("studentId" uuid,score numeric,comment text)
+       ON CONFLICT(activity_id,student_id) DO UPDATE SET score=EXCLUDED.score,comment=EXCLUDED.comment,updated_at=now()`,
+      [owner, batch.course_id, activityId, JSON.stringify(gradesAfter)],
+    );
     // Saving grades into an activity must invalidate open grade screens, exactly like saving from Calificar actividades.
     const activityRevision = Number(activityBefore?.revision ?? 0) + 1;
     await tx.query(

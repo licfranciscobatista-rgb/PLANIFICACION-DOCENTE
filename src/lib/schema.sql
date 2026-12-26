@@ -543,11 +543,18 @@ BEGIN
  ELSIF TG_TABLE_NAME IN ('class_sessions','scheduled_sessions') THEN
    dt:=(r->>'session_date')::date;
  END IF;
+ IF TG_OP='UPDATE' AND old_r->>'owner_id' IS DISTINCT FROM own THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+ IF TG_OP='UPDATE' AND old_r->>'course_id' IS DISTINCT FROM r->>'course_id' THEN
+   -- Notes and attendance never change course. A library resource or a message may, as long as
+   -- the course it leaves is not protected; the one it joins is checked below like any other write.
+   IF TG_TABLE_NAME NOT IN ('teaching_resources','family_messages') THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+   IF old_r->>'course_id' IS DISTINCT FROM current_setting('registro.purging',true)
+      AND EXISTS(SELECT 1 FROM courses WHERE id=(old_r->>'course_id')::uuid AND owner_id=own
+                 AND (archived OR 'ANUAL'=ANY(closed_periods)))
+   THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
+ END IF;
  IF cid IS NULL THEN RETURN NULL; END IF;
  IF current_setting('registro.purging',true)=cid::text THEN RETURN NULL; END IF;
- IF TG_OP='UPDATE' AND (old_r->>'course_id' IS DISTINCT FROM r->>'course_id' OR old_r->>'owner_id' IS DISTINCT FROM own) THEN
-   RAISE EXCEPTION 'COURSE_LOCKED';
- END IF;
  SELECT archived,closed_periods INTO frozen,locks FROM courses WHERE id=cid AND owner_id=own FOR SHARE;
  IF NOT FOUND OR frozen THEN RAISE EXCEPTION 'COURSE_LOCKED'; END IF;
  IF cardinality(locks)=0 THEN RETURN NULL; END IF;

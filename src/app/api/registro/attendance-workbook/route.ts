@@ -2,6 +2,7 @@ import { yearOwner } from '@/lib/school-years';
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessError, demoMode, requireOwner } from '@/lib/auth';
+import { failure, privateHeaders as headers } from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
 import {
   inspectAttendanceWorkbook,
@@ -15,7 +16,6 @@ import { readLimitedFormData } from '@/lib/limited-form';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 const maxWorkbookBytes = 25 * 1024 * 1024;
 
 type Issue = {
@@ -27,21 +27,12 @@ type Issue = {
   severity: 'review' | 'blocked';
 };
 
-function fail(error: unknown) {
-  if (error instanceof AccessError || error instanceof AppError)
-    return NextResponse.json({ error: error.message }, { status: error.status, headers });
-  console.error(
-    'Registro: fallo al revisar asistencia importada',
-    error instanceof Error ? error.name : 'unknown',
+const fail = (error: unknown) =>
+  failure(
+    error,
+    'Asistencia importada',
+    'No se pudo revisar el Excel. El archivo original y la asistencia guardada permanecen intactos.',
   );
-  return NextResponse.json(
-    {
-      error:
-        'No se pudo revisar el Excel. El archivo original y la asistencia guardada permanecen intactos.',
-    },
-    { status: 500, headers },
-  );
-}
 
 function serviceOptions() {
   return {

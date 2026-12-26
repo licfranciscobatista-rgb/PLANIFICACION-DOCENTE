@@ -18,14 +18,50 @@ export async function initializeDatabase(db: DBAdapter) {
   const sql = await readFile(path.join(process.cwd(), 'src', 'lib', 'schema.sql'), 'utf8');
   await db.transaction((tx) => tx.exec(sql));
 }
+/** Serialización fallida y bloqueo cruzado: PostgreSQL deshizo todo y pide repetir la transacción. */
+const RETRY_TRANSACTION = new Set(['40001', '40P01']);
+const MAX_ATTEMPTS = 3;
+type Queryable = Pick<Pool, 'query'>;
+
+/**
+ * Una conexión atiende las consultas de su transacción de una en una y en orden, aunque el código
+ * las lance juntas. `finish` pasa por la misma fila: nada pendiente puede ejecutarse después del
+ * cierre, ya fuera de la transacción.
+ */
+function inOrder(client: Queryable) {
+  let last: Promise<unknown> = Promise.resolve();
+  let finished = false;
+  const run = (sql: string, params?: unknown[]) => {
+    const next = last.then(() => client.query(sql, params));
+    last = next.catch(() => undefined);
+    return next;
+  };
+  return {
+    query: ((sql: string, params?: unknown[]) =>
+      finished
+        ? Promise.reject(new Error('La transacción ya terminó.'))
+        : run(sql, params)) as unknown as Pool['query'],
+    finish: (command: 'COMMIT' | 'ROLLBACK') => {
+      finished = true;
+      return run(command);
+    },
+  };
+}
+
 export function createPostgresDatabase(connectionString: string): DBAdapter {
   const pool = new Pool({
     connectionString,
     max: 5,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 15_000,
+    keepAlive: true,
   });
-  const wrap = (client: Pick<Pool, 'query'>, transactional = false): DBAdapter => ({
+  // Neon puede cortar una conexión que está en espera. El pool la descarta y abre otra; sin este
+  // aviso, Node trata el corte como un error sin atender.
+  pool.on('error', (error) =>
+    console.error('Base de datos: conexión en espera cortada', error.name),
+  );
+  const wrap = (client: Queryable, transactional = false): DBAdapter => ({
     async query<R>(sql: string, params: unknown[] = []) {
       const r = await client.query(sql, params);
       return { rows: r.rows as R[], rowCount: r.rowCount ?? 0 };
@@ -35,17 +71,33 @@ export function createPostgresDatabase(connectionString: string): DBAdapter {
     },
     async transaction<T>(work: (tx: DBAdapter) => Promise<T>) {
       if (transactional) return work(wrap(client, true));
-      const c = await pool.connect();
-      try {
-        await c.query('BEGIN');
-        const result = await work(wrap(c as unknown as Pick<Pool, 'query'>, true));
-        await c.query('COMMIT');
-        return result;
-      } catch (e) {
-        await c.query('ROLLBACK');
-        throw e;
-      } finally {
-        c.release();
+      for (let attempt = 1; ; attempt++) {
+        const c = await pool.connect();
+        let broken: Error | undefined;
+        try {
+          await c.query('BEGIN');
+          const tx = inOrder(c);
+          try {
+            const result = await work(wrap(tx, true));
+            const { command } = await tx.finish('COMMIT');
+            // Si una consulta falló y nadie lo avisó, PostgreSQL responde al COMMIT con ROLLBACK.
+            if (command !== 'COMMIT')
+              throw new Error('La transacción se deshizo; no se guardó nada.');
+            return result;
+          } catch (error) {
+            // Si ni siquiera se puede deshacer, la conexión no vuelve al pool.
+            await tx.finish('ROLLBACK').catch((reason: Error) => {
+              broken = reason;
+            });
+            throw error;
+          }
+        } catch (error) {
+          const { code } = error as { code?: string };
+          if (attempt >= MAX_ATTEMPTS || !code || !RETRY_TRANSACTION.has(code)) throw error;
+        } finally {
+          c.release(broken);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25 * attempt + Math.random() * 50));
       }
     },
     async close() {
@@ -86,7 +138,8 @@ let database: Promise<DBAdapter> | undefined;
 export function getDatabase(): Promise<DBAdapter> {
   if (!database)
     database = (async () => {
-      if (process.env.DATABASE_URL) return createPostgresDatabase(process.env.DATABASE_URL);
+      // La demo no pide contraseña y siembra datos ficticios: nunca usa la base real, aunque
+      // DATABASE_URL esté definida en este equipo.
       if (
         process.env.DEMO_MODE === 'true' &&
         !process.env.RENDER &&
@@ -106,6 +159,7 @@ export function getDatabase(): Promise<DBAdapter> {
         const demoPath = path.join(userData, databaseName);
         return createTestDatabase(demoPath);
       }
+      if (process.env.DATABASE_URL) return createPostgresDatabase(process.env.DATABASE_URL);
       throw new Error(
         'Falta DATABASE_URL. La base local solo se permite con DEMO_MODE=true fuera de Render.',
       );

@@ -8,6 +8,7 @@ import {
   requireOwnerIdentity,
   type OwnerIdentity,
 } from '@/lib/auth';
+import { download, failure, fileSlug, privateHeaders as headers } from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
@@ -34,7 +35,6 @@ import { linkQuickGradeParts } from '@/lib/course-period-parts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 function serviceOptions() {
   const simulatedToday = demoMode ? process.env.DEMO_TODAY : undefined;
   const demoNote = demoMode ? process.env.DEMO_NOTE : undefined;
@@ -52,39 +52,11 @@ function requireAdmin(identity: OwnerIdentity) {
     throw new AccessError(403, 'Solo el administrador puede ver las cuentas.');
 }
 function fail(e: unknown) {
-  if (e instanceof Error && /COURSE_LOCKED|PERIOD_LOCKED/.test(e.message))
-    return NextResponse.json(
-      { error: 'El curso o el período está protegido. Revisa el cierre en Administrar cursos.' },
-      { status: 409, headers },
-    );
-  if (e instanceof AccessError || e instanceof AppError)
-    return NextResponse.json({ error: e.message }, { status: e.status, headers });
-  console.error('Registro: fallo interno', e instanceof Error ? e.name : 'unknown');
-  return NextResponse.json(
-    { error: 'No se completó la operación. Conserva el borrador y vuelve a intentarlo.' },
-    { status: 500, headers },
+  return failure(
+    e,
+    'Registro',
+    'No se completó la operación. Conserva el borrador y vuelve a intentarlo.',
   );
-}
-function download(bytes: Uint8Array, contentType: string, filename: string) {
-  const body = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(body).set(bytes);
-  return new NextResponse(body, {
-    headers: {
-      ...headers,
-      'Content-Type': contentType,
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'Content-Length': String(bytes.byteLength),
-    },
-  });
-}
-/** Texto apto para un nombre de archivo: «María Núñez» → «maria-nunez». */
-function fileSlug(value: string) {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 }
 /** The course (or quick-grade matrix) a quick-capture request works on, to apply its own rules. */
 function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unknown } | null {
@@ -176,7 +148,7 @@ export async function GET(req: NextRequest) {
           throw e;
         }
         const cycle = teacherProfile.schoolYear.replace(/[^0-9-]/g, '');
-        const filename = `registro-asistencia-${summary.course.code.toLowerCase()}-${cycle}.pdf`;
+        const filename = `registro-asistencia-${fileSlug(summary.course.code)}-${cycle}.pdf`;
         return download(bytes, 'application/pdf', filename);
       }
       case 'grades':

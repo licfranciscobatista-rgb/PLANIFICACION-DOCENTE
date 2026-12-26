@@ -259,3 +259,31 @@ test('un período cerrado rechaza las escrituras de ese período y no cambia nad
     'saveSpecificCompetencies',
   ]);
 });
+
+test('un recurso cambia de curso si ambos están abiertos, y no se toca el de un curso archivado', async () => {
+  const owner = 'locks-resources';
+  const [a, b] = [await fixture(owner, 'RECA'), await fixture(owner, 'RECB')];
+  const data = {
+    title: 'Guía',
+    url: 'https://ejemplo.do/guia',
+    kind: 'documento',
+    folder: 'General',
+    tags: [],
+    notes: '',
+    favorite: false,
+  };
+  const { id } = await service.saveTeachingResource(owner, { ...data, courseId: a.course.id });
+  const move = (courseId: string | null) =>
+    service.saveTeachingResource(owner, { ...data, id, courseId });
+  for (const target of [b.course.id, null, a.course.id])
+    assert.equal((await move(target)).courseId, target);
+  await service.archiveCourse(owner, { courseId: a.course.id, archived: true });
+  for (const target of [b.course.id, null, a.course.id])
+    await assert.rejects(move(target), /COURSE_LOCKED/);
+  await assert.rejects(service.deleteTeachingResource(owner, id), /COURSE_LOCKED/);
+  const free = await service.saveTeachingResource(owner, { ...data, courseId: null });
+  await assert.rejects(
+    service.saveTeachingResource(owner, { ...data, id: free.id, courseId: a.course.id }),
+    /COURSE_LOCKED/,
+  );
+});
