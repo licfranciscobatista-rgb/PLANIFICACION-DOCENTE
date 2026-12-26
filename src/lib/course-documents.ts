@@ -135,8 +135,12 @@ export async function assemble(
   const type = slice ? 'period' : period === 'ANUAL' ? 'annual' : 'backup';
   const plans = (
     await tx.query<{ period: string; config: { startDate: string; endDate: string } }>(
-      'SELECT period,config FROM evaluation_plans WHERE owner_id=$1 AND ($2::text IS NULL OR period=$2) ORDER BY period',
-      [owner, slice ? period : null],
+      `SELECT e.period,COALESCE(r.plan,e.config) AS config FROM evaluation_plans e
+       LEFT JOIN course_closed_rules r ON r.owner_id=e.owner_id AND r.course_id=$3 AND r.period=e.period
+       WHERE e.owner_id=$1 AND ($2::text IS NULL OR e.period=$2)
+         AND (r.period IS NOT NULL OR NOT EXISTS(SELECT 1 FROM course_closed_rules y WHERE y.owner_id=$1 AND y.course_id=$3 AND y.period='ANUAL'))
+       ORDER BY e.period`,
+      [owner, slice ? period : null, c.id],
     )
   ).rows;
   const hasSlicePlan = slice && plans.length > 0;

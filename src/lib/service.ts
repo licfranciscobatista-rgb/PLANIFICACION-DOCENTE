@@ -20,7 +20,9 @@ import {
 } from './classroom-extras';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { exportWorkspace } from './backup';
 import { batchReader, perStudent } from './batch-reader';
+import { freezeRules, readClosedRules, releaseRules } from './closed-rules';
 import type { DBAdapter } from './db';
 import {
   defaultProfileForLevel,
@@ -1346,6 +1348,24 @@ export class RegistroService {
     return rows.map((row) => normalizedPlan(json(row.config, plan())));
   }
 
+  /**
+   * Planes con los que se calcula un curso, en orden de fecha: los del cierre en cada período
+   * cerrado y los vigentes en los demás. Con el año cerrado no se suman los creados después.
+   */
+  private async coursePlans(ownerId: string, courseId: string): Promise<EvaluationPlan[]> {
+    const [live, closed] = await Promise.all([
+      this.plansForOwner(ownerId),
+      readClosedRules(this.db, ownerId, courseId),
+    ]);
+    return live
+      .filter((item) => !closed.has('ANUAL') || closed.has(item.period))
+      .map((item) => {
+        const saved = closed.get(item.period)?.plan;
+        return saved ? normalizedPlan(saved) : item;
+      })
+      .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.period.localeCompare(b.period));
+  }
+
   async bootstrap(ownerId: string): Promise<Bootstrap> {
     await this.ensureOwner(ownerId);
     const [
@@ -1578,7 +1598,10 @@ export class RegistroService {
     courseId: string,
     tx: DBAdapter = this.db,
   ): Promise<EvaluationProfileConfig> {
-    return (await this.resolveEvaluationProfile(ownerId, courseId, tx)).config;
+    const year = uid.safeParse(courseId).success
+      ? (await readClosedRules(tx, ownerId, courseId)).get('ANUAL')
+      : undefined;
+    return year?.profile ?? (await this.resolveEvaluationProfile(ownerId, courseId, tx)).config;
   }
 
   /**
@@ -1931,6 +1954,8 @@ export class RegistroService {
           [ownerId, id],
         )
       ).rows[0];
+      if (value.id && !existing)
+        throw new AppError(404, 'El criterio no pertenece a este registro.', 'NOT_FOUND');
       if (
         (
           await tx.query(
@@ -2471,6 +2496,12 @@ export class RegistroService {
         'UPDATE courses SET closed_periods=array_remove(closed_periods,$3),lifecycle_revision=lifecycle_revision+1 WHERE owner_id=$1 AND id=$2',
         [ownerId, c.id, v.period],
       );
+      await releaseRules(
+        tx,
+        ownerId,
+        c.id,
+        c.closed_periods.filter((period) => period !== v.period),
+      );
       await this.log(
         tx,
         ownerId,
@@ -2620,6 +2651,9 @@ export class RegistroService {
       // fija los datos antes de esa espera y el acta saldría sin lo último que se guardó.
       const c = await lockCourse(tx, ownerId, v.courseId);
       await tx.query('SELECT period FROM evaluation_plans WHERE owner_id=$1 FOR SHARE', [ownerId]);
+      await tx.query('SELECT period FROM period_score_plans WHERE owner_id=$1 FOR SHARE', [
+        ownerId,
+      ]);
       const backup = v.period === 'RESPALDO';
       if (
         !backup &&
@@ -2666,6 +2700,13 @@ export class RegistroService {
           throw new AppError(409, 'Revisa la vista previa actualizada antes de confirmar.');
         await storeDocument(tx, ownerId, a);
         if (!backup) {
+          await freezeRules(
+            tx,
+            ownerId,
+            c.id,
+            v.period,
+            await reader.courseEvaluationProfileConfig(ownerId, c.id),
+          );
           if (v.archiveAfterClose) {
             await tx.query(
               'UPDATE courses SET closed_periods=array_append(closed_periods,$3),archived=true,archived_at=$4,lifecycle_revision=lifecycle_revision+1 WHERE owner_id=$1 AND id=$2',
@@ -4671,7 +4712,9 @@ export class RegistroService {
       async (tx, operationId) => {
         await this.requireCourse(ownerId, v.courseId, tx);
         const p = await this.currentPlan(ownerId, tx);
-        await this.assertCourseEditable(tx, ownerId, v.courseId, p.period);
+        // El período lo decide la fecha de la clase, no el que esté seleccionado: la base rechaza
+        // las fechas de un período cerrado y permite pasar lista en el siguiente.
+        await this.assertCourseEditable(tx, ownerId, v.courseId);
         const roster = await this.roster(ownerId, v.courseId, tx);
         this.validateStudents(v.rows, roster);
         const behaviorMax = p.categories.find((c) => c.key === 'participation')?.dailyMax ?? 10;
@@ -5776,7 +5819,10 @@ export class RegistroService {
     await this.ensureOwner(ownerId);
     if (requestedCourseId) await this.requireCourse(ownerId, requestedCourseId);
     const selectedPeriod = requestedPeriod ?? (await this.currentPlan(ownerId)).period;
-    const directPlan = await readPeriodSheet(this.db, ownerId, selectedPeriod);
+    const closed = requestedCourseId
+      ? (await readClosedRules(this.db, ownerId, requestedCourseId)).get(selectedPeriod)
+      : undefined;
+    const directPlan = closed?.sheet ?? (await readPeriodSheet(this.db, ownerId, selectedPeriod));
     const availablePeriods = (
       await this.db.query(
         'SELECT period FROM evaluation_plans WHERE owner_id=$1 UNION SELECT period FROM period_score_plans WHERE owner_id=$1 ORDER BY period',
@@ -5799,6 +5845,14 @@ export class RegistroService {
     if (directPlan.enabled && !directPlan.columns.some((column) => Boolean(column.category))) {
       const rows: TeacherLedgerSummary['rows'] = [];
       for (const course of courseRows) {
+        // En la vista de todos los cursos, uno cerrado conserva su propia forma de cálculo.
+        if (
+          !requestedCourseId &&
+          (await readClosedRules(this.db, ownerId, str(course.id))).has(selectedPeriod)
+        ) {
+          rows.push(...(await this.teacherLedger(ownerId, selectedPeriod, str(course.id))).rows);
+          continue;
+        }
         const sheet = await this.periodSheet(ownerId, selectedPeriod, str(course.id));
         for (const row of sheet.rows)
           rows.push({
@@ -5833,9 +5887,11 @@ export class RegistroService {
         note: 'El cuadro del período es la fuente de la nota. Sus columnas suman directamente hasta 100; las actividades anteriores se conservan sin añadirse otra vez.',
       };
     }
-    const p = requestedPeriod
-      ? await this.planForPeriod(ownerId, requestedPeriod)
-      : await this.currentPlan(ownerId);
+    const p = closed?.plan
+      ? normalizedPlan(closed.plan)
+      : requestedPeriod
+        ? await this.planForPeriod(ownerId, requestedPeriod)
+        : await this.currentPlan(ownerId);
     const activityRowsRaw = requestedCourseId
       ? (
           await this.db.query(
@@ -6737,7 +6793,10 @@ export class RegistroService {
   }
   async periodSheet(ownerId: string, period: string, courseId: string) {
     await this.ensureOwner(ownerId);
-    const sheetPlan = await readPeriodSheet(this.db, ownerId, period);
+    const closed = courseId
+      ? (await readClosedRules(this.db, ownerId, parse(uid, courseId))).get(period)
+      : undefined;
+    const sheetPlan = closed?.sheet ?? (await readPeriodSheet(this.db, ownerId, period));
     let categories: {
       key: ActivityCategoryKey;
       label: string;
@@ -6749,7 +6808,9 @@ export class RegistroService {
     }[] = [];
     let categoryWeights: Record<string, number> = {};
     try {
-      const evaluationPlan = await this.planForPeriod(ownerId, period);
+      const evaluationPlan = closed?.plan
+        ? normalizedPlan(closed.plan)
+        : await this.planForPeriod(ownerId, period);
       categories = evaluationPlan.categories.map(
         ({ key, label, weight, dailyMax, competency, group, dailyWeights }) => ({
           key,
@@ -6943,107 +7004,7 @@ export class RegistroService {
   }
   async exportData(ownerId: string) {
     await this.ensureOwner(ownerId);
-    return this.db.transaction(async (tx) => {
-      const read = async (table: string, fields: string) =>
-        (await tx.query(`SELECT ${fields} FROM ${table} WHERE owner_id=$1`, [ownerId])).rows;
-      return {
-        format: 'registro-docente/v1',
-        schoolYear: yearForWorkspace(ownerId),
-        closingArchives: await documents(tx, ownerId),
-        exportedAt: new Date().toISOString(),
-        ownerId,
-        plans: await read('evaluation_plans', 'period,config,active,revision'),
-        courses: await read(
-          'courses',
-          'id,code,name,education_level,grade_level,section,subject,shift,evaluation_profile,archived,archived_at,school_year,closed_periods,lifecycle_revision',
-        ),
-        evaluationProfiles: await read(
-          'evaluation_profiles',
-          'school_year,version,config,created_at::text',
-        ),
-        specificCompetencies: await read(
-          'specific_competencies',
-          'id,course_id,position,code,label',
-        ),
-        teacherProfile: await read(
-          'teacher_profiles',
-          'revision,full_name,school_name,subject,education_level,regional,district,school_code,shift,updated_at::text',
-        ),
-        teacherTimetable: await read(
-          'teacher_timetables',
-          'revision,block_times,entries,updated_at::text',
-        ),
-        students: await read('students', 'id,course_id,external_id,number,name,active'),
-        scheduledSessions: await read(
-          'scheduled_sessions',
-          'course_id,session_date::text AS date,block',
-        ),
-        sessions: await read(
-          'class_sessions',
-          'id,course_id,session_date::text AS date,block,lesson_type,topic,notes,revision',
-        ),
-        attendance: await read(
-          'attendance',
-          'course_id,session_id,student_id,status,behavior,behavior_max,comment',
-        ),
-        activities: await read('activities', activityFields),
-        courseSequencePlans: await read(
-          'course_sequence_plans',
-          'id,course_id,sequence_activity_id,start_date::text AS start_date,end_date::text AS end_date,assessment_period,assessment_category,assessment_method,assessment_format,activity_id,revision,active,created_at::text',
-        ),
-        criteria: await read('evaluation_criteria', 'id,label,levels,active,updated_at::text'),
-        criterionValues: await read(
-          'evaluation_criterion_values',
-          'criterion_id,level_position,level_label,points,descriptor',
-        ),
-        activityCriteria: await read(
-          'activity_criteria',
-          'activity_id,criterion_key,catalog_criterion_id,criterion_label,indicator_id,competency,weight,position,levels_snapshot',
-        ),
-        grades: await read(
-          'grades',
-          'course_id,activity_id,student_id,score,criterion_levels,comment',
-        ),
-        criterionRatings: await read(
-          'grade_criterion_ratings',
-          'activity_id,student_id,criterion_key,level_position,level_label,points,descriptor',
-        ),
-        periodScorePlans: await read('period_score_plans', 'period,revision,enabled,columns'),
-        periodScores: await read('period_scores', 'period,course_id,student_id,column_id,score'),
-        quickGradeBatches: await read(
-          'quick_grade_batches',
-          'id,course_id,period,title,revision,created_at::text,updated_at::text',
-        ),
-        quickGradeColumns: await read(
-          'quick_grade_columns',
-          'id,batch_id,label,max_points,position,activity_id,title,category,part_number',
-        ),
-        quickGradeScores: await read(
-          'quick_grade_scores',
-          'batch_id,column_id,course_id,student_id,score',
-        ),
-        coursePeriodParts: await read(
-          'course_period_parts',
-          'course_id,period,part_number,column_id',
-        ),
-        attendanceImportBatches: await read(
-          'attendance_import_batches',
-          'id,file_name,summary,restoration,status,created_at::text,reverted_at::text',
-        ),
-        studentRecoveries: await read(
-          'student_recoveries',
-          'course_id,student_id,rp1,rp2,rp3,rp4,completivo_exam,extraordinario_exam,notes,updated_at::text',
-        ),
-        studentFollowups: await read(
-          'student_followups',
-          'id,course_id,student_id,period,entry_date::text AS entry_date,kind,visibility,title,notes,resolved,created_at::text,updated_at::text',
-        ),
-        audit: await read(
-          'audit_entries',
-          'id,operation,entity_id,created_at::text,before_data,after_data',
-        ),
-      };
-    });
+    return this.db.transaction((tx) => exportWorkspace(tx, ownerId));
   }
 
   async report(
@@ -7057,9 +7018,12 @@ export class RegistroService {
     const c = await this.requireCourse(ownerId, courseId);
     const person = (await this.roster(ownerId, courseId)).find((s) => s.id === studentId);
     if (!person) throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
-    const p = requestedPeriod
+    const livePlan = requestedPeriod
       ? await this.planForPeriod(ownerId, requestedPeriod)
       : await this.currentPlan(ownerId);
+    // Un período cerrado se calcula siempre con las reglas de su cierre.
+    const closed = (await readClosedRules(this.db, ownerId, courseId)).get(livePlan.period);
+    const p = closed?.plan ? normalizedPlan(closed.plan) : livePlan;
     const sessions = (
       await this.db.query(studentSessions, [ownerId, courseId, studentId, p.startDate, p.endDate])
     ).rows;
@@ -7111,6 +7075,7 @@ export class RegistroService {
       p.period,
       studentId,
       periodSheetWeights(p.categories),
+      closed?.sheet,
     );
     const isDimensionCapture = (column: { captureKey?: string }) =>
       column.captureKey === 'participation' || column.captureKey === 'discipline';
@@ -7812,9 +7777,11 @@ export class RegistroService {
           ]
         : notices,
     };
-    const evalProfile = await this.courseEvaluationProfileConfig(ownerId, courseId);
+    const evalProfile =
+      closed?.profile ?? (await this.courseEvaluationProfileConfig(ownerId, courseId));
     const finalReport: StudentReport = {
       ...result,
+      ...(closed?.profile ? { profileApplies: profileChangesGrade(closed.profile) } : {}),
       profileGrade: profileGrade(
         evalProfile,
         result,
@@ -7969,28 +7936,21 @@ export class RegistroService {
     await this.ensureOwner(ownerId);
     const course = await this.requireCourse(ownerId, courseId);
     const students = await this.roster(ownerId, courseId);
-    const [planRows, currentPlan, evalProfile, registerSummary, followupCounts] = await Promise.all(
-      [
-        this.db.query('SELECT config FROM evaluation_plans WHERE owner_id=$1 ORDER BY period', [
-          ownerId,
-        ]),
-        this.currentPlan(ownerId),
-        this.courseEvaluationProfileConfig(ownerId, courseId),
-        this.registerSummary(ownerId, courseId),
-        this.db
-          .query<{ student_id: string; count: string }>(
-            `SELECT student_id, count(*)::text AS count
+    const [plans, currentPlan, evalProfile, registerSummary, followupCounts] = await Promise.all([
+      this.coursePlans(ownerId, courseId),
+      this.currentPlan(ownerId),
+      this.courseEvaluationProfileConfig(ownerId, courseId),
+      this.registerSummary(ownerId, courseId),
+      this.db
+        .query<{ student_id: string; count: string }>(
+          `SELECT student_id, count(*)::text AS count
              FROM student_followups
              WHERE owner_id=$1 AND course_id=$2 AND visibility IN ('direccion','todos')
              GROUP BY student_id`,
-            [ownerId, courseId],
-          )
-          .catch(() => ({ rows: [] as { student_id: string; count: string }[], rowCount: 0 })),
-      ],
-    );
-    const plans = planRows.rows
-      .map((row) => json<EvaluationPlan>(row.config, currentPlan))
-      .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.period.localeCompare(b.period));
+          [ownerId, courseId],
+        )
+        .catch(() => ({ rows: [] as { student_id: string; count: string }[], rowCount: 0 })),
+    ]);
     const availablePeriods = plans.map((item) => item.period);
     const selectedPeriod =
       requestedPeriod === 'ANUAL'
@@ -8272,16 +8232,15 @@ export class RegistroService {
       : roster.filter((item) => item.active);
     if (options.studentId && !students.length)
       throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
-    const [current, allPlans, teacherProfile, courseProfile] = await Promise.all([
+    const [current, plans, teacherProfile, courseProfile] = await Promise.all([
       this.currentPlan(ownerId),
-      this.plansForOwner(ownerId),
+      this.coursePlans(ownerId, courseId),
       this.teacherProfile(ownerId),
       this.courseEvaluationProfileConfig(ownerId, courseId),
     ]);
     const period = options.period && options.period !== 'ANUAL' ? options.period : current.period;
-    if (!allPlans.some((item) => item.period === period))
+    if (!plans.some((item) => item.period === period))
       throw new AppError(404, `No hay un plan guardado para ${period}.`, 'NOT_FOUND');
-    const plans = [...allPlans].sort((a, b) => a.startDate.localeCompare(b.startDate));
     // Las mismas reglas que la ficha del estudiante y el informe a dirección: las del curso.
     const useProfileGrade = profileChangesGrade(courseProfile);
     const reader = this.forStudents(students);
@@ -8353,9 +8312,9 @@ export class RegistroService {
     const spec = getEducationLevelSpec(educationLevel);
     const profile = await this.courseEvaluationProfileConfig(ownerId, courseId);
 
-    const [students, plansRes, recRes, registerSummary] = await Promise.all([
+    const [students, plans, recRes, registerSummary] = await Promise.all([
       this.roster(ownerId, courseId),
-      this.db.query('SELECT period FROM evaluation_plans WHERE owner_id=$1', [ownerId]),
+      this.coursePlans(ownerId, courseId),
       this.db.query(
         `SELECT ${recoveryFields} FROM student_recoveries WHERE owner_id=$1 AND course_id=$2`,
         [ownerId, courseId],
@@ -8363,7 +8322,7 @@ export class RegistroService {
       this.registerSummary(ownerId, courseId),
     ]);
 
-    const availablePlans = new Set(plansRes.rows.map((r) => str(r.period)));
+    const availablePlans = new Set(plans.map((item) => item.period));
     const periodMaps = new Map<
       RecoveryPeriodKey,
       Map<

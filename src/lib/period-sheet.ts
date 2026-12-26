@@ -187,8 +187,9 @@ export async function studentPeriodSheet(
   period: string,
   studentId: string,
   categoryWeights: Record<string, number> = {},
+  closed?: PeriodSheetPlan | null,
 ): Promise<PeriodSheetResult | undefined> {
-  const plan = await readPeriodSheet(db, owner, period);
+  const plan = closed ?? (await readPeriodSheet(db, owner, period));
   if (!plan.enabled) return;
   const grades = (await db.query(studentScores, [owner, period, studentId])).rows;
   return periodSheetResult(

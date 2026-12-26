@@ -287,3 +287,45 @@ test('un recurso cambia de curso si ambos están abiertos, y no se toca el de un
     /COURSE_LOCKED/,
   );
 });
+
+test('cerrar un período no impide pasar lista ni crear actividades en el siguiente', async () => {
+  const owner = 'locks-next';
+  const f = await fixture(owner, 'NEXT');
+  const { plan } = f.boot;
+  const later = new RegistroService(db, { today: () => '2027-03-01' });
+  await later.updatePlan(owner, {
+    ...plan,
+    period: 'P3',
+    startDate: '2027-01-21',
+    endDate: '2027-03-31',
+  });
+  // El docente cierra P2 y sigue con ese período seleccionado.
+  await later.activatePlan(owner, 'P2');
+  const cut = { courseId: f.course.id, period: 'P2', freeClose: true };
+  const preview = await later.prepareClosing(owner, cut, false);
+  await later.generateClosingArchive(owner, { ...cut, previewHash: preview.previewHash });
+  const attendance = (date: string) =>
+    later.saveAttendance(owner, {
+      requestId: randomUUID(),
+      courseId: f.course.id,
+      date,
+      block: 1,
+      revision: 0,
+      lessonType: 'teoria',
+      rows: f.students.map((student) => ({ studentId: student.id, status: 'P' as const })),
+    });
+  assert.equal((await attendance('2027-02-03')).savedRows, 2);
+  await assert.rejects(attendance('2026-11-13'), /PERIOD_LOCKED/);
+  const activity = await later.createActivity(owner, {
+    requestId: randomUUID(),
+    courseId: f.course.id,
+    period: 'P3',
+    category: 'exam',
+    title: 'Examen de P3',
+    date: '2027-02-10',
+    maxPoints: 20,
+    scoringMode: 'points',
+    activeForGrading: true,
+  });
+  assert.equal(activity.period, 'P3');
+});

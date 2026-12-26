@@ -616,4 +616,29 @@ CREATE TRIGGER guard_closed_dates BEFORE UPDATE OF config,period OR DELETE ON ev
 
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
+-- Rules each course had when a period was closed. The plan, the direct sheet and the account scale
+-- are shared by all of a teacher's courses; this copy keeps certified grades as they were.
+CREATE TABLE IF NOT EXISTS course_closed_rules (
+ owner_id text NOT NULL, course_id uuid NOT NULL,
+ period text NOT NULL CHECK(period IN ('P1','P2','P3','P4','ANUAL')),
+ plan jsonb, sheet jsonb, profile jsonb,
+ frozen_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,course_id,period),
+ FOREIGN KEY(course_id,owner_id) REFERENCES courses(id,owner_id) ON DELETE CASCADE
+);
+-- Periods closed before this table existed take the rules in force now. Once a course has rows,
+-- later plans must not be added to it.
+INSERT INTO course_closed_rules(owner_id,course_id,period,plan,sheet,profile)
+SELECT c.owner_id,c.id,e.period,e.config,
+ jsonb_build_object('period',e.period,'revision',COALESCE(s.revision,0),'enabled',COALESCE(s.enabled,false),'columns',COALESCE(s.columns,'[]'::jsonb)),
+ c.evaluation_profile
+FROM courses c JOIN evaluation_plans e ON e.owner_id=c.owner_id AND e.period IN ('P1','P2','P3','P4')
+LEFT JOIN period_score_plans s ON s.owner_id=e.owner_id AND s.period=e.period
+WHERE (e.period=ANY(c.closed_periods) OR 'ANUAL'=ANY(c.closed_periods))
+ AND NOT EXISTS(SELECT 1 FROM course_closed_rules r WHERE r.owner_id=c.owner_id AND r.course_id=c.id AND r.period IN (e.period,'ANUAL'))
+ON CONFLICT DO NOTHING;
+INSERT INTO course_closed_rules(owner_id,course_id,period,profile)
+SELECT owner_id,id,'ANUAL',evaluation_profile FROM courses WHERE 'ANUAL'=ANY(closed_periods)
+ON CONFLICT DO NOTHING;
+
 SET LOCAL registro.migrating='no';

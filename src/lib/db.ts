@@ -16,7 +16,11 @@ export interface DBAdapter {
 }
 export async function initializeDatabase(db: DBAdapter) {
   const sql = await readFile(path.join(process.cwd(), 'src', 'lib', 'schema.sql'), 'utf8');
-  await db.transaction((tx) => tx.exec(sql));
+  await db.transaction(async (tx) => {
+    // Si dos versiones arrancan a la vez, la segunda espera a que la primera termine de migrar.
+    await tx.query('SELECT pg_advisory_xact_lock(20262027)');
+    await tx.exec(sql);
+  });
 }
 /** Serialización fallida y bloqueo cruzado: PostgreSQL deshizo todo y pide repetir la transacción. */
 const RETRY_TRANSACTION = new Set(['40001', '40P01']);

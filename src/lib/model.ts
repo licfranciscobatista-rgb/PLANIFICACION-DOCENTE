@@ -994,6 +994,8 @@ export interface CourseExecutiveReport {
 }
 export interface StudentReport {
   parts?: PeriodPartSummary[];
+  /** Solo en un período cerrado: si su nota es la del perfil con que se cerró. */
+  profileApplies?: boolean;
   profileGrade?: import('./profile-grade').ProfileGrade;
   courseBenchmark?: StudentCourseBenchmark;
 }

@@ -87,6 +87,7 @@ export interface PeriodGradeSummary {
  * directa exclusiva o, por defecto, el acumulado del plan con puntos extra.
  */
 export function periodGrade(report: StudentReport, useProfileGrade: boolean): PeriodGradeSummary {
+  useProfileGrade = report.profileApplies ?? useProfileGrade;
   if (report.parts?.length) {
     return accumulated(
       report.provisionalTotal,
@@ -120,6 +121,7 @@ export function periodGrade(report: StudentReport, useProfileGrade: boolean): Pe
 
 /** Devuelve el valor numérico 0–100 coherente con `periodGrade`, o null si está pendiente. */
 export function numericPeriodScore(report: StudentReport, useProfileGrade: boolean): number | null {
+  useProfileGrade = report.profileApplies ?? useProfileGrade;
   if (report.parts?.length) return report.provisionalTotal;
   if (useProfileGrade && report.profileGrade) return report.profileGrade.score;
   if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {

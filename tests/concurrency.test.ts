@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { failure } from '../src/lib/api-response';
-import type { DBAdapter } from '../src/lib/db';
+import { initializeDatabase, type DBAdapter } from '../src/lib/db';
 import { AppError } from '../src/lib/model';
 import { RegistroService } from '../src/lib/service';
 import { engines, gate, pause, type Engine } from './support/engines';
@@ -357,6 +357,25 @@ for (const [name, start] of Object.entries(engines))
     });
 
     if (name === 'PostgreSQL') {
+      test('migrar durante un despliegue no falla ni pierde lo que se está guardando', async () => {
+        const c = await course(6);
+        const activities = await Promise.all(
+          Array.from({ length: 12 }, (_, index) => newActivity(c.owner, c.id, `Durante ${index}`)),
+        );
+        const saves = activities.map(async (activity, index) => {
+          await pause(index * 15);
+          return service.saveGrades(c.owner, { ...gradesOf(c, 12), activityId: activity.id });
+        });
+        // Dos versiones de la aplicación arrancan a la vez, y cada una migra al empezar.
+        const migrations = [initializeDatabase(db), pause(40).then(() => initializeDatabase(db))];
+        await Promise.all([...saves, ...migrations]);
+        const rows = await db.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM grades WHERE owner_id=$1 AND score=12',
+          [c.owner],
+        );
+        assert.equal(rows.rows[0]!.n, 12 * 6);
+      });
+
       test('un error silenciado dentro de la transacción no se confirma como guardado', async () => {
         const c = await course(1);
         await assert.rejects(
