@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { Check, ClipboardPaste, LoaderCircle, Plus, Save, Tag, Trash2, X } from 'lucide-react';
-import { plural } from './plural';
+import { plural, pluralWord } from './plural';
 import type { ActivityCategoryKey, Course } from '@/lib/model';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
@@ -422,7 +422,9 @@ export function QuickGradeMatrix({
       return;
     }
     setError('');
-    setMessage(`Se pegaron ${result.updates.length} celdas. Guarda la matriz para confirmarlas.`);
+    setMessage(
+      `${pluralWord(result.updates.length, 'Se pegó', 'Se pegaron')} ${plural(result.updates.length, 'celda')}. Guarda la matriz para ${pluralWord(result.updates.length, 'confirmarla', 'confirmarlas')}.`,
+    );
     setScores((current) => {
       const next = { ...current };
       for (const update of result.updates)

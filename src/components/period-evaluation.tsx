@@ -873,7 +873,7 @@ function SheetEditor({
                                 }
                                 setError('');
                                 setMessage(
-                                  `Se pegaron ${result.updates.length} celdas. Pulsa Guardar ${labels[captureType]}.`,
+                                  `${pluralWord(result.updates.length, 'Se pegó', 'Se pegaron')} ${plural(result.updates.length, 'celda')}. Pulsa Guardar ${labels[captureType]}.`,
                                 );
                                 setScores((current) => {
                                   const next = { ...current };

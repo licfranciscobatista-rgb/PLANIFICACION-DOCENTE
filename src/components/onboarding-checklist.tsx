@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import type { Bootstrap } from '@/lib/model';
 import type { View } from './app-views';
+import { plural } from './plural';
 
 export default function OnboardingChecklist({
   data,
@@ -39,7 +40,7 @@ export default function OnboardingChecklist({
       label: 'Nivel MINERD en tus cursos',
       detail: coursesReady
         ? 'Todos tus cursos tienen nivel configurado'
-        : `${coursesWithMinerd}/${data.courses.length} cursos con nivel y escala MINERD`,
+        : `${coursesWithMinerd}/${plural(data.courses.length, 'curso')} con nivel y escala MINERD`,
       action: () => go('courses'),
     },
     {

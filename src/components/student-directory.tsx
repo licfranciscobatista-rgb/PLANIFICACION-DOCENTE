@@ -5,6 +5,7 @@ import { Check, Download, LoaderCircle } from 'lucide-react';
 import type { Course } from '@/lib/model';
 import { apiPost, errorText } from '@/lib/client';
 import { isGeneratedStudentId } from '@/lib/student-profile';
+import { plural } from './plural';
 
 export default function StudentDirectory({
   courses,
@@ -120,7 +121,7 @@ export default function StudentDirectory({
           >
             <Download size={15} /> Importar Excel
           </button>
-          <span className="pill">{total} activos</span>
+          <span className="pill">{plural(total, 'activo')}</span>
         </div>
       </div>
       {addOpen && courses.length > 0 && (
@@ -185,7 +186,7 @@ export default function StudentDirectory({
         <div className="metric">
           <span>Estudiantes cargados</span>
           <strong>{listed}</strong>
-          <small>{total} activos</small>
+          <small>{plural(total, 'activo')}</small>
         </div>
         <div className="metric">
           <span>Listas pendientes</span>
