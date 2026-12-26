@@ -1,7 +1,7 @@
 import { yearOwner } from '@/lib/school-years';
 import { NextRequest, NextResponse } from 'next/server';
-import { AccessError, demoMode, requireOwner } from '@/lib/auth';
-import { failure, privateHeaders as headers } from '@/lib/api-response';
+import { demoMode, requireOwner } from '@/lib/auth';
+import { failure, privateHeaders as headers, requireSameOrigin } from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
 import { AppError } from '@/lib/model';
 import { parseRosterWorkbook } from '@/lib/roster-import';
@@ -31,10 +31,7 @@ function serviceOptions() {
 export async function POST(request: NextRequest) {
   try {
     const owner = await yearOwner(await getDatabase(), await requireOwner(), request.url);
-    const origin = request.headers.get('origin');
-    const expected = new URL(process.env.APP_URL || request.url).origin;
-    if (!origin || origin !== expected)
-      throw new AccessError(403, 'Origen de la solicitud no permitido.');
+    requireSameOrigin(request);
     const form = await readLimitedFormData(
       request,
       maxWorkbookBytes,

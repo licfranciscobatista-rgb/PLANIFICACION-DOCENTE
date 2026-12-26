@@ -478,6 +478,8 @@ export const OWN_ACCOUNT_ONLY = [
   'plan',
   'activate-plan',
 ];
+/** Comprueba un documento que la persona ya tiene; lo cubre tests/document-verifier.test.ts. */
+export const BY_CONTENT = ['verify-document'];
 export const ADMIN_ONLY = ['find-accounts', 'set-account-plan', 'admin-accounts'];
 
 /** Algo mío mezclado con algo de otra cuenta en la misma solicitud. */

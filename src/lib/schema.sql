@@ -511,6 +511,8 @@ ALTER TABLE course_closing_archives ADD COLUMN IF NOT EXISTS integrity_signature
 -- Preserve independent historical custody if a teacher's workspace is removed.
 ALTER TABLE course_closing_archives DROP CONSTRAINT IF EXISTS course_closing_archives_owner_id_fkey;
 CREATE UNIQUE INDEX IF NOT EXISTS closing_version_unique ON course_closing_archives(owner_id,course_id,period,version) WHERE archive_type <> 'legacy';
+-- Verifying a received document looks it up by its fingerprint, in any account.
+CREATE INDEX IF NOT EXISTS closing_by_fingerprint ON course_closing_archives(sha256);
 CREATE OR REPLACE FUNCTION keep_closing_document() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  RAISE EXCEPTION 'ARCHIVE_IMMUTABLE' USING ERRCODE='P0001';

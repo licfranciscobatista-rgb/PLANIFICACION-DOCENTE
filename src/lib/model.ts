@@ -111,6 +111,32 @@ export interface RecyclableCourse {
   students: { id: string; number: number; name: string; active: boolean }[];
 }
 export type ClosingMetadata = Omit<CourseClosingArchive, 'markdownContent' | 'summary'>;
+/** Resultado de comparar un acta recibida con la que emitió el sistema. */
+export interface DocumentVerification {
+  /**
+   * `unknown`: no coincide con ninguna acta que la cuenta pueda consultar. `damaged`: el original
+   * guardado no supera su propia comprobación. `unverifiable`: falta la clave del servidor.
+   */
+  status: 'authentic' | 'altered' | 'unknown' | 'damaged' | 'unverifiable';
+  /** Coincide, aunque un programa cambió los saltos de línea o la codificación. */
+  reformatted: boolean;
+  document: {
+    id: string;
+    courseCode: string;
+    courseName: string;
+    period: string;
+    schoolYear: string;
+    version: number;
+    closedAt: string;
+    studentCount: number;
+    sha256: string;
+    signed: boolean;
+  } | null;
+  /** Versión más reciente del mismo cierre, si se rectificó después. */
+  supersededBy: { version: number; closedAt: string } | null;
+  changes: { line: number; original: string | null; received: string | null }[];
+  changeCount: number;
+}
 export interface CourseClosingArchive {
   id: string;
   courseId: string | null;

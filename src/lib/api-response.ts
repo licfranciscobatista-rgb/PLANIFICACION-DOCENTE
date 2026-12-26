@@ -4,6 +4,22 @@ import { AppError } from './model';
 
 export const privateHeaders = { 'Cache-Control': 'private, no-store' };
 
+/**
+ * Rechaza lo que otro sitio envíe con la sesión del docente. El navegador escribe `Origin` y `Host`;
+ * una página ajena no puede hacer que coincidan. `APP_URL` cubre el caso de un proxy que cambie el
+ * nombre del servidor.
+ */
+export function requireSameOrigin(request: Request) {
+  const first = (name: string) => request.headers.get(name)?.split(',')[0]?.trim();
+  const url = new URL(request.url);
+  const host = first('x-forwarded-host') || first('host') || url.host;
+  const protocol = first('x-forwarded-proto') || url.protocol.slice(0, -1);
+  const allowed = [`${protocol}://${host}`];
+  if (process.env.APP_URL) allowed.push(new URL(process.env.APP_URL).origin);
+  if (!allowed.includes(request.headers.get('origin') ?? ''))
+    throw new AccessError(403, 'Origen de la solicitud no permitido.');
+}
+
 /** Archivo para descargar. El contenido es privado y no se guarda en cachés intermedias. */
 export function download(bytes: Uint8Array, contentType: string, filename: string) {
   const body = new ArrayBuffer(bytes.byteLength);

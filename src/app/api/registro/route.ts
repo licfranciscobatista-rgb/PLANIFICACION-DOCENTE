@@ -8,8 +8,15 @@ import {
   requireOwnerIdentity,
   type OwnerIdentity,
 } from '@/lib/auth';
-import { download, failure, fileSlug, privateHeaders as headers } from '@/lib/api-response';
+import {
+  download,
+  failure,
+  fileSlug,
+  privateHeaders as headers,
+  requireSameOrigin,
+} from '@/lib/api-response';
 import { getDatabase } from '@/lib/db';
+import { verifyDocument } from '@/lib/document-verifier';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
 import { buildCourseFinalPdf, buildStudentFamilyPdf } from '@/lib/student-reports-pdf';
@@ -297,19 +304,7 @@ export async function POST(req: NextRequest) {
   try {
     const identity = await requireOwnerIdentity();
     const owner = await yearOwner(await getDatabase(), identity.id, req.url);
-    const origin = req.headers.get('origin');
-    const requestUrl = new URL(req.url);
-    const firstHeader = (name: string) => req.headers.get(name)?.split(',')[0]?.trim();
-    const forwardedHost = firstHeader('x-forwarded-host') || firstHeader('host');
-    const forwardedProto = firstHeader('x-forwarded-proto') || requestUrl.protocol.slice(0, -1);
-    const expected =
-      process.env.NODE_ENV === 'production'
-        ? new URL(process.env.APP_URL || req.url).origin
-        : forwardedHost
-          ? `${forwardedProto}://${forwardedHost}`
-          : requestUrl.origin;
-    if (!origin || origin !== expected)
-      throw new AccessError(403, 'Origen de la solicitud no permitido.');
+    requireSameOrigin(req);
     const text = await req.text();
     if (text.length > 500_000) throw new AccessError(413, 'El archivo supera el tamaño permitido.');
     let body: { action: string; input: unknown };
@@ -386,6 +381,11 @@ export async function POST(req: NextRequest) {
       case 'generate-closing-archive':
         data = await service.generateClosingArchive(owner, body.input);
         break;
+      case 'verify-document': {
+        const input = body.input as { content?: unknown } | null;
+        data = await verifyDocument(await getDatabase(), identity.id, input?.content);
+        break;
+      }
       case 'delete-course':
         data = await service.deleteCourse(owner, body.input);
         break;

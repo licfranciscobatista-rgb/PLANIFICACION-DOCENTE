@@ -9,6 +9,7 @@ import {
   Check,
   ClipboardCopy,
   Eye,
+  FileCheck2,
   KeyRound,
   LoaderCircle,
   Mail,
@@ -18,7 +19,8 @@ import {
   UserRoundCheck,
   X,
 } from 'lucide-react';
-import type { CourseExecutiveReport } from '@/lib/model';
+import type { CourseExecutiveReport, DocumentVerification } from '@/lib/model';
+import DocumentVerifier from './document-verifier';
 
 const ExecutiveReportView = dynamic(
   () => import('./executive-report').then((mod) => ({ default: mod.ExecutiveReportView })),
@@ -354,6 +356,23 @@ export default function Supervision({ email }: { email: string }) {
             </p>
           </div>
         )}
+      </section>
+
+      <section className="panel account-password-card" aria-labelledby="verify-document-title">
+        <div className="account-panel-heading">
+          <div>
+            <p className="eyebrow">Actas de cierre</p>
+            <h2 id="verify-document-title">Verificar un acta recibida</h2>
+            <p className="muted">
+              Comprueba si el archivo .md que te entregó un docente es igual al que emitió el
+              sistema.
+            </p>
+          </div>
+          <FileCheck2 size={22} aria-hidden="true" />
+        </div>
+        <DocumentVerifier
+          verify={(content) => api<DocumentVerification>(undefined, { action: 'verify', content })}
+        />
       </section>
 
       <section className="panel account-password-card" aria-labelledby="invite-access-title">

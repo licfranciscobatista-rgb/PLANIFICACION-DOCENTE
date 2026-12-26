@@ -1,9 +1,15 @@
 'use client';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Archive, CalendarDays, Download, FileText, X } from 'lucide-react';
+import { Archive, CalendarDays, Download, FileCheck2, FileText, X } from 'lucide-react';
 import { apiGet, apiPost, errorText } from '@/lib/client';
-import type { Course, ClosingMetadata, CourseClosingArchive as Doc } from '@/lib/model';
+import type {
+  Course,
+  ClosingMetadata,
+  CourseClosingArchive as Doc,
+  DocumentVerification,
+} from '@/lib/model';
+import DocumentVerifier from './document-verifier';
 
 type Review = { document: Doc; active: number; pending: number; previewHash: string };
 type Impact = {
@@ -162,6 +168,7 @@ function Verified({ doc }: { doc: Doc }) {
 }
 export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; year: string }) {
   const [doc, setDoc] = useState<Doc | null>(null),
+    [verifying, setVerifying] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   async function open(id?: string) {
@@ -191,18 +198,29 @@ export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; ye
       setBusy(false);
     }
   }
-  if (!entries.length) return null;
   return (
     <section className="panel cycle-list">
       <div className="cycle-row">
         <h2>Actas y respaldos · {year}</h2>
-        <button disabled={busy} className="button secondary compact" onClick={() => open()}>
-          <Download size={15} /> Descargar año (.zip)
-        </button>
+        <div className="cycle-actions">
+          <button
+            type="button"
+            className="button secondary compact"
+            onClick={() => setVerifying(true)}
+          >
+            <FileCheck2 size={15} /> Verificar un acta
+          </button>
+          {entries.length > 0 && (
+            <button disabled={busy} className="button secondary compact" onClick={() => open()}>
+              <Download size={15} /> Descargar año (.zip)
+            </button>
+          )}
+        </div>
       </div>
       <p>
-        Solo lectura. Conserva los archivos en un lugar privado. Los respaldos preventivos pueden
-        incluir notas pendientes.
+        {entries.length
+          ? 'Solo lectura. Conserva los archivos en un lugar privado. Los respaldos preventivos pueden incluir notas pendientes.'
+          : 'Las actas aparecen aquí al cerrar un período o el año.'}
       </p>
       {error && <p role="alert">{error}</p>}
       {entries.map((a) => (
@@ -224,6 +242,17 @@ export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; ye
       {doc && (
         <Modal title={title(doc)} busy={false} close={() => setDoc(null)}>
           <Verified doc={doc} />
+        </Modal>
+      )}
+      {verifying && (
+        <Modal title="Verificar un acta" busy={false} close={() => setVerifying(false)}>
+          <p>
+            Comprueba si un archivo .md es igual al que emitió el sistema, aunque sea de otro año
+            escolar.
+          </p>
+          <DocumentVerifier
+            verify={(content) => apiPost<DocumentVerification>('verify-document', { content })}
+          />
         </Modal>
       )}
     </section>
@@ -313,7 +342,11 @@ export function LifecycleActions({
         onClick={() => show(course.archived ? 'backup' : 'close')}
       >
         <FileText size={14} />
-        {course.archived ? 'Ver o generar respaldo' : simpleMode ? 'Culminar curso' : 'Cerrar período'}
+        {course.archived
+          ? 'Ver o generar respaldo'
+          : simpleMode
+            ? 'Culminar curso'
+            : 'Cerrar período'}
       </button>
       {!simpleMode && (
         <>
@@ -454,7 +487,8 @@ export function LifecycleActions({
                       <pre className="cycle-text">{review.document.markdownContent}</pre>
                       {(review.pending > 0 || !review.active) && !freeClose ? (
                         <p>
-                          Completa la matrícula y las notas antes de cerrar, o activa «Cierre libre».
+                          Completa la matrícula y las notas antes de cerrar, o activa «Cierre
+                          libre».
                         </p>
                       ) : (
                         <button

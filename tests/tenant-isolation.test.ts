@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server';
 import type { DBAdapter } from '../src/lib/db';
 import {
   ADMIN_ONLY,
+  BY_CONTENT,
   dataset,
   declaredActions,
   dump,
@@ -73,7 +74,12 @@ async function post(action: string, input: unknown) {
 
 test('cada acción de la API tiene su prueba de aislamiento', async () => {
   const declared = await declaredActions();
-  const covered = [...Object.keys(posts(db, mine, mine)), ...OWN_ACCOUNT_ONLY, ...ADMIN_ONLY];
+  const covered = [
+    ...Object.keys(posts(db, mine, mine)),
+    ...OWN_ACCOUNT_ONLY,
+    ...BY_CONTENT,
+    ...ADMIN_ONLY,
+  ];
   assert.deepEqual(
     declared.post.filter((action) => !covered.includes(action)),
     [],
@@ -184,4 +190,34 @@ test('un curso archivado rechaza en la API toda acción que lo toque', async () 
   }
   assert.deepEqual(open, []);
   assert.deepEqual(await dump(db, mine.owner), before);
+});
+
+test('la comprobación de origen funciona detrás del proxy, con APP_URL o sin ella', async () => {
+  const { requireSameOrigin } = await import('../src/lib/api-response');
+  const accepts = (headers: Record<string, string>) => {
+    try {
+      requireSameOrigin(
+        new Request('http://interno:10000/api/registro', { method: 'POST', headers }),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const proxy = { 'x-forwarded-host': 'registro.onrender.com', 'x-forwarded-proto': 'https' };
+  const previous = process.env.APP_URL;
+  try {
+    delete process.env.APP_URL;
+    assert.equal(accepts({ ...proxy, origin: 'https://registro.onrender.com' }), true);
+    assert.equal(accepts({ ...proxy, origin: 'http://registro.onrender.com' }), false);
+    assert.equal(accepts({ ...proxy, origin: 'https://sitio-ajeno.do' }), false);
+    assert.equal(accepts({ host: '127.0.0.1:3210', origin: 'http://127.0.0.1:3210' }), true);
+    assert.equal(accepts({ host: '127.0.0.1:3210' }), false);
+    process.env.APP_URL = 'https://registro.escuela.do/';
+    assert.equal(accepts({ host: 'interno:10000', origin: 'https://registro.escuela.do' }), true);
+    assert.equal(accepts({ host: 'interno:10000', origin: 'https://escuela.do' }), false);
+  } finally {
+    if (previous === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = previous;
+  }
 });
