@@ -168,6 +168,37 @@ test('las descargas en Excel, PDF y .zip solo entregan lo propio', async () => {
   assert.equal(good.valid, true);
   const { data: bad } = await (await verify(Buffer.from('no es un zip'))).json();
   assert.equal(bad.valid, false);
+
+  // Aislamiento de gradebook-import y backup-restore
+  const { POST: importWorkbook } = await import('../src/app/api/registro/gradebook-import/route');
+  const { POST: restoreBundle } = await import('../src/app/api/registro/backup-restore/route');
+  const xlsxOwn = Buffer.from(
+    await (await workbook(ask(`gradebook-workbook?courseId=${mine.main.id}`))).arrayBuffer(),
+  );
+  const foreignImportForm = new FormData();
+  foreignImportForm.set('file', new File([new Uint8Array(xlsxOwn)], 'libro.xlsx'));
+  foreignImportForm.set('courseId', other.main.id);
+  foreignImportForm.set('mode', 'preview');
+  const foreignImportRes = await importWorkbook(
+    new NextRequest(`${url}/gradebook-import`, {
+      method: 'POST',
+      headers: { origin: 'http://127.0.0.1:3000', host: '127.0.0.1:3000' },
+      body: foreignImportForm,
+    }),
+  );
+  assert.equal(foreignImportRes.status, 404, 'gradebook-import no debe revelar ni tocar curso ajeno');
+
+  const badOriginRestoreForm = new FormData();
+  badOriginRestoreForm.set('file', new File([new Uint8Array(zip)], 'respaldo.zip'));
+  badOriginRestoreForm.set('mode', 'sql-dry-run');
+  const badOriginRestoreRes = await restoreBundle(
+    new NextRequest(`${url}/backup-restore`, {
+      method: 'POST',
+      headers: { origin: 'https://sitio-ajeno.do', host: '127.0.0.1:3000' },
+      body: badOriginRestoreForm,
+    }),
+  );
+  assert.equal(badOriginRestoreRes.status, 403);
 });
 
 test('las acciones de administrador se niegan a un docente', async () => {

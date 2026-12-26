@@ -262,7 +262,13 @@ export async function restoreAccountBackupBundle(
       let targetOwner = options.targetWorkspaceOwnerId;
       let targetYear = options.targetSchoolYear?.trim() || payload.schoolYear || '2026-2027';
 
-      if (options.mode === 'restore-as-new-workspace') {
+      if (options.mode === 'sql-dry-run') {
+        targetOwner = `dry-run:${randomUUID()}`;
+        await tx.query(
+          'INSERT INTO workspaces(owner_id, school_year) VALUES($1, $2)',
+          [targetOwner, targetYear],
+        );
+      } else if (options.mode === 'restore-as-new-workspace') {
         if (!/^\d{4}-\d{4}$/.test(targetYear)) {
           throw new AppError(400, 'El año escolar destino debe tener formato YYYY-YYYY.');
         }
@@ -963,8 +969,8 @@ export async function restoreAccountBackupBundle(
       for (const rec of payload.studentRecoveries ?? []) {
         await tx.query(
           `INSERT INTO student_recoveries(
-             owner_id, course_id, student_id, rp1, rp2, rp3, rp4, completivo_exam, extraordinario_exam, notes
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+             owner_id, course_id, student_id, rp1, rp2, rp3, rp4, completivo_exam, extraordinario_exam, notes, final_decision
+           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
           [
             targetOwner,
             remapper.resolve(rec.course_id),
@@ -976,6 +982,9 @@ export async function restoreAccountBackupBundle(
             asNum(rec.completivo_exam),
             asNum(rec.extraordinario_exam),
             asStr(rec.notes),
+            rec.final_decision !== null && rec.final_decision !== undefined
+              ? asJsonString(rec.final_decision, null)
+              : null,
           ],
         );
         insertedRecoveries += 1;

@@ -951,6 +951,36 @@ test('una matriz de actividad conserva su escala propia de cinco niveles y llega
       10,
       'el nivel estratégico se escala al máximo de diez de la actividad',
     );
+
+    // Regresión 6.3: un indicador manual propio de la actividad nunca estuvo en la secuencia,
+    // por lo que guardar/actualizar la secuencia curricular no debe bloquearse con INDICATOR_IN_USE.
+    const seqIndicatorId = 'seq-ind-1';
+    const initialSeq = await service.saveCurriculumSequence(owner, {
+      source: 'manual',
+      sourceName: 'Secuencia Álgebra',
+      sourceText: '',
+      reviewed: false,
+      indicators: [
+        {
+          id: seqIndicatorId,
+          code: 'SI-1',
+          label: 'Opera polinomios con rigor.',
+          competency: 'logico_matematica',
+        },
+      ],
+      activities: [],
+    });
+    assert.equal(initialSeq.indicators.length, 1);
+
+    const updatedSeq = await service.saveCurriculumSequence(owner, {
+      source: 'manual',
+      sourceName: 'Secuencia Álgebra Actualizada',
+      sourceText: '',
+      reviewed: false,
+      indicators: initialSeq.indicators,
+      activities: [],
+    });
+    assert.equal(updatedSeq.sourceName, 'Secuencia Álgebra Actualizada');
   } finally {
     await db.close();
   }

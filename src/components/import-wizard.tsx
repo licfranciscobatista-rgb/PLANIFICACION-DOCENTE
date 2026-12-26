@@ -7,6 +7,7 @@ import {
   ArrowRight,
   CalendarCheck2,
   Check,
+  ClipboardList,
   Download,
   ListChecks,
   ListOrdered,
@@ -15,9 +16,10 @@ import {
 } from 'lucide-react';
 import type { Course } from '@/lib/model';
 import { AttendanceWorkbookImportPanel } from './attendance-workbook-import';
+import { GradebookWorkbookImportPanel } from './gradebook-workbook-import';
 import { RosterWorkbookImportPanel } from './students';
 
-type ImportKind = 'roster' | 'attendance' | 'criteria' | 'sequence';
+type ImportKind = 'roster' | 'attendance' | 'gradebook' | 'criteria' | 'sequence';
 const KINDS: {
   id: ImportKind;
   label: string;
@@ -45,6 +47,17 @@ const KINDS: {
       'El registro oficial de asistencia en Excel (.xlsx).',
       'Los estudiantes del archivo deben estar en la lista del curso.',
       'Se muestran las fechas y marcas antes de cargarlas.',
+    ],
+  },
+  {
+    id: 'gradebook',
+    label: 'Calificaciones del libro en Excel',
+    detail: 'Notas de actividades y recuperaciones desde el Libro (.xlsx)',
+    icon: ClipboardList,
+    requirements: [
+      'El Libro de calificaciones (.xlsx) descargado del curso, incluso re-guardado en Excel.',
+      'Respeta períodos cerrados, cursos archivados y preserva comentarios previos.',
+      'Muestra cada celda modificada antes de aplicar los cambios.',
     ],
   },
   {
@@ -161,6 +174,25 @@ export default function ImportWizard({
                     key={course.id}
                     course={course}
                     courses={courses}
+                    onChange={onChange}
+                  />
+                </>
+              )}
+              {kind === 'gradebook' && course && (
+                <>
+                  <label className="import-course">
+                    Curso
+                    <select value={course.id} onChange={(event) => setCourseId(event.target.value)}>
+                      {courses.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.code}, {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <GradebookWorkbookImportPanel
+                    key={course.id}
+                    course={course}
                     onChange={onChange}
                   />
                 </>

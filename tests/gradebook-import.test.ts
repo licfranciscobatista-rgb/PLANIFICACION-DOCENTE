@@ -5,11 +5,9 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import JSZip from 'jszip';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
-import {
-  assertSameOrigin as assertImportSameOrigin,
-  readBoundedFormData as readImportBoundedForm,
-} from '../src/app/api/registro/gradebook-import/route';
+import { requireSameOrigin as assertImportSameOrigin } from '../src/lib/api-response';
 import { createTestDatabase } from '../src/lib/db';
+import { readLimitedFormData as readImportBoundedForm } from '../src/lib/limited-form';
 import {
   applyGradebookWorkbookImport,
   previewGradebookWorkbookImport,

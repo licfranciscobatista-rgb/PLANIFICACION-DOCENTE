@@ -490,7 +490,7 @@ dialog.popup {
 
 /* Un botón sube 1 px bajo el ratón. Sin esta franja, el puntero en su borde inferior deja de tocarlo
    al subir, el botón baja y vuelve a empezar: parpadea y cuesta pulsarlo. */
-.button {
+.button:not(.theme-toggle) {
   position: relative;
 }
 .button:not(:disabled):hover::after {

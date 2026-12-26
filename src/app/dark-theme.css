@@ -221,7 +221,8 @@
 }
 
 /* The toggle is global: it appears on sign-in, the register and the planning previews. */
-.theme-toggle {
+.theme-toggle,
+.button.theme-toggle {
   position: absolute;
   z-index: 20;
   top: 18px;
@@ -1049,4 +1050,15 @@ html[data-theme='dark'] .overdue-activity-card {
 }
 html[data-theme='dark'] .overdue-postpone-form {
   border-top-color: #2d3b40;
+}
+html[data-theme='dark'] .button.danger-ghost {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+}
+html[data-theme='dark'] .button.danger-ghost:hover {
+  background: #3f1d1b;
+  color: #fecaca;
+}
+html[data-theme='dark'] .plan-actions p {
+  color: #c7dcd6;
 }

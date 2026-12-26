@@ -13,7 +13,7 @@ for (const pantalla of PANTALLAS) {
     const abierta = await irAPantalla(page, pantalla);
     test.skip(!abierta, 'La opción está desactivada en una base nueva.');
 
-    await expect(page).toHaveScreenshot(`${pantalla.archivo}.png`, { fullPage: true });
+    await expect.soft(page).toHaveScreenshot(`${pantalla.archivo}.png`, { fullPage: true });
     expect.soft(await infracciones(page), 'accesibilidad · tema oscuro').toEqual([]);
 
     await ponerTema(page, 'light');

@@ -598,7 +598,7 @@ export default function RegistroApp({
                     onOpenStudentProfile={openStudentProfile}
                   />
                 )}
-                {view === 'history' && <HistoryPanel />}
+                {view === 'history' && <HistoryPanel onRestored={refresh} />}
                 {view === 'preferences' && (
                   <PreferencesPanel courses={data.courses} activePeriod={data.plan.period} />
                 )}

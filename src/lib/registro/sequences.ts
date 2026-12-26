@@ -486,6 +486,7 @@ export async function saveCurriculumSequence(
     );
   const current = await service.curriculumSequence(ownerId);
   if (current) {
+    const previousIds = new Set(current.indicators.map((item) => item.id));
     const dependent = (
       await service.db.query(
         'SELECT indicator_points FROM activities WHERE owner_id=$1 AND course_id IN (SELECT id FROM courses WHERE owner_id=$1 AND NOT archived)',
@@ -495,7 +496,7 @@ export async function saveCurriculumSequence(
     const preservedIds = new Set(parsed.indicators.map((item) => item.id));
     for (const row of dependent)
       for (const allocation of json<ActivityIndicatorPoint[]>(row.indicator_points, []))
-        if (!preservedIds.has(allocation.indicatorId))
+        if (previousIds.has(allocation.indicatorId) && !preservedIds.has(allocation.indicatorId))
           throw new AppError(
             409,
             'No se puede retirar un indicador que ya está asignado a una actividad calificada. Conserva el identificador o crea una versión nueva de la secuencia.',

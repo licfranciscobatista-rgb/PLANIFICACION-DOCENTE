@@ -5,11 +5,9 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import JSZip from 'jszip';
 import { buildAccountBackupBundle } from '../src/lib/account-backup-bundle';
-import {
-  assertSameOrigin as assertBackupSameOrigin,
-  readBoundedFormData as readBackupBoundedForm,
-} from '../src/app/api/registro/backup-restore/route';
+import { requireSameOrigin as assertBackupSameOrigin } from '../src/lib/api-response';
 import { restoreAccountBackupBundle } from '../src/lib/backup-restore';
+import { readLimitedFormData as readBackupBoundedForm } from '../src/lib/limited-form';
 import { createTestDatabase } from '../src/lib/db';
 import { defaultProfileForLevel } from '../src/lib/minerd';
 import { createQuickGradeBatch, getQuickGradeSheet, saveQuickGradeScores } from '../src/lib/quick-grades';
@@ -558,6 +556,25 @@ test('Compatibilidad extendida de backup-restore: restaura family_messages, teac
   exported.dailyAssessmentWindows = [
     { course_id: course.id, period: boot.plan.period, date_from: '2026-10-05', date_to: '2026-12-15' },
   ];
+  exported.studentRecoveries = [
+    {
+      course_id: course.id,
+      student_id: st!.id,
+      rp1: null,
+      rp2: null,
+      rp3: null,
+      rp4: null,
+      completivo_exam: null,
+      extraordinario_exam: null,
+      notes: 'Decisión docente borde',
+      final_decision: {
+        choice: 'raised',
+        stage: 'ordinario',
+        exact: 69.6,
+        decidedAt: '2026-12-19T15:00:00Z',
+      },
+    },
+  ];
   exported.familyMessages = [
     {
       id: msgId,
@@ -633,4 +650,14 @@ test('Compatibilidad extendida de backup-restore: restaura family_messages, teac
   ).rows;
   assert.equal(dawRows.length, 1);
   assert.equal(dawRows[0]?.course_id, restoredCourseId);
+
+  const recDecisionRows = (
+    await db.query<{ final_decision: { choice: string; exact: number } | null }>(
+      'SELECT final_decision FROM student_recoveries WHERE owner_id=$1 AND course_id=$2',
+      [destOwner, restoredCourseId],
+    )
+  ).rows;
+  assert.equal(recDecisionRows.length, 1);
+  assert.equal(recDecisionRows[0]?.final_decision?.choice, 'raised');
+  assert.equal(recDecisionRows[0]?.final_decision?.exact, 69.6);
 });

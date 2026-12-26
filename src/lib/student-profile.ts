@@ -334,22 +334,6 @@ export function studentRadarData(
   ];
 }
 
-/** Datos para el Radar por Competencias (0–100) con referencia del curso. */
-export function competencyRadarData(
-  report: StudentReport,
-  benchmark?: StudentCourseBenchmark | null,
-): RadarAxisPoint[] {
-  const benchMap = new Map(
-    (benchmark?.competencies ?? []).map((item) => [item.key, item.averagePercentage] as const),
-  );
-  return report.competencies.map((comp) => ({
-    axis: comp.label.replace(/^Competencia\s+/i, ''),
-    student: comp.percentage === null ? 0 : Math.max(0, Math.min(100, round2(comp.percentage))),
-    course: benchMap.get(comp.key) ?? null,
-    hasStudentData: comp.percentage !== null,
-  }));
-}
-
 export interface StudentRiskAssessment {
   level: StudentRiskLevel;
   label: string;

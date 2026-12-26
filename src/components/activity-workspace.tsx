@@ -4930,42 +4930,6 @@ function activityCategoryLabel(activity: Activity, plan: EvaluationPlan) {
 }
 
 type LinkedEvaluationCourse = { activityId: string; courseId: string; courseCode: string };
-export function ActivityEvaluationEditor({
-  activity,
-  sequence,
-  criteria,
-  courseCode,
-  linkedCourses,
-  onClose,
-  onSaved,
-}: {
-  activity: Activity;
-  sequence: SequencePlan;
-  criteria: EvaluationCriterion[];
-  courseCode: string;
-  linkedCourses: LinkedEvaluationCourse[];
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  return (
-    <EvaluationDrawer
-      key={`${activity.id}:${activity.revision}`}
-      activity={activity}
-      sequence={sequence}
-      criteria={criteria}
-      courseCode={courseCode}
-      linkedCourses={linkedCourses}
-      busy={busy}
-      setBusy={setBusy}
-      error={error}
-      setError={setError}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
-  );
-}
 
 function EvaluationDrawer({
   activity,
