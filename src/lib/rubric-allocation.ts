@@ -1,4 +1,5 @@
 import type { ActivityIndicatorPoint, CompetencyKey, RubricCriterion } from './model';
+import { round2 } from './rounding';
 
 type IndicatorOption = {
   id: string;
@@ -34,7 +35,7 @@ export function allocateRubricPoints(
   const totalMaximum = [...groupMaximums.values()].reduce((sum, value) => sum + value, 0);
   if (!totalMaximum) return [];
 
-  const totalCents = Math.round((maxPoints + Number.EPSILON) * 100);
+  const totalCents = Math.round(round2(maxPoints) * 100);
   const shares = [...groupMaximums.entries()].map(([id, weight]) => {
     const exactCents = (totalCents * weight) / totalMaximum;
     return { id, cents: Math.floor(exactCents), remainder: exactCents - Math.floor(exactCents) };

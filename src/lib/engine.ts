@@ -9,6 +9,7 @@ import {
   RubricCriterion,
   SessionStatus,
 } from './model';
+import { round2 } from './rounding';
 
 export function todayInSchool() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -42,9 +43,7 @@ export function requireDate(value: string) {
     );
   return value;
 }
-export function round(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
+export const round = round2;
 function stable(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';

@@ -1,4 +1,5 @@
 import type { PeriodSheetColumn } from './model';
+import { parseScore } from './rounding';
 
 export interface PeriodScorePasteUpdate {
   studentId: string;
@@ -39,8 +40,8 @@ export function parsePeriodScorePaste(
         updates.push({ studentId: student.id, columnId: column.id, score: null });
         continue;
       }
-      const score = Number(cell.replace(',', '.'));
-      if (!Number.isFinite(score) || score < 0 || score > column.maxPoints)
+      const score = parseScore(cell);
+      if (score === null || score > column.maxPoints)
         return {
           updates: [],
           error: `“${cell}” no es una nota válida para ${column.label} (0 a ${column.maxPoints}). No se aplicó ningún dato.`,

@@ -5,6 +5,7 @@ import {
   type StudentReport,
 } from './model';
 import type { EvaluationProfileConfig } from './evaluation-profile';
+import { round2 as round } from './rounding';
 
 /**
  * Turns a student report into the period grade the teacher's profile asks for.
@@ -59,8 +60,6 @@ interface Evidence {
   weight: number;
   date: string;
 }
-
-const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 /** Grades that count in the period and are not extra points. */
 function countedGrades(report: Pick<StudentReport, 'grades'>): ReportGrade[] {

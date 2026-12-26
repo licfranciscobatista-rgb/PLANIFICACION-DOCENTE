@@ -950,6 +950,9 @@ type AuthUser = {
 /** Momento en que se publicaron los planes: las cuentas anteriores conservan el acceso completo. */
 const PLANS_STARTED_MS = Date.parse('2026-12-16T16:44:43Z');
 
+/** Cuentas cuyo registro ya se comprobó, por conexión a la base. */
+const knownOwners = new WeakMap<DBAdapter, Set<string>>();
+
 export class RegistroService {
   constructor(
     private db: DBAdapter,
@@ -975,6 +978,10 @@ export class RegistroService {
   private async ensureOwner(ownerId: string) {
     this.validateOwner(ownerId);
     if (this.options.readOnly) return;
+    // Un registro ya creado no se borra: basta comprobarlo una vez por proceso. La demo lo repite
+    // porque además completa su horario de ejemplo.
+    const known = knownOwners.get(this.db) ?? new Set<string>();
+    if (known.has(ownerId) && !this.options.demo) return;
     await this.db.transaction(async (tx) => {
       const created = await tx.query(
         'INSERT INTO workspaces(owner_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING owner_id',
@@ -1035,6 +1042,7 @@ export class RegistroService {
           );
       }
     });
+    knownOwners.set(this.db, known.add(ownerId));
   }
   private async currentPlan(ownerId: string, tx = this.db): Promise<EvaluationPlan> {
     const r = await tx.query(

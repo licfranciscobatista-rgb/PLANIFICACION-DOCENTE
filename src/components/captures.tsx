@@ -1,4 +1,5 @@
 'use client';
+import { round2 } from '@/lib/rounding';
 import { yearUrl } from '@/lib/client';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -2191,7 +2192,7 @@ function GradeCapture({
     const next = draft.value.map((r) => {
       if (r.score !== null) return r;
       changed++;
-      return { ...r, score: Math.round((scoreValue + Number.EPSILON) * 100) / 100 };
+      return { ...r, score: round2(scoreValue) };
     });
     if (!changed) {
       setMessage('No hay estudiantes pendientes por rellenar.');

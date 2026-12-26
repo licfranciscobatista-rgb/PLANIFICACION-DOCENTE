@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { EvaluationProfileConfig } from './evaluation-profile';
 import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import { scaleLabel } from './profile-grade';
+import { round2 } from './rounding';
 
 export const RECOVERY_PERIODS = ['P1', 'P2', 'P3', 'P4'] as const;
 export type RecoveryPeriodKey = (typeof RECOVERY_PERIODS)[number];
@@ -132,8 +133,6 @@ export function sameRecovery(a: RecoveryValues, b: RecoveryValues) {
     a.notes.trim() === b.notes.trim()
   );
 }
-
-const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 /**
  * Nota con Recuperación Pedagógica, como en el registro de Excel: si la nota está por debajo del

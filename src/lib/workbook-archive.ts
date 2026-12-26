@@ -9,9 +9,9 @@ export const workbookLimits = {
   /** Archivos dentro del ZIP. Un libro normal tiene unas decenas. */
   maxEntries: 2_000,
   /** Bytes descomprimidos de una sola parte del libro (una hoja, las cadenas compartidas). */
-  maxEntryBytes: 80 * 1024 * 1024,
+  maxEntryBytes: 40 * 1024 * 1024,
   /** Bytes descomprimidos de todo lo que se lee de un mismo libro. */
-  maxTotalBytes: 160 * 1024 * 1024,
+  maxTotalBytes: 120 * 1024 * 1024,
 };
 
 const tooLarge =
@@ -49,7 +49,8 @@ export async function openWorkbookArchive(
       const stream = (
         file as unknown as { internalStream(type: 'uint8array'): StreamHelper }
       ).internalStream('uint8array');
-      const chunks: Uint8Array[] = [];
+      const decoder = new TextDecoder('utf-8');
+      const parts: string[] = [];
       let size = 0;
       await new Promise<void>((resolve, reject) => {
         let done = false;
@@ -68,7 +69,7 @@ export async function openWorkbookArchive(
             used += chunk.byteLength;
             if (size > limits.maxEntryBytes || used > limits.maxTotalBytes)
               return stop(new Error(tooLarge));
-            chunks.push(chunk);
+            parts.push(decoder.decode(chunk, { stream: true }));
           })
           .on('error', () =>
             stop(new Error('No pude leer una parte del libro. El archivo puede estar dañado.')),
@@ -76,13 +77,7 @@ export async function openWorkbookArchive(
           .on('end', () => stop());
         stream.resume();
       });
-      const bytes = new Uint8Array(size);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      return new TextDecoder('utf-8').decode(bytes);
+      return parts.join('') + decoder.decode();
     },
   };
 }

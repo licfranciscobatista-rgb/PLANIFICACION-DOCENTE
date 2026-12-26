@@ -1,4 +1,5 @@
 import type { RubricLevel } from './model';
+import { round2 } from './rounding';
 
 /**
  * Escalas de valoración listas para usar. Los niveles van del más bajo al más alto y sus puntos
@@ -83,5 +84,5 @@ export function scaleLevelScore(
 ): number {
   const highest = Math.max(...levels.map((level) => level.points));
   if (!(highest > 0)) return 0;
-  return Math.round(((levelPoints / highest) * maximum + Number.EPSILON) * 100) / 100;
+  return round2((levelPoints / highest) * maximum);
 }

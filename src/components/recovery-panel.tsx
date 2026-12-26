@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, LoaderCircle, Save, Search } from 'lucide-react';
+import { round2 } from '@/lib/rounding';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import type { Course } from '@/lib/model';
 import { getEducationLevelSpec } from '@/lib/minerd';
@@ -119,7 +120,7 @@ export default function RecoveryPanel({
     if (value.trim() === '') return null;
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return null;
-    return Math.min(100, Math.max(0, Math.round((parsed + Number.EPSILON) * 100) / 100));
+    return Math.min(100, Math.max(0, round2(parsed)));
   }
 
   async function save() {

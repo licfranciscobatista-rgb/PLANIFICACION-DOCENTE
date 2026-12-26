@@ -1,9 +1,8 @@
 import type { TeacherLedgerSummary } from './model';
 import { comparablePeriodScore } from './profile-grade';
+import { parseScore, round2 } from './rounding';
 
 export type LpiCode = 'L' | 'P' | 'I';
-
-const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 /** Convierte una calificación cualitativa MINERD (L/P/I) a puntos dentro del máximo de la actividad. */
 export function lpiScoreFor(code: LpiCode, maxPoints: number): number {
@@ -56,8 +55,8 @@ export function parseScoreColumnPaste(
       updates.push({ studentId: target.studentId, score: lpiScoreFor(upper, maxPoints) });
       continue;
     }
-    const parsed = Number(cell.replace(',', '.'));
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > maxPoints) {
+    const parsed = parseScore(cell);
+    if (parsed === null || parsed > maxPoints) {
       return {
         updates: [],
         error: `El valor «${cell}» en la fila ${offset + 1} no es válido (debe estar entre 0 y ${maxPoints}${allowLpi ? ' o ser L, P, I' : ''}).`,

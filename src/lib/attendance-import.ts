@@ -1,9 +1,5 @@
-import { openWorkbookArchive } from './workbook-archive';
-import { DOMParser } from '@xmldom/xmldom';
 import type { AttendanceMark } from './model';
-
-const maxWorkbookBytes = 25 * 1024 * 1024;
-const maxRows = 50_000;
+import { columnLetter, openWorkbook, type SheetRows } from './workbook-reader';
 
 export interface AttendanceImportColumn {
   index: number;
@@ -41,7 +37,7 @@ export interface ParsedAttendanceRecord {
 interface SheetXml {
   name: string;
   state: 'visible' | 'hidden' | 'veryHidden';
-  rows: Map<number, Map<number, string>>;
+  rows: SheetRows;
 }
 
 interface MatrixSession {
@@ -58,50 +54,6 @@ interface AttendanceMatrixLayout {
   courseCode: string;
   sessions: MatrixSession[];
   studentRows: number[];
-}
-
-function xml(source: string, name: string): Document {
-  const doc = new DOMParser({
-    errorHandler: { warning: () => undefined, error: () => undefined, fatalError: () => undefined },
-  }).parseFromString(source, 'application/xml');
-  if (!doc.documentElement || doc.getElementsByTagName('parsererror').length)
-    throw new Error(`El archivo tiene una hoja inválida (${name}).`);
-  return doc;
-}
-
-function descendants(node: Document | Element, localName: string): Element[] {
-  return Array.from(node.getElementsByTagName('*')).filter(
-    (element) => element.localName === localName,
-  );
-}
-
-function normalizeTarget(target: string): string {
-  const absolute = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-  const parts: string[] = [];
-  for (const part of absolute.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') parts.pop();
-    else parts.push(part);
-  }
-  return parts.join('/');
-}
-
-function columnIndex(reference: string): number {
-  const letters = reference.match(/^[A-Z]+/i)?.[0]?.toUpperCase() ?? '';
-  let index = 0;
-  for (const letter of letters) index = index * 26 + letter.charCodeAt(0) - 64;
-  return index;
-}
-
-function columnLetter(index: number): string {
-  let number = index,
-    result = '';
-  while (number > 0) {
-    const digit = (number - 1) % 26;
-    result = String.fromCharCode(65 + digit) + result;
-    number = Math.floor((number - 1) / 26);
-  }
-  return result;
 }
 
 function normalize(value: string): string {
@@ -154,76 +106,15 @@ function fieldForHeader(value: string): AttendanceImportColumn['field'] {
 async function readWorkbook(
   input: ArrayBuffer | Uint8Array,
 ): Promise<{ sheets: SheetXml[]; date1904: boolean }> {
-  if (!input.byteLength) throw new Error('Selecciona un libro de Excel que no esté vacío.');
-  if (input.byteLength > maxWorkbookBytes) throw new Error('El libro supera el límite de 25 MB.');
-  const archive = await openWorkbookArchive(input);
-  const workbookText = await archive.text('xl/workbook.xml');
-  const relationshipsText = await archive.text('xl/_rels/workbook.xml.rels');
-  if (workbookText === null || relationshipsText === null)
-    throw new Error('El archivo no contiene una estructura de libro Excel compatible.');
-  const sharedStringsText = (await archive.text('xl/sharedStrings.xml')) ?? '';
-  const workbook = xml(workbookText, 'workbook.xml');
-  const relationships = xml(relationshipsText, 'workbook.xml.rels');
-  const sharedDoc = sharedStringsText ? xml(sharedStringsText, 'sharedStrings.xml') : null;
-  const sharedStrings = sharedDoc
-    ? descendants(sharedDoc, 'si').map((item) =>
-        descendants(item, 't')
-          .map((text) => text.textContent ?? '')
-          .join(''),
-      )
-    : [];
-  const targets = new Map(
-    descendants(relationships, 'Relationship').map((item) => [
-      item.getAttribute('Id'),
-      item.getAttribute('Target'),
-    ]),
-  );
-  const date1904 = descendants(workbook, 'workbookPr')[0]?.getAttribute('date1904') === '1';
+  const workbook = await openWorkbook(input);
   const sheets: SheetXml[] = [];
-  for (const item of descendants(workbook, 'sheet')) {
-    const name = item.getAttribute('name') ?? '';
-    const stateValue = item.getAttribute('state');
-    const state: SheetXml['state'] =
-      stateValue === 'veryHidden' ? 'veryHidden' : stateValue === 'hidden' ? 'hidden' : 'visible';
-    const relationshipId =
-      item.getAttribute('r:id') ||
-      item.getAttributeNS(
-        'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
-        'id',
-      );
-    const target = relationshipId ? targets.get(relationshipId) : null;
-    if (!name || !target) continue;
-    const path = normalizeTarget(target);
-    const sheetText = await archive.text(path);
-    if (sheetText === null) continue;
-    const doc = xml(sheetText, path);
-    const rows = new Map<number, Map<number, string>>();
-    for (const row of descendants(doc, 'row')) {
-      const rowNumber = Number(row.getAttribute('r'));
-      if (!Number.isInteger(rowNumber) || rowNumber < 1) continue;
-      const cells = new Map<number, string>();
-      for (const cell of descendants(row, 'c')) {
-        const column = columnIndex(cell.getAttribute('r') ?? '');
-        if (!column) continue;
-        const value = descendants(cell, 'v')[0]?.textContent?.trim() ?? '';
-        const type = cell.getAttribute('t');
-        const text =
-          type === 's' && value
-            ? (sharedStrings[Number(value)] ?? '')
-            : type === 'inlineStr'
-              ? descendants(cell, 't')
-                  .map((textNode) => textNode.textContent ?? '')
-                  .join('')
-              : value;
-        cells.set(column, text.trim());
-      }
-      if (cells.size) rows.set(rowNumber, cells);
-      if (rows.size > maxRows)
-        throw new Error(`La hoja «${name}» supera el límite de ${maxRows} filas con contenido.`);
-    }
+  for (const { name, state, read } of workbook.sheets) {
+    const rows = await read();
+    if (!rows) continue;
+    for (const [number, cells] of rows) if (!cells.size) rows.delete(number);
     sheets.push({ name, state, rows });
   }
-  return { sheets, date1904 };
+  return { sheets, date1904: workbook.date1904 };
 }
 
 function detectHeader(sheet: SheetXml): AttendanceImportSheet | null {
