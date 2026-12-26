@@ -509,6 +509,13 @@ small {
 .section-heading p.muted {
   font-size: 12px;
 }
+/* Los botones del encabezado quedan juntos a la derecha y es el texto el que se acomoda. */
+.section-heading > .toolbar,
+.table-toolbar > .toolbar {
+  flex-shrink: 0;
+  justify-content: flex-end;
+  max-width: 70%;
+}
 .toolbar {
   display: flex;
   gap: 11px;
@@ -1258,8 +1265,14 @@ html:has(.save-bar:not([hidden])) {
   scroll-padding-bottom: 150px;
 }
 .save-bar > span {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 11px;
   color: #5c7780;
+}
+.save-bar > .toolbar,
+.save-bar > .button {
+  flex: none;
 }
 .save-bar small {
   color: var(--muted);
@@ -1816,6 +1829,12 @@ body:has(.modal-backdrop) {
   .section-heading > .button,
   .section-heading > .toolbar {
     margin-top: 18px;
+  }
+  .section-heading > .toolbar,
+  .table-toolbar > .toolbar {
+    flex-shrink: 1;
+    justify-content: flex-start;
+    max-width: none;
   }
   .report-grid,
   .import-layout {
