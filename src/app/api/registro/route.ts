@@ -12,8 +12,6 @@ import { getDatabase } from '@/lib/db';
 import { RegistroService } from '@/lib/service';
 import { buildAttendanceRegisterPdf } from '@/lib/attendance-pdf';
 import { buildCourseFinalPdf, buildStudentFamilyPdf } from '@/lib/student-reports-pdf';
-import { profileChangesGrade } from '@/lib/profile-grade';
-import { numericPeriodScore } from '@/lib/student-profile';
 import {
   AppError,
   ActivityInput,
@@ -66,6 +64,27 @@ function fail(e: unknown) {
     { error: 'No se completó la operación. Conserva el borrador y vuelve a intentarlo.' },
     { status: 500, headers },
   );
+}
+function download(bytes: Uint8Array, contentType: string, filename: string) {
+  const body = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(body).set(bytes);
+  return new NextResponse(body, {
+    headers: {
+      ...headers,
+      'Content-Type': contentType,
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Length': String(bytes.byteLength),
+    },
+  });
+}
+/** Texto apto para un nombre de archivo: «María Núñez» → «maria-nunez». */
+function fileSlug(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 }
 /** The course (or quick-grade matrix) a quick-capture request works on, to apply its own rules. */
 function quickCaptureTarget(input: unknown): { courseId?: unknown; batchId?: unknown } | null {
@@ -158,16 +177,7 @@ export async function GET(req: NextRequest) {
         }
         const cycle = teacherProfile.schoolYear.replace(/[^0-9-]/g, '');
         const filename = `registro-asistencia-${summary.course.code.toLowerCase()}-${cycle}.pdf`;
-        const body = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(body).set(bytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${filename}"`,
-            'Content-Length': String(bytes.byteLength),
-          },
-        });
+        return download(bytes, 'application/pdf', filename);
       }
       case 'grades':
         data = await service.grades(owner, q.get('activityId') || '');
@@ -213,116 +223,44 @@ export async function GET(req: NextRequest) {
       case 'student-family-pdf': {
         const courseId = q.get('courseId') || '';
         const studentId = q.get('studentId') || '';
-        const period = q.get('period') || undefined;
         if (!courseId || !studentId)
           throw new AppError(400, 'Selecciona un curso y un estudiante para generar el PDF.');
-        const [report, followups, teacherProfile, plans, courseProfile] = await Promise.all([
-          service.report(owner, courseId, studentId, period),
-          service.studentFollowups(owner, courseId, studentId),
-          service.teacherProfile(owner),
-          service.plansForOwner(owner),
-          service.courseEvaluationProfileConfig(owner, courseId),
-        ]);
-        // Same rules as the student profile and the report to the principal: those of the course.
-        const useProfile = profileChangesGrade(courseProfile);
-        const orderedPlans = [...plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
-        const periodReports = await Promise.all(
-          orderedPlans.map((p) =>
-            p.period === report.plan.period
-              ? Promise.resolve(report)
-              : service.report(owner, courseId, studentId, p.period),
-          ),
+        const family = await service.familyReports(owner, courseId, {
+          period: q.get('period') || undefined,
+          studentId,
+        });
+        const [item] = family.reports;
+        const bytes = await buildStudentFamilyPdf({ ...family, ...item!, demo: demoMode });
+        return download(
+          bytes,
+          'application/pdf',
+          `informe-padres-${fileSlug(family.course.code)}-n${item!.report.student.number}-${family.period.toLowerCase()}.pdf`,
         );
-        const periodEvolution = orderedPlans.map((p, idx) => {
-          const rep = periodReports[idx]!;
-          return {
-            period: p.period,
-            score: numericPeriodScore(rep, useProfile),
-            attendance: rep.attendance.percent,
-          };
-        });
-        const bytes = await buildStudentFamilyPdf({
-          report,
-          periodEvolution,
-          followups,
-          teacherProfile,
-          useProfileGrade: useProfile,
-          passingScore: courseProfile.scale.passingScore,
-          demo: demoMode,
-        });
-        const safeCode = report.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-        const filename = `informe-padres-${safeCode}-n${report.student.number}-${report.plan.period.toLowerCase()}.pdf`;
-        const body = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(body).set(bytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${filename}"`,
-            'Content-Length': String(bytes.byteLength),
-          },
-        });
       }
       case 'course-family-pdfs-zip': {
         const courseId = q.get('courseId') || '';
-        const period = q.get('period') || undefined;
         if (!courseId)
           throw new AppError(400, 'Selecciona un curso para descargar los boletines en lote.');
-        const [executive, teacherProfile, plans, courseProfile] = await Promise.all([
-          service.courseExecutiveReport(owner, courseId, period),
-          service.teacherProfile(owner),
-          service.plansForOwner(owner),
-          service.courseEvaluationProfileConfig(owner, courseId),
-        ]);
-        const useProfile = profileChangesGrade(courseProfile);
-        const orderedPlans = [...plans].sort((a, b) => a.startDate.localeCompare(b.startDate));
-        const activeStudents = executive.students.map((s) => s.student).filter((s) => s.active);
-        const zip = new JSZip();
-        const safeCode = executive.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-        for (const studentItem of activeStudents) {
-          const [report, followups] = await Promise.all([
-            service.report(owner, courseId, studentItem.id, executive.period),
-            service.studentFollowups(owner, courseId, studentItem.id),
-          ]);
-          const periodReports = await Promise.all(
-            orderedPlans.map((p) =>
-              p.period === report.plan.period
-                ? Promise.resolve(report)
-                : service.report(owner, courseId, studentItem.id, p.period),
-            ),
-          );
-          const periodEvolution = orderedPlans.map((p, idx) => {
-            const rep = periodReports[idx]!;
-            return {
-              period: p.period,
-              score: numericPeriodScore(rep, useProfile),
-              attendance: rep.attendance.percent,
-            };
-          });
-          const pdfBytes = await buildStudentFamilyPdf({
-            report,
-            periodEvolution,
-            followups,
-            teacherProfile,
-            useProfileGrade: useProfile,
-            passingScore: courseProfile.scale.passingScore,
-            demo: demoMode,
-          });
-          const pdfName = `${String(studentItem.number).padStart(2, '0')}-${studentItem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'estudiante'}.pdf`;
-          zip.file(pdfName, pdfBytes);
-        }
-        const zipBytes = await zip.generateAsync({ type: 'uint8array' });
-        const zipFilename = `boletines-${safeCode}-${executive.period.toLowerCase()}.zip`;
-        const body = new ArrayBuffer(zipBytes.byteLength);
-        new Uint8Array(body).set(zipBytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/zip',
-            'Content-Disposition': `attachment; filename="${zipFilename}"`,
-            'Content-Length': String(zipBytes.byteLength),
-          },
+        const family = await service.familyReports(owner, courseId, {
+          period: q.get('period') || undefined,
         });
+        if (!family.reports.length)
+          throw new AppError(404, 'Este curso no tiene estudiantes activos.', 'NOT_FOUND');
+        const zip = new JSZip();
+        for (const item of family.reports) {
+          const { number, name } = item.report.student;
+          zip.file(
+            `${String(number).padStart(2, '0')}-${fileSlug(name) || 'estudiante'}.pdf`,
+            await buildStudentFamilyPdf({ ...family, ...item, demo: demoMode }),
+          );
+          // Cede el turno entre un PDF y otro para no detener a los demás docentes conectados.
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        return download(
+          await zip.generateAsync({ type: 'uint8array' }),
+          'application/zip',
+          `boletines-${fileSlug(family.course.code)}-${family.period.toLowerCase()}.zip`,
+        );
       }
       case 'course-final-pdf': {
         const courseId = q.get('courseId') || '';
@@ -333,23 +271,11 @@ export async function GET(req: NextRequest) {
           service.courseExecutiveReport(owner, courseId, period),
           service.teacherProfile(owner),
         ]);
-        const bytes = await buildCourseFinalPdf({
-          executive,
-          teacherProfile,
-          demo: demoMode,
-        });
-        const safeCode = executive.course.code.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-        const filename = `reporte-final-direccion-${safeCode}-${executive.period.toLowerCase()}.pdf`;
-        const body = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(body).set(bytes);
-        return new NextResponse(body, {
-          headers: {
-            ...headers,
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${filename}"`,
-            'Content-Length': String(bytes.byteLength),
-          },
-        });
+        return download(
+          await buildCourseFinalPdf({ executive, teacherProfile, demo: demoMode }),
+          'application/pdf',
+          `reporte-final-direccion-${fileSlug(executive.course.code)}-${executive.period.toLowerCase()}.pdf`,
+        );
       }
       case 'competency-summary':
         data = await service.competencySummary(owner, q.get('courseId') || '');

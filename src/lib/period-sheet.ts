@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { perStudent } from './batch-reader';
 import type { DBAdapter } from './db';
 import {
   AppError,
@@ -176,6 +177,10 @@ export function periodSheetResult(
     ...(categories ? { categories } : {}),
   };
 }
+const studentScores = perStudent(
+  'SELECT column_id,score FROM period_scores WHERE owner_id=$1 AND period=$2 AND student_id=$3',
+  3,
+);
 export async function studentPeriodSheet(
   db: DBAdapter,
   owner: string,
@@ -185,12 +190,7 @@ export async function studentPeriodSheet(
 ): Promise<PeriodSheetResult | undefined> {
   const plan = await readPeriodSheet(db, owner, period);
   if (!plan.enabled) return;
-  const grades = (
-    await db.query(
-      'SELECT column_id,score FROM period_scores WHERE owner_id=$1 AND period=$2 AND student_id=$3',
-      [owner, period, studentId],
-    )
-  ).rows;
+  const grades = (await db.query(studentScores, [owner, period, studentId])).rows;
   return periodSheetResult(
     plan,
     Object.fromEntries(

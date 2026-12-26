@@ -928,6 +928,19 @@ export interface StudentCourseBenchmark {
   categories: { key: CategoryKey; label: string; averagePoints: number | null; weight: number }[];
 }
 export type StudentRiskLevel = 'en_ruta' | 'atencion' | 'apoyo_prioritario';
+/** Datos de los boletines para las familias, de un curso completo o de un estudiante. */
+export interface CourseFamilyReports {
+  course: { id: string; code: string; name: string };
+  period: string;
+  teacherProfile: TeacherProfile;
+  useProfileGrade: boolean;
+  passingScore: number;
+  reports: {
+    report: StudentReport;
+    periodEvolution: { period: string; score: number | null; attendance: number | null }[];
+    followups: StudentFollowup[];
+  }[];
+}
 export interface CourseExecutiveReport {
   course: { id: string; code: string; name: string };
   period: string;

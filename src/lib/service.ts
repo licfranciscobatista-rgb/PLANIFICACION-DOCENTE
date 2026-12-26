@@ -20,6 +20,7 @@ import {
 } from './classroom-extras';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { batchReader, perStudent } from './batch-reader';
 import type { DBAdapter } from './db';
 import {
   defaultProfileForLevel,
@@ -62,6 +63,7 @@ import {
   Course,
   RecyclableCourse,
   CourseExecutiveReport,
+  CourseFamilyReports,
   CourseRegisterSummary,
   CourseSequencePlanView,
   ClassLessonType,
@@ -159,6 +161,26 @@ const followupSaveSchema = z.object({
 });
 const followupFields =
   'id, course_id, student_id, period, entry_date::text AS entry_date, kind, visibility, title, notes, resolved, created_at::text AS created_at, updated_at::text AS updated_at';
+// Consultas que un informe de curso repite por cada estudiante; `batchReader` las agrupa.
+const studentSessions = perStudent(
+  "SELECT s.id,s.session_date::text AS date,s.block,s.skipped_dimensions,a.status,a.behavior,a.behavior_max,a.participation,a.participation_max,a.discipline,a.discipline_max,a.daily_assessment_required,a.comment,EXISTS(SELECT 1 FROM scheduled_sessions cal WHERE cal.owner_id=s.owner_id AND cal.course_id=s.course_id AND cal.session_date=s.session_date AND cal.block=s.block) AS scheduled,(SELECT count(*) FROM attendance marks WHERE marks.session_id=s.id AND marks.owner_id=s.owner_id AND marks.status IN ('P','A','T','E')) AS mark_count FROM class_sessions s LEFT JOIN attendance a ON a.session_id=s.id AND a.student_id=$3 AND a.owner_id=s.owner_id WHERE s.owner_id=$1 AND s.course_id=$2 AND s.session_date BETWEEN $4 AND $5 ORDER BY s.session_date,s.block",
+  3,
+);
+const studentWithdrawal = perStudent(
+  "SELECT min(s.session_date)::text AS date FROM attendance a JOIN class_sessions s ON s.id=a.session_id AND s.owner_id=a.owner_id WHERE a.owner_id=$1 AND s.course_id=$2 AND a.student_id=$3 AND a.status='R'",
+  3,
+);
+const studentGrades = perStudent(
+  `SELECT a.id AS activity_id,a.title,a.activity_date::text AS date,a.block,a.category,a.max_points,a.scoring_mode,a.rubric,a.indicator_points,a.competency,a.specific_competency_id,a.indicator,a.sequence_code,a.sequence_activity_id,a.sequence_planned_period,a.evidence,a.instrument,a.activity_purpose,a.quick_capture,g.score,g.criterion_levels,g.comment FROM activities a LEFT JOIN grades g ON g.activity_id=a.id AND g.student_id=$3 AND g.owner_id=a.owner_id WHERE a.owner_id=$1 AND a.course_id=$2 AND a.period=$4 AND a.active_for_grading=true ORDER BY a.activity_date,a.title`,
+  3,
+);
+const followupsOfStudent = perStudent(
+  `SELECT ${followupFields}
+   FROM student_followups
+   WHERE owner_id=$1 AND course_id=$2 AND student_id=$3
+   ORDER BY entry_date DESC, created_at DESC`,
+  3,
+);
 function followupFromRow(row: Record<string, unknown>): StudentFollowup {
   return {
     id: str(row.id),
@@ -933,6 +955,16 @@ export class RegistroService {
   private today() {
     return this.options.today?.() ?? todayInSchool();
   }
+  /** Este mismo servicio, de solo lectura, para recorrer la lista de un curso sin repetir consultas. */
+  private forStudents(students: { id: string }[]) {
+    return new RegistroService(
+      batchReader(
+        this.db,
+        students.map((item) => item.id),
+      ),
+      { ...this.options, readOnly: true },
+    );
+  }
   private validateOwner(ownerId: string) {
     if (typeof ownerId !== 'string' || ownerId.length < 1 || ownerId.length > 200)
       throw new AppError(401, 'La sesión de usuario no es válida.');
@@ -1611,10 +1643,10 @@ export class RegistroService {
     let students = 0;
     for (const course of courses) {
       const courseCompetencies = await this.specificCompetencies(ownerId, this.db, str(course.id));
-      for (const person of (await this.roster(ownerId, str(course.id))).filter(
-        (item) => item.active,
-      )) {
-        const report = await this.report(ownerId, str(course.id), person.id, period);
+      const active = (await this.roster(ownerId, str(course.id))).filter((item) => item.active);
+      const reader = this.forStudents(active);
+      for (const person of active) {
+        const report = await reader.report(ownerId, str(course.id), person.id, period);
         students++;
         const before = report.profileGrade!;
         const after = profileGrade(proposed, report, courseCompetencies);
@@ -2475,10 +2507,7 @@ export class RegistroService {
         'COURSE_LOCKED',
       );
     }
-    if (
-      period &&
-      (row.closed_periods.includes('ANUAL') || row.closed_periods.includes(period))
-    ) {
+    if (period && (row.closed_periods.includes('ANUAL') || row.closed_periods.includes(period))) {
       throw new AppError(
         409,
         `El período ${period} está cerrado en solo lectura (PERIOD_LOCKED). Reábrelo desde Ajustes avanzados si necesitas corregirlo.`,
@@ -5755,9 +5784,7 @@ export class RegistroService {
             [ownerId, p.period],
           )
         ).rows;
-    const activityRows = await Promise.all(
-      activityRowsRaw.map((row) => this.activityWithCriteria(ownerId, row)),
-    );
+    const activityRows = await this.activitiesWithCriteria(ownerId, activityRowsRaw);
     const categoryLabels = new Map<string, string>([
       ...p.categories.map((category) => [category.key, category.label] as const),
       ['extra', 'Puntos extra'],
@@ -5937,8 +5964,9 @@ export class RegistroService {
     for (const c of courseRows) {
       const course = { id: str(c.id), code: str(c.code), name: str(c.name) };
       const roster = await this.roster(ownerId, course.id);
+      const reader = this.forStudents(roster);
       for (const student of roster) {
-        const report = await this.report(ownerId, course.id, student.id, p.period);
+        const report = await reader.report(ownerId, course.id, student.id, p.period);
         const scores: TeacherLedgerSummary['rows'][number]['scores'] = allColumns.map((column) => ({
           key: column.key,
           points: null,
@@ -6111,13 +6139,7 @@ export class RegistroService {
             .filter((item) => item.comment.trim())
             .map((item) => `${item.date} · Registro diario: ${item.comment.trim()}`),
         ];
-        const parts = await readCoursePeriodParts(
-          this.db,
-          ownerId,
-          course.id,
-          p.period,
-          student.id,
-        );
+        const parts = report.parts ?? null;
         rows.push({
           course,
           student,
@@ -6833,7 +6855,6 @@ export class RegistroService {
   }
   async exportData(ownerId: string) {
     await this.ensureOwner(ownerId);
-    await this.ensureFollowupsTable();
     return this.db.transaction(async (tx) => {
       const read = async (table: string, fields: string) =>
         (await tx.query(`SELECT ${fields} FROM ${table} WHERE owner_id=$1`, [ownerId])).rows;
@@ -6952,15 +6973,9 @@ export class RegistroService {
       ? await this.planForPeriod(ownerId, requestedPeriod)
       : await this.currentPlan(ownerId);
     const sessions = (
-      await this.db.query(
-        "SELECT s.id,s.session_date::text AS date,s.block,s.skipped_dimensions,a.status,a.behavior,a.behavior_max,a.participation,a.participation_max,a.discipline,a.discipline_max,a.daily_assessment_required,a.comment,EXISTS(SELECT 1 FROM scheduled_sessions cal WHERE cal.owner_id=s.owner_id AND cal.course_id=s.course_id AND cal.session_date=s.session_date AND cal.block=s.block) AS scheduled,(SELECT count(*) FROM attendance marks WHERE marks.session_id=s.id AND marks.owner_id=s.owner_id AND marks.status IN ('P','A','T','E')) AS mark_count FROM class_sessions s LEFT JOIN attendance a ON a.session_id=s.id AND a.student_id=$3 AND a.owner_id=s.owner_id WHERE s.owner_id=$1 AND s.course_id=$2 AND s.session_date BETWEEN $4 AND $5 ORDER BY s.session_date,s.block",
-        [ownerId, courseId, studentId, p.startDate, p.endDate],
-      )
+      await this.db.query(studentSessions, [ownerId, courseId, studentId, p.startDate, p.endDate])
     ).rows;
-    const withdrawal = await this.db.query(
-      "SELECT min(s.session_date)::text AS date FROM attendance a JOIN class_sessions s ON s.id=a.session_id AND s.owner_id=a.owner_id WHERE a.owner_id=$1 AND s.course_id=$2 AND a.student_id=$3 AND a.status='R'",
-      [ownerId, courseId, studentId],
-    );
+    const withdrawal = await this.db.query(studentWithdrawal, [ownerId, courseId, studentId]);
     const withdrawnFrom = str(withdrawal.rows[0]?.date) || null;
     const effectiveSessions: Row[] = sessions.map((row) => ({
       ...row,
@@ -6999,10 +7014,7 @@ export class RegistroService {
         ? round((creditedAttendance / stats.sessions) * 100)
         : null;
     const gradeRecords = (
-      await this.db.query(
-        `SELECT a.id AS activity_id,a.title,a.activity_date::text AS date,a.block,a.category,a.max_points,a.scoring_mode,a.rubric,a.indicator_points,a.competency,a.specific_competency_id,a.indicator,a.sequence_code,a.sequence_activity_id,a.sequence_planned_period,a.evidence,a.instrument,a.activity_purpose,a.quick_capture,g.score,g.criterion_levels,g.comment FROM activities a LEFT JOIN grades g ON g.activity_id=a.id AND g.student_id=$3 AND g.owner_id=a.owner_id WHERE a.owner_id=$1 AND a.course_id=$2 AND a.period=$4 AND a.active_for_grading=true ORDER BY a.activity_date,a.title`,
-        [ownerId, courseId, studentId, p.period],
-      )
+      await this.db.query(studentGrades, [ownerId, courseId, studentId, p.period])
     ).rows;
     const sessionKeys = new Set(taught.map((s) => `${str(s.date)}:${Number(s.block)}`));
     const directEvaluation = await studentPeriodSheet(
@@ -7723,12 +7735,13 @@ export class RegistroService {
     };
     if (options?.includeBenchmark) {
       const students = await this.roster(ownerId, courseId);
+      const reader = this.forStudents(students);
       const allReports: StudentReport[] = [];
       for (const student of students) {
         if (student.id === studentId) {
           allReports.push(finalReport);
         } else {
-          allReports.push(await this.report(ownerId, courseId, student.id, p.period));
+          allReports.push(await reader.report(ownerId, courseId, student.id, p.period));
         }
       }
       finalReport.courseBenchmark = computeCourseBenchmark(
@@ -7739,55 +7752,21 @@ export class RegistroService {
     return finalReport;
   }
 
-  private async ensureFollowupsTable() {
-    if (this.options.readOnly) return;
-    await this.db.exec(`
-      CREATE TABLE IF NOT EXISTS student_followups (
-        id uuid PRIMARY KEY,
-        owner_id text NOT NULL,
-        course_id uuid NOT NULL,
-        student_id uuid NOT NULL,
-        period text NOT NULL DEFAULT 'P2',
-        entry_date date NOT NULL,
-        kind text NOT NULL CHECK(kind IN ('nota_docente','reunion_padres','acuerdo','plan_refuerzo','orientacion')),
-        visibility text NOT NULL DEFAULT 'docente' CHECK(visibility IN ('docente','padres','direccion','todos')),
-        title text NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
-        notes text NOT NULL DEFAULT '',
-        resolved boolean NOT NULL DEFAULT false,
-        created_at timestamptz NOT NULL DEFAULT now(),
-        updated_at timestamptz NOT NULL DEFAULT now(),
-        FOREIGN KEY(student_id,course_id,owner_id) REFERENCES students(id,course_id,owner_id) ON DELETE CASCADE
-      );
-      CREATE INDEX IF NOT EXISTS idx_student_followups_student
-        ON student_followups(owner_id,course_id,student_id,entry_date DESC,created_at DESC);
-    `);
-  }
-
   async studentFollowups(
     ownerId: string,
     courseId: string,
     studentId: string,
   ): Promise<StudentFollowup[]> {
     await this.ensureOwner(ownerId);
-    await this.ensureFollowupsTable();
     await this.requireCourse(ownerId, courseId);
     const person = (await this.roster(ownerId, courseId)).find((s) => s.id === studentId);
     if (!person) throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
-    const rows = (
-      await this.db.query(
-        `SELECT ${followupFields}
-         FROM student_followups
-         WHERE owner_id=$1 AND course_id=$2 AND student_id=$3
-         ORDER BY entry_date DESC, created_at DESC`,
-        [ownerId, courseId, studentId],
-      )
-    ).rows;
+    const rows = (await this.db.query(followupsOfStudent, [ownerId, courseId, studentId])).rows;
     return rows.map(followupFromRow);
   }
 
   async saveStudentFollowup(ownerId: string, input: unknown): Promise<StudentFollowup> {
     await this.ensureOwner(ownerId);
-    await this.ensureFollowupsTable();
     const parsed = parse(followupSaveSchema, input);
     await this.requireCourse(ownerId, parsed.courseId);
     const person = (await this.roster(ownerId, parsed.courseId)).find(
@@ -7871,7 +7850,6 @@ export class RegistroService {
     id: unknown,
   ): Promise<{ deleted: true; id: string }> {
     await this.ensureOwner(ownerId);
-    await this.ensureFollowupsTable();
     const parsedId = parse(uid, id);
     return this.db.transaction(async (tx) => {
       const removed = (
@@ -7901,7 +7879,6 @@ export class RegistroService {
     requestedPeriod?: string,
   ): Promise<CourseExecutiveReport> {
     await this.ensureOwner(ownerId);
-    await this.ensureFollowupsTable();
     const course = await this.requireCourse(ownerId, courseId);
     const students = await this.roster(ownerId, courseId);
     const [planRows, currentPlan, evalProfile, registerSummary, followupCounts] = await Promise.all(
@@ -7941,11 +7918,12 @@ export class RegistroService {
     );
 
     // Load reports per period so longitudinal trends and P1-P4 matrix are exact.
+    const reader = this.forStudents(students);
     const reportsByPeriod = new Map<string, StudentReport[]>();
     for (const p of plans) {
       const list: StudentReport[] = [];
       for (const student of students) {
-        list.push(await this.report(ownerId, courseId, student.id, p.period));
+        list.push(await reader.report(ownerId, courseId, student.id, p.period));
       }
       reportsByPeriod.set(p.period, list);
     }
@@ -8188,12 +8166,74 @@ export class RegistroService {
     };
   }
 
+  /**
+   * Lo que llevan los boletines de un curso, leído una sola vez para toda la lista. Con `studentId`
+   * devuelve solo el de ese estudiante. El boletín es de un período; si se pide el año completo se
+   * usa el período activo, porque su evolución ya incluye los demás.
+   */
+  async familyReports(
+    ownerId: string,
+    courseId: string,
+    options: { period?: string; studentId?: string } = {},
+  ): Promise<CourseFamilyReports> {
+    await this.ensureOwner(ownerId);
+    const course = await this.requireCourse(ownerId, courseId);
+    const roster = await this.roster(ownerId, courseId);
+    const students = options.studentId
+      ? roster.filter((item) => item.id === options.studentId)
+      : roster.filter((item) => item.active);
+    if (options.studentId && !students.length)
+      throw new AppError(404, 'El estudiante no pertenece a este curso.', 'NOT_FOUND');
+    const [current, allPlans, teacherProfile, courseProfile] = await Promise.all([
+      this.currentPlan(ownerId),
+      this.plansForOwner(ownerId),
+      this.teacherProfile(ownerId),
+      this.courseEvaluationProfileConfig(ownerId, courseId),
+    ]);
+    const period = options.period && options.period !== 'ANUAL' ? options.period : current.period;
+    if (!allPlans.some((item) => item.period === period))
+      throw new AppError(404, `No hay un plan guardado para ${period}.`, 'NOT_FOUND');
+    const plans = [...allPlans].sort((a, b) => a.startDate.localeCompare(b.startDate));
+    // Las mismas reglas que la ficha del estudiante y el informe a dirección: las del curso.
+    const useProfileGrade = profileChangesGrade(courseProfile);
+    const reader = this.forStudents(students);
+    const reports: CourseFamilyReports['reports'] = [];
+    for (const student of students) {
+      const periodEvolution = [];
+      let selected: StudentReport | undefined;
+      for (const item of plans) {
+        const report = await reader.report(ownerId, courseId, student.id, item.period);
+        if (item.period === period) selected = report;
+        periodEvolution.push({
+          period: item.period,
+          score: numericPeriodScore(report, useProfileGrade),
+          attendance: report.attendance.percent,
+        });
+      }
+      reports.push({
+        report: selected!,
+        periodEvolution,
+        followups: await reader.studentFollowups(ownerId, courseId, student.id),
+      });
+    }
+    return {
+      course: { id: str(course.id), code: str(course.code), name: str(course.name) },
+      period,
+      teacherProfile,
+      useProfileGrade,
+      passingScore: courseProfile.scale.passingScore,
+      reports,
+    };
+  }
+
   async competencySummary(ownerId: string, courseId: string) {
     await this.ensureOwner(ownerId);
     const course = await this.requireCourse(ownerId, courseId);
     const students = await this.roster(ownerId, courseId);
+    const reader = this.forStudents(students);
     const reports: StudentReport[] = [];
-    for (const student of students) reports.push(await this.report(ownerId, courseId, student.id));
+    for (const student of students)
+      reports.push(await reader.report(ownerId, courseId, student.id));
     const groups = COMPETENCY_GROUPS.filter((group) =>
       reports.some((report) => report.competencies.some((item) => item.key === group.key)),
     ).map(({ key, label }) => ({ key, label }));
@@ -8247,12 +8287,13 @@ export class RegistroService {
         }
       >
     >();
+    const reader = this.forStudents(students);
     for (const period of RECOVERY_PERIODS) {
       if (!availablePlans.has(period)) {
         periodMaps.set(period, new Map());
         continue;
       }
-      const ledger = await this.teacherLedger(ownerId, period, courseId);
+      const ledger = await reader.teacherLedger(ownerId, period, courseId);
       periodMaps.set(
         period,
         new Map(
@@ -8489,7 +8530,6 @@ export class RegistroService {
   /** Bitácora de todos los cursos (o de uno) para la vista de Observaciones. */
   async allFollowups(ownerId: string, courseId?: string): Promise<StudentFollowup[]> {
     await this.ensureOwner(ownerId);
-    await this.ensureFollowupsTable();
     if (courseId) await this.requireCourse(ownerId, courseId);
     const rows = (
       await this.db.query(
