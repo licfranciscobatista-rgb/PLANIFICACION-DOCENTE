@@ -474,3 +474,16 @@
   align-items: end;
   gap: 8px;
 }
+
+/* Ventanas con diseño propio: el recuadro lo da cada una; aquí, lo que cambia al ser `<dialog>`. */
+dialog.popup {
+  height: fit-content;
+  margin: auto;
+  color: var(--ink);
+}
+.popup.quick-jump-modal {
+  padding: 0;
+}
+.popup::backdrop {
+  background: #071724aa;
+}

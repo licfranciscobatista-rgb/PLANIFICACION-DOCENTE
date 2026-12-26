@@ -152,7 +152,9 @@ test('verifyBackupBundle (dry-run) detecta alteración de bytes (HASH_MISMATCH),
   const rep1 = await verifyBackupBundle(tamperedBytes);
   assert.equal(rep1.valid, false);
   assert.equal(rep1.restorable, false);
-  assert.ok(rep1.issues.some((i) => i.code === 'HASH_MISMATCH' && i.path === 'bundle-metadata.json'));
+  assert.ok(
+    rep1.issues.some((i) => i.code === 'HASH_MISMATCH' && i.path === 'bundle-metadata.json'),
+  );
   assert.ok(rep1.issues.some((i) => i.code === 'UNLISTED_FILE' && i.path === 'intruso.txt'));
 
   // Caso 2: Corrupción referencial (nota apuntando a estudiante y actividad inexistentes) con MANIFEST válido

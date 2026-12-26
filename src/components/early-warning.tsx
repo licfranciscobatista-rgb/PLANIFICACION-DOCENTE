@@ -91,7 +91,7 @@ export default function EarlyWarningPanel({
               <button
                 type="button"
                 className="button secondary compact"
-                aria-label={`Registrar un acuerdo con la familia de ${item.name}`}
+                aria-label={`Registrar acuerdo con la familia de ${item.name}`}
                 onClick={() => setDialog({ warning: item, kind: 'acuerdo' })}
               >
                 <Handshake size={15} aria-hidden="true" /> Registrar acuerdo

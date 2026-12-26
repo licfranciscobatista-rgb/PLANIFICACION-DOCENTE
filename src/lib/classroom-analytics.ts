@@ -187,14 +187,19 @@ export function computeReteachingAnalytics(
   } = input;
 
   const spec = getEducationLevelSpec(course.educationLevel);
-  const passingScore = input.passingScore ?? annualSummary?.passingScore ?? spec?.defaultProfile.scale.passingScore ?? 70;
+  const passingScore =
+    input.passingScore ??
+    annualSummary?.passingScore ??
+    spec?.defaultProfile.scale.passingScore ??
+    70;
 
   const activeStudents = course.students.filter((s) => s.active);
   const activeMap = new Map(activeStudents.map((s) => [s.id, s]));
   const compById = new Map(specificCompetencies.map((c) => [c.id, c]));
 
   const periodActivities = activities.filter(
-    (a) => a.courseId === course.id && (!period || a.period === period) && a.activeForGrading !== false,
+    (a) =>
+      a.courseId === course.id && (!period || a.period === period) && a.activeForGrading !== false,
   );
 
   // 1. Acumulador por estudiante para nota promedio porcentual del período
@@ -239,7 +244,8 @@ export function computeReteachingAnalytics(
     const rows = gradesByActivity[act.id] ?? [];
     const linkedComp = act.specificCompetencyId ? compById.get(act.specificCompetencyId) : null;
     const compKey = linkedComp?.id ?? act.competency ?? 'general';
-    const compCode = linkedComp?.code ?? (act.competency ? act.competency.toUpperCase().slice(0, 6) : 'GEN');
+    const compCode =
+      linkedComp?.code ?? (act.competency ? act.competency.toUpperCase().slice(0, 6) : 'GEN');
     const compLabel = linkedComp?.label ?? (act.competency || 'Competencia general del área');
 
     const indicators =
@@ -417,8 +423,7 @@ export function computeReteachingAnalytics(
     })
     .sort((a, b) => b.absenceRatePercent - a.absenceRatePercent || b.absences - a.absences);
 
-  const hotspot =
-    byWeekdayAndBlock.find((item) => item.absences > 0 || item.tardies >= 3) ?? null;
+  const hotspot = byWeekdayAndBlock.find((item) => item.absences > 0 || item.tardies >= 3) ?? null;
 
   // Calcular asistencia y nota por estudiante activo para el cruce
   const goodAttGrades: number[] = [];
@@ -469,7 +474,9 @@ export function computeReteachingAnalytics(
     }
   }
 
-  dualRiskStudents.sort((a, b) => a.averageScore - b.averageScore || a.attendancePercent - b.attendancePercent);
+  dualRiskStudents.sort(
+    (a, b) => a.averageScore - b.averageScore || a.attendancePercent - b.attendancePercent,
+  );
 
   const avgGood =
     goodAttGrades.length > 0
