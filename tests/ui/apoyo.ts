@@ -182,7 +182,7 @@ const INDICADOR = {
   competency: 'logico_matematica',
 };
 
-/** Una actividad de 20 puntos ya configurada, lista para calificar con ese método. */
+/** Una actividad ya configurada, lista para calificar con ese método. */
 export async function crearActividad(
   page: Page,
   course: Course,
@@ -190,6 +190,7 @@ export async function crearActividad(
   date: string,
   scoringMode: Metodo = 'points',
   niveles: [string, number][] = [],
+  maxPoints = 20,
 ) {
   const rubric = niveles.length
     ? [`Procedimiento de ${title}`, `Presentación de ${title}`].map((label) => ({
@@ -197,7 +198,7 @@ export async function crearActividad(
         label,
         competency: INDICADOR.competency,
         indicatorId: INDICADOR.id,
-        weight: 10 / Math.max(...niveles.map(([, points]) => points)),
+        weight: maxPoints / 2 / Math.max(...niveles.map(([, points]) => points)),
         levels: niveles.map(([nivel, points]) => ({
           label: nivel,
           points,
@@ -219,7 +220,7 @@ export async function crearActividad(
     category: 'homework',
     title,
     date,
-    maxPoints: 20,
+    maxPoints,
     competency: INDICADOR.competency,
     activeForGrading: true,
     scoringMode,
@@ -234,7 +235,7 @@ export async function crearActividad(
     ...(scoringMode === 'rubric'
       ? {
           manualIndicators: [INDICADOR],
-          indicatorPoints: [{ indicatorId: INDICADOR.id, points: 20 }],
+          indicatorPoints: [{ indicatorId: INDICADOR.id, points: maxPoints }],
         }
       : { manualIndicators: [], indicatorPoints: [] }),
     rubric,
