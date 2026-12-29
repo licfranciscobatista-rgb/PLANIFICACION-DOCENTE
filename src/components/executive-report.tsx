@@ -244,7 +244,7 @@ export function ExecutiveReportView({
           <strong>{summary.activeStudents}</strong>
           <small>
             {summary.inactiveStudents > 0
-              ? `${summary.inactiveStudents} inactivo(s) de ${summary.totalStudents}`
+              ? `${plural(summary.inactiveStudents, 'inactivo')} de ${summary.totalStudents}`
               : `${summary.totalStudents} en lista`}
           </small>
         </div>
@@ -311,7 +311,9 @@ export function ExecutiveReportView({
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(value) => [`${value} estudiante(s)`, 'Cantidad']} />
+                  <Tooltip
+                    formatter={(value) => [plural(Number(value), 'estudiante'), 'Cantidad']}
+                  />
                   <Bar dataKey="count" name="Estudiantes" radius={[6, 6, 0, 0]} barSize={40}>
                     {report.gradeDistribution.map((entry) => (
                       <Cell key={entry.bucket} fill={entry.color} />

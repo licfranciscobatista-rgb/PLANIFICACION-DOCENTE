@@ -549,7 +549,12 @@ export function AttendanceSummaryPanel({
           )}
           {selectedMonth ? (
             <>
-              <div className="table-wrap monthly-register-table-wrap">
+              <div
+                className="table-wrap monthly-register-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Registro mensual"
+              >
                 <table className="data-table monthly-register-table">
                   <caption>
                     {data.course.code}, {selectedMonth.label},{' '}
@@ -740,7 +745,7 @@ export function AttendanceSummaryPanel({
                                     </strong>
                                     <small>
                                       {row.pending
-                                        ? `${row.pending} pendiente(s)`
+                                        ? plural(row.pending, 'pendiente')
                                         : row.attendancePercent === null
                                           ? '—'
                                           : `${row.attendancePercent}%`}
@@ -1487,7 +1492,7 @@ function AttendanceCapture({
                   {saving
                     ? 'Confirmando…'
                     : pendingCount
-                      ? 'Confirmar con ' + pendingCount + ' pendiente(s)'
+                      ? 'Confirmar con ' + plural(pendingCount, 'pendiente')
                       : 'Confirmar asistencia'}
                 </button>
               </div>
@@ -2242,7 +2247,9 @@ function GradeCapture({
     }
     draft.set(next);
     setError('');
-    setMessage(`Nivel aplicado a ${changed} estudiante(s) pendiente(s). Recuerda guardar.`);
+    setMessage(
+      `Nivel aplicado a ${plural(changed, 'estudiante pendiente', 'estudiantes pendientes')}. Recuerda guardar.`,
+    );
   }
   function applyBulkPointsToPending(scoreValue: number) {
     if (!Number.isFinite(scoreValue) || scoreValue < 0 || scoreValue > activity.maxPoints) {
@@ -2261,7 +2268,9 @@ function GradeCapture({
     }
     draft.set(next);
     setError('');
-    setMessage(`Nota aplicada a ${changed} estudiante(s) pendiente(s). Recuerda guardar.`);
+    setMessage(
+      `Nota aplicada a ${plural(changed, 'estudiante pendiente', 'estudiantes pendientes')}. Recuerda guardar.`,
+    );
   }
 
   const visibleRows = draft.value.filter((r) => {
@@ -3006,8 +3015,9 @@ function GradeCapture({
       </section>
       <div className="save-bar" hidden={locked}>
         <span>
-          Una actividad para {course.code}; este guardado incluye las {draft.value.length} filas de
-          la lista. Los cambios se aplican únicamente a <strong>{activity.title}</strong>.
+          Una actividad para {course.code}; este guardado incluye{' '}
+          {draft.value.length === 1 ? 'la fila' : `las ${draft.value.length} filas`} de la lista.
+          Los cambios se aplican únicamente a <strong>{activity.title}</strong>.
         </span>
         <button
           className="button primary"
@@ -3079,8 +3089,10 @@ function RubricReference({ activity }: { activity: Activity }) {
           </p>
           <p>
             Peso {round2(open.weight ?? 1)}, máximo{' '}
-            {round2(Math.max(...open.levels.map((level) => level.points)) * (open.weight ?? 1))}{' '}
-            puntos
+            {plural(
+              round2(Math.max(...open.levels.map((level) => level.points)) * (open.weight ?? 1)),
+              'punto',
+            )}
           </p>
           <ul className="rubric-guide-levels">
             {open.levels
