@@ -59,7 +59,7 @@ import {
 } from '@/lib/evaluation-profile';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import { ACTIVITY_CATEGORY_LABELS } from '@/lib/activity-labels';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 import { useDialogFocus } from './use-dialog-focus';
 
 type Section = 'all' | 'criteria' | 'indicators' | 'sequence';
@@ -1016,7 +1016,7 @@ export function ActivityWorkspace({
         );
       const belongsToSequence = Boolean(evaluation.belongsToSequence);
       const finalSequenceCode = belongsToSequence
-        ? (evaluation.sequenceCode?.trim() || sourceActivity?.code || '')
+        ? evaluation.sequenceCode?.trim() || sourceActivity?.code || ''
         : '';
       if (belongsToSequence && !finalSequenceCode)
         throw new Error('Indica el número de actividad de la secuencia didáctica.');
@@ -1121,7 +1121,9 @@ export function ActivityWorkspace({
       if (activityBeingConfigured) {
         let latestCopies: Activity[] = [];
         try {
-          const response = await fetch(yearUrl('/api/registro?action=bootstrap'), { cache: 'no-store' });
+          const response = await fetch(yearUrl('/api/registro?action=bootstrap'), {
+            cache: 'no-store',
+          });
           if (response.ok) {
             const body = await response.json();
             const all = (body.data?.activities as Activity[] | undefined) ?? [];
@@ -1776,7 +1778,9 @@ export function ActivityWorkspace({
                               ? 'Lista seleccionada'
                               : 'Abrir lista'}
                           </span>
-                          <small>{plural(count, 'actividad asignada', 'actividades asignadas')}</small>
+                          <small>
+                            {plural(count, 'actividad asignada', 'actividades asignadas')}
+                          </small>
                         </button>
                       );
                     })}
@@ -2079,7 +2083,9 @@ function SequenceAssignmentPicker({
                   <small>
                     {plural(item.indicatorIds.length, 'indicador', 'indicadores')},{' '}
                     {plural(criterionCount, 'criterio')} fuente
-                    {item.plannedPoints ? `, ${plural(item.plannedPoints, 'punto previsto', 'puntos previstos')}` : ''}
+                    {item.plannedPoints
+                      ? `, ${plural(item.plannedPoints, 'punto previsto', 'puntos previstos')}`
+                      : ''}
                   </small>
                   {periods.length > 0 && <small>En las listas: {periods.join(', ')}</small>}
                 </div>
@@ -2188,8 +2194,8 @@ function SequenceSection({
               <p className="muted">
                 {draft.planningMode === 'manual'
                   ? 'Modo manual'
-                  : 'Fuente: ' + (draft.sourceName || 'entrada manual')},{' '}
-               {draft.reviewed ? 'confirmada' : 'borrador'}
+                  : 'Fuente: ' + (draft.sourceName || 'entrada manual')}
+                , {draft.reviewed ? 'confirmada' : 'borrador'}
               </p>
             </div>
             <button type="button" className="button secondary" onClick={() => setMode('review')}>
@@ -3020,8 +3026,8 @@ function CriteriaSection({
                         ? 'visible'
                         : filePreview.visibility === 'veryHidden'
                           ? 'muy oculta'
-                          : 'oculta'},{' '}
-                     {plural(filePreview.criteria.length, 'criterio')}
+                          : 'oculta'}
+                      , {plural(filePreview.criteria.length, 'criterio')}
                     </p>
                   </div>
                   <details>
@@ -3092,8 +3098,8 @@ function CriteriaSection({
                   <div>
                     <h3>{id ? 'Editar criterio' : 'Nuevo criterio'}</h3>
                     <p className="muted">
-                      Valores del Excel: Insuficiente 1, Suficiente 2, Bueno 3 y Excelente 4.
-                      Ajusta los demás valores según esta actividad.
+                      Valores del Excel: Insuficiente 1, Suficiente 2, Bueno 3 y Excelente 4. Ajusta
+                      los demás valores según esta actividad.
                     </p>
                   </div>
                   <button
@@ -3162,7 +3168,9 @@ function CriteriaSection({
                 <div className="table-toolbar">
                   <div>
                     <h3>{item.label}</h3>
-                    <p className="muted">{plural(item.levels.length, 'nivel', 'niveles')} de desempeño</p>
+                    <p className="muted">
+                      {plural(item.levels.length, 'nivel', 'niveles')} de desempeño
+                    </p>
                   </div>
                   {adminOpen && (
                     <div className="toolbar">
@@ -3299,7 +3307,9 @@ function ActivityDrawer({
       setScoringMode('points');
     }
   }, [drawerMode, alreadyCreated, scoringMode, profile, setScoringMode]);
-  const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() => Boolean(linkedSequence));
+  const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() =>
+    Boolean(linkedSequence),
+  );
   const [sequenceNumber, setSequenceNumber] = useState<string>(() => linkedSequence?.code ?? '');
   const availableCeOptions = useMemo(() => {
     const seen = new Map<string, SpecificCompetency>();
@@ -3933,59 +3943,62 @@ function ActivityDrawer({
                     )}
                   </p>
                 ))}
-              {drawerMode === 'advanced' && !courseScopeId && courses.length > 1 && !alreadyCreated && (
-                <div className="activity-course-picker">
-                  <div className="activity-course-picker-head">
-                    <strong>¿Para qué cursos aplica?</strong>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() =>
-                        setSelectedCourseIds(
-                          selectedCourseIds.length === courses.length
-                            ? [courses[0]!.id]
-                            : courses.map((item) => item.id),
-                        )
-                      }
-                    >
-                      {selectedCourseIds.length === courses.length
-                        ? 'Dejar solo el primero'
-                        : 'Marcar todos'}
-                    </button>
+              {drawerMode === 'advanced' &&
+                !courseScopeId &&
+                courses.length > 1 &&
+                !alreadyCreated && (
+                  <div className="activity-course-picker">
+                    <div className="activity-course-picker-head">
+                      <strong>¿Para qué cursos aplica?</strong>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() =>
+                          setSelectedCourseIds(
+                            selectedCourseIds.length === courses.length
+                              ? [courses[0]!.id]
+                              : courses.map((item) => item.id),
+                          )
+                        }
+                      >
+                        {selectedCourseIds.length === courses.length
+                          ? 'Dejar solo el primero'
+                          : 'Marcar todos'}
+                      </button>
+                    </div>
+                    <div className="rubric-pill-group" role="group" aria-label="Cursos destino">
+                      {courses.map((item) => {
+                        const checked = selectedCourseIds.includes(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            aria-pressed={checked}
+                            className={'rubric-level-pill' + (checked ? ' selected' : '')}
+                            onClick={() =>
+                              setSelectedCourseIds((current) => {
+                                if (current.includes(item.id)) {
+                                  return current.length > 1
+                                    ? current.filter((id) => id !== item.id)
+                                    : current;
+                                }
+                                return [...current, item.id];
+                              })
+                            }
+                          >
+                            {item.code}
+                            {item.subject ? `, ${item.subject}` : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="rubric-pill-group" role="group" aria-label="Cursos destino">
-                    {courses.map((item) => {
-                      const checked = selectedCourseIds.includes(item.id);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          aria-pressed={checked}
-                          className={'rubric-level-pill' + (checked ? ' selected' : '')}
-                          onClick={() =>
-                            setSelectedCourseIds((current) => {
-                              if (current.includes(item.id)) {
-                                return current.length > 1
-                                  ? current.filter((id) => id !== item.id)
-                                  : current;
-                              }
-                              return [...current, item.id];
-                            })
-                          }
-                        >
-                          {item.code}
-                          {item.subject ? `, ${item.subject}` : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                )}
               {!alreadyCreated && (
                 <div className="activity-competency-picker">
                   <span className="muted">
-                    <strong>Competencia que alimenta esta actividad</strong> (el puntaje se convierte
-                    automáticamente al avance de esta competencia)
+                    <strong>Competencia que alimenta esta actividad</strong> (el puntaje se
+                    convierte automáticamente al avance de esta competencia)
                   </span>
                   {availableCeOptions.length > 0 && (
                     <div
@@ -4056,59 +4069,59 @@ function ActivityDrawer({
                   {drawerMode === 'advanced' &&
                     (() => {
                       const validIndicators = sequence.indicators.filter(
-                      (ind) => ind.code.trim() || ind.label.trim(),
-                    );
-                    return validIndicators.length > 0 ? (
-                      <div className="activity-indicator-picker">
-                        <span className="muted">
-                          <strong>Indicador(es) de logro que evalúa</strong> (opcional, 1 clic)
-                        </span>
-                        <div
-                          className="rubric-pill-group"
-                          role="group"
-                          aria-label="Indicadores de logro de la actividad"
-                        >
-                          {validIndicators.map((ind) => {
-                            const active = selectedIndicatorIds.includes(ind.id);
-                            const labelText = ind.label.trim();
-                            const codeText = ind.code.trim();
-                            return (
-                              <button
-                                key={ind.id}
-                                type="button"
-                                aria-pressed={active}
-                                title={
-                                  codeText && labelText
-                                    ? `${codeText}: ${labelText}`
-                                    : labelText || codeText
-                                }
-                                className={'rubric-level-pill' + (active ? ' selected' : '')}
-                                onClick={() => {
-                                  setSelectedIndicatorIds((current) =>
-                                    current.includes(ind.id)
-                                      ? current.filter((item) => item !== ind.id)
-                                      : [...current, ind.id],
-                                  );
-                                  if (!active && ind.competency) {
-                                    setSelectedCompetency(ind.competency);
+                        (ind) => ind.code.trim() || ind.label.trim(),
+                      );
+                      return validIndicators.length > 0 ? (
+                        <div className="activity-indicator-picker">
+                          <span className="muted">
+                            <strong>Indicador(es) de logro que evalúa</strong> (opcional, 1 clic)
+                          </span>
+                          <div
+                            className="rubric-pill-group"
+                            role="group"
+                            aria-label="Indicadores de logro de la actividad"
+                          >
+                            {validIndicators.map((ind) => {
+                              const active = selectedIndicatorIds.includes(ind.id);
+                              const labelText = ind.label.trim();
+                              const codeText = ind.code.trim();
+                              return (
+                                <button
+                                  key={ind.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  title={
+                                    codeText && labelText
+                                      ? `${codeText}: ${labelText}`
+                                      : labelText || codeText
                                   }
-                                }}
-                              >
-                                {codeText ? <strong>{codeText}</strong> : null}
-                                {codeText && labelText ? ', ' : ''}
-                                {labelText.length > 42 ? `${labelText.slice(0, 42)}…` : labelText}
-                              </button>
-                            );
-                          })}
+                                  className={'rubric-level-pill' + (active ? ' selected' : '')}
+                                  onClick={() => {
+                                    setSelectedIndicatorIds((current) =>
+                                      current.includes(ind.id)
+                                        ? current.filter((item) => item !== ind.id)
+                                        : [...current, ind.id],
+                                    );
+                                    if (!active && ind.competency) {
+                                      setSelectedCompetency(ind.competency);
+                                    }
+                                  }}
+                                >
+                                  {codeText ? <strong>{codeText}</strong> : null}
+                                  {codeText && labelText ? ', ' : ''}
+                                  {labelText.length > 42 ? `${labelText.slice(0, 42)}…` : labelText}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    ) : (
-                      <small className="muted">
-                        Si deseas etiquetar indicadores de logro aquí, regístralos una sola vez en{' '}
-                        <strong>Planificación por período → Indicadores de logro</strong>.
-                      </small>
-                    );
-                  })()}
+                      ) : (
+                        <small className="muted">
+                          Si deseas etiquetar indicadores de logro aquí, regístralos una sola vez en{' '}
+                          <strong>Planificación por período → Indicadores de logro</strong>.
+                        </small>
+                      );
+                    })()}
                 </div>
               )}
               {drawerMode === 'advanced' && !alreadyCreated && (
@@ -4249,18 +4262,18 @@ function ActivityDrawer({
                     </div>
                     {manualIndicators.map((indicator, index) => (
                       <div className="activity-design-indicator-row" key={indicator.id}>
-                    <label>
-                      Indicador {index + 1} (opcional: si lo dejas vacío usa el nombre de la
-                      actividad)
-                      <input
-                        maxLength={500}
-                        value={indicator.label}
-                        onChange={(event) =>
-                          updateManualIndicator(indicator.id, { label: event.target.value })
-                        }
-                        placeholder={title || 'Ej.: Representa y compara vectores'}
-                      />
-                    </label>
+                        <label>
+                          Indicador {index + 1} (opcional: si lo dejas vacío usa el nombre de la
+                          actividad)
+                          <input
+                            maxLength={500}
+                            value={indicator.label}
+                            onChange={(event) =>
+                              updateManualIndicator(indicator.id, { label: event.target.value })
+                            }
+                            placeholder={title || 'Ej.: Representa y compara vectores'}
+                          />
+                        </label>
                         <label>
                           Competencia
                           <select
@@ -4305,7 +4318,9 @@ function ActivityDrawer({
                 )}
                 <div className="activity-design-criterion-toolbar">
                   <div>
-                    <strong>{plural(activeCriteria.length, 'criterio incluido', 'criterios incluidos')}</strong>
+                    <strong>
+                      {plural(activeCriteria.length, 'criterio incluido', 'criterios incluidos')}
+                    </strong>
                     <small>
                       Al calificar solo aparecerán los criterios de esta matriz. La suma termina en{' '}
                       {plural(max, 'punto')}.
@@ -4546,52 +4561,52 @@ function ActivityDrawer({
               )}
             {drawerMode === 'advanced' && (
               <details className="activity-advanced-options">
-              <summary>Opciones adicionales: secuencia y consigna</summary>
-              <div className="activity-advanced-grid">
-                {!linkedSequence && (
-                  <label>
-                    Vínculo con la secuencia
-                    <select
-                      value={code || 'MANUAL'}
+                <summary>Opciones adicionales: secuencia y consigna</summary>
+                <div className="activity-advanced-grid">
+                  {!linkedSequence && (
+                    <label>
+                      Vínculo con la secuencia
+                      <select
+                        value={code || 'MANUAL'}
+                        disabled={alreadyCreated}
+                        onChange={(event) => setCode(event.target.value)}
+                      >
+                        <option value="MANUAL">Manual, sin vínculo con la secuencia</option>
+                        {sequence.reviewed &&
+                          sequence.activities.map((item) => (
+                            <option
+                              key={item.id}
+                              value={item.id}
+                              disabled={isUnscoredDiagnostic(item)}
+                            >
+                              {item.code}, {item.title}
+                              {assignedPeriods(sequence, item).length
+                                ? `, ${assignedPeriods(sequence, item).join(', ')}`
+                                : ', sin período'}
+                              {isUnscoredDiagnostic(item) ? ', diagnóstica, sin nota' : ''}
+                            </option>
+                          ))}
+                      </select>
+                      <small>
+                        {sequence.reviewed
+                          ? 'Al elegir una actividad de la secuencia, se cargan sus criterios disponibles.'
+                          : 'La secuencia es opcional; puedes crear una actividad manual.'}
+                      </small>
+                    </label>
+                  )}
+                  <label className="sequence-source-wide">
+                    Consigna o evidencia (opcional)
+                    <textarea
+                      rows={2}
+                      maxLength={1000}
+                      value={evidence}
                       disabled={alreadyCreated}
-                      onChange={(event) => setCode(event.target.value)}
-                    >
-                      <option value="MANUAL">Manual, sin vínculo con la secuencia</option>
-                      {sequence.reviewed &&
-                        sequence.activities.map((item) => (
-                          <option
-                            key={item.id}
-                            value={item.id}
-                            disabled={isUnscoredDiagnostic(item)}
-                          >
-                            {item.code}, {item.title}
-                            {assignedPeriods(sequence, item).length
-                              ? `, ${assignedPeriods(sequence, item).join(', ')}`
-                              : ', sin período'}
-                            {isUnscoredDiagnostic(item) ? ', diagnóstica, sin nota' : ''}
-                          </option>
-                        ))}
-                    </select>
-                    <small>
-                      {sequence.reviewed
-                        ? 'Al elegir una actividad de la secuencia, se cargan sus criterios disponibles.'
-                        : 'La secuencia es opcional; puedes crear una actividad manual.'}
-                    </small>
+                      onChange={(event) => setEvidence(event.target.value)}
+                      placeholder="Indicación breve o producto que presentará el estudiante"
+                    />
                   </label>
-                )}
-                <label className="sequence-source-wide">
-                  Consigna o evidencia (opcional)
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    value={evidence}
-                    disabled={alreadyCreated}
-                    onChange={(event) => setEvidence(event.target.value)}
-                    placeholder="Indicación breve o producto que presentará el estudiante"
-                  />
-                </label>
-              </div>
-            </details>
+                </div>
+              </details>
             )}
             <div className="notice">
               Guardar la actividad no registra asistencia ni confirma que la clase se impartió. La
@@ -4688,7 +4703,8 @@ function ActivityList({
           </p>
         </div>
         <span className="pill">
-          {plural(activities.length, 'evaluación', 'evaluaciones')}, {plannedActivities.length} por preparar
+          {plural(activities.length, 'evaluación', 'evaluaciones')}, {plannedActivities.length} por
+          preparar
         </span>
       </div>
       {gradingError && (

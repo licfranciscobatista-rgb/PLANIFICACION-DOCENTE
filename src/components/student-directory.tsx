@@ -5,7 +5,7 @@ import { Check, Download, LoaderCircle } from 'lucide-react';
 import type { Course } from '@/lib/model';
 import { apiPost, errorText } from '@/lib/client';
 import { isGeneratedStudentId } from '@/lib/student-profile';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 export default function StudentDirectory({
   courses,

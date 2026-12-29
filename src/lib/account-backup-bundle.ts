@@ -153,12 +153,27 @@ function sha256Bytes(data: Uint8Array | Buffer | string): string {
 }
 
 const EXPORT_PATH = 'backup/workspace-export.json';
-/** Un respaldo grande ronda los 30 MB descomprimido; más allá no es un respaldo del registro. */
+/** Un año con 10 cursos de 40 estudiantes ronda los 45 MB descomprimido. */
 const BUNDLE_LIMITS = {
   maxEntries: 5_000,
-  maxEntryBytes: 120 * 1024 * 1024,
-  maxTotalBytes: 200 * 1024 * 1024,
+  maxEntryBytes: 100 * 1024 * 1024,
+  maxTotalBytes: 150 * 1024 * 1024,
 };
+/**
+ * Ese mismo año tiene 1,2 millones de valores. Leer un JSON ocupa mucho más que su texto: 88 KB
+ * comprimidos de `{}` agotaban la memoria del servidor.
+ */
+const MAX_JSON_VALUES = 3_000_000;
+/** Basta para saber qué pasa; un archivo hecho a propósito podría traer cientos de miles. */
+const MAX_ISSUES = 100;
+
+function parseExport(bytes: Uint8Array): unknown {
+  let values = 0;
+  // Cada valor va precedido de una coma, una llave o un corchete.
+  for (const byte of bytes) if (byte === 0x2c || byte === 0x7b || byte === 0x5b) values++;
+  if (values > MAX_JSON_VALUES) throw new Error('Demasiados valores para un respaldo.');
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
 
 function safeSegment(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'item';
@@ -292,20 +307,25 @@ function emptyCounts(): BackupEntityCounts {
 }
 
 /**
- * Verificador Dry-Run de Restauración: valida hashes SHA-256 contra MANIFEST.sha256,
- * esquema Zod, integridad referencial completa entre tablas y autenticidad de cada
- * acta `.md` sin tocar ni escribir en la base de datos activa.
+ * Comprueba un respaldo sin tocar la base: huella SHA-256 de cada archivo contra MANIFEST.sha256,
+ * esquema, referencias entre tablas y cada acta `.md`. `content` es lo exportado, si se pudo leer.
  */
-export async function verifyBackupBundle(zipBytes: Uint8Array): Promise<BackupVerificationReport> {
-  const unreadable = (message: string): BackupVerificationReport => ({
-    valid: false,
-    restorable: false,
-    format: null,
-    schoolYear: null,
-    checkedFiles: 0,
-    manifestDigestSha256: null,
-    entityCounts: emptyCounts(),
-    issues: [{ code: 'INVALID_ZIP', message }],
+export async function openBackupBundle(zipBytes: Uint8Array): Promise<{
+  report: BackupVerificationReport;
+  content: Record<string, unknown> | null;
+}> {
+  const unreadable = (message: string): { report: BackupVerificationReport; content: null } => ({
+    report: {
+      valid: false,
+      restorable: false,
+      format: null,
+      schoolYear: null,
+      checkedFiles: 0,
+      manifestDigestSha256: null,
+      entityCounts: emptyCounts(),
+      issues: [{ code: 'INVALID_ZIP', message }],
+    },
+    content: null,
   });
   let zip: WorkbookArchive;
   try {
@@ -314,36 +334,49 @@ export async function verifyBackupBundle(zipBytes: Uint8Array): Promise<BackupVe
     return unreadable('El archivo no es un paquete .zip válido o está truncado.');
   }
   try {
-    return await verifyContents(zip);
+    let content: Record<string, unknown> | null = null;
+    const report = await verifyContents(zip, (data) => (content = data));
+    return { report, content };
   } catch {
     // Pasó el límite al descomprimirse o una parte está dañada: no se lee más.
     return unreadable('El paquete está dañado o es demasiado grande para ser un respaldo.');
   }
 }
 
-async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationReport> {
+export const verifyBackupBundle = async (zipBytes: Uint8Array) =>
+  (await openBackupBundle(zipBytes)).report;
+
+async function verifyContents(
+  zip: WorkbookArchive,
+  onContent: (content: Record<string, unknown>) => void,
+): Promise<BackupVerificationReport> {
   const issues: BackupVerificationIssue[] = [];
+  const report = (issue: BackupVerificationIssue) => {
+    if (issues.length < MAX_ISSUES) issues.push(issue);
+  };
+  let checkedFiles = 0;
+  let manifestDigestSha256: string | null = null;
+  const invalid = (): BackupVerificationReport => ({
+    valid: false,
+    restorable: false,
+    format: null,
+    schoolYear: null,
+    checkedFiles,
+    manifestDigestSha256,
+    entityCounts: emptyCounts(),
+    issues,
+  });
   const manifestText = await zip.text('MANIFEST.sha256');
   if (manifestText === null) {
-    return {
-      valid: false,
-      restorable: false,
-      format: null,
-      schoolYear: null,
-      checkedFiles: 0,
-      manifestDigestSha256: null,
-      entityCounts: emptyCounts(),
-      issues: [
-        {
-          code: 'MISSING_MANIFEST',
-          path: 'MANIFEST.sha256',
-          message: 'El paquete no contiene MANIFEST.sha256 para verificar su integridad.',
-        },
-      ],
-    };
+    report({
+      code: 'MISSING_MANIFEST',
+      path: 'MANIFEST.sha256',
+      message: 'El paquete no contiene MANIFEST.sha256 para verificar su integridad.',
+    });
+    return invalid();
   }
 
-  const manifestDigestSha256 = sha256Bytes(manifestText);
+  manifestDigestSha256 = sha256Bytes(manifestText);
   const expectedHashes = new Map<string, string>();
 
   for (const rawLine of manifestText.split(/\r?\n/)) {
@@ -351,7 +384,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
     if (!line) continue;
     const match = /^([a-f0-9]{64})\s{2}(.+)$/i.exec(line);
     if (!match) {
-      issues.push({
+      report({
         code: 'MALFORMED_MANIFEST',
         path: 'MANIFEST.sha256',
         message: `Línea con formato inválido en MANIFEST.sha256: "${line.slice(0, 60)}"`,
@@ -366,7 +399,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
 
   for (const actual of actualPaths) {
     if (!expectedHashes.has(actual)) {
-      issues.push({
+      report({
         code: 'UNLISTED_FILE',
         path: actual,
         message: `Archivo no listado en MANIFEST.sha256 detectado dentro del paquete: ${actual}`,
@@ -374,12 +407,11 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
     }
   }
 
-  let checkedFiles = 0;
-  let exportText: string | null = null;
+  let exported: Uint8Array | null = null;
   for (const [relPath, expectedHash] of expectedHashes.entries()) {
     const contentBytes = await zip.bytes(relPath);
     if (!contentBytes) {
-      issues.push({
+      report({
         code: 'MISSING_FILE',
         path: relPath,
         message: `Falta el archivo declarado en MANIFEST.sha256: ${relPath}`,
@@ -387,10 +419,10 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
       continue;
     }
     checkedFiles += 1;
-    if (relPath === EXPORT_PATH) exportText = new TextDecoder().decode(contentBytes);
+    if (relPath === EXPORT_PATH) exported = contentBytes;
     const actualHash = sha256Bytes(contentBytes);
     if (actualHash !== expectedHash) {
-      issues.push({
+      report({
         code: 'HASH_MISMATCH',
         path: relPath,
         message: `El hash SHA-256 de ${relPath} no coincide (esperado ${expectedHash.slice(0, 12)}..., actual ${actualHash.slice(0, 12)}...).`,
@@ -398,67 +430,42 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
     }
   }
 
-  exportText ??= await zip.text(EXPORT_PATH);
-  if (exportText === null) {
+  exported ??= await zip.bytes(EXPORT_PATH);
+  if (!exported) {
     if (!issues.some((i) => i.path === 'backup/workspace-export.json')) {
-      issues.push({
+      report({
         code: 'MISSING_FILE',
         path: 'backup/workspace-export.json',
         message: 'Falta backup/workspace-export.json en el paquete de respaldo.',
       });
     }
-    return {
-      valid: false,
-      restorable: false,
-      format: null,
-      schoolYear: null,
-      checkedFiles,
-      manifestDigestSha256,
-      entityCounts: emptyCounts(),
-      issues,
-    };
+    return invalid();
   }
 
   let rawExport: unknown;
   try {
-    rawExport = JSON.parse(exportText);
-  } catch {
-    issues.push({
+    rawExport = parseExport(exported);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    report({
       code: 'INVALID_JSON',
       path: 'backup/workspace-export.json',
       message: 'backup/workspace-export.json contiene JSON malformado.',
     });
-    return {
-      valid: false,
-      restorable: false,
-      format: null,
-      schoolYear: null,
-      checkedFiles,
-      manifestDigestSha256,
-      entityCounts: emptyCounts(),
-      issues,
-    };
+    return invalid();
   }
 
   const parsedResult = workspaceExportSchema.safeParse(rawExport);
   if (!parsedResult.success) {
-    issues.push({
+    report({
       code: 'SCHEMA_VALIDATION_FAILED',
       path: 'backup/workspace-export.json',
       message: `Estructura del respaldo inválida: ${parsedResult.error.issues[0]?.message ?? 'fallo de esquema'}`,
     });
-    return {
-      valid: false,
-      restorable: false,
-      format: null,
-      schoolYear: null,
-      checkedFiles,
-      manifestDigestSha256,
-      entityCounts: emptyCounts(),
-      issues,
-    };
+    return invalid();
   }
 
+  onContent(rawExport as Record<string, unknown>);
   const data = parsedResult.data;
   const counts: BackupEntityCounts = {
     courses: data.courses.length,
@@ -478,7 +485,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
   for (const st of data.students) {
     studentCourseById.set(st.id, st.course_id);
     if (!courseIds.has(st.course_id)) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_STUDENT',
         message: `Estudiante ${st.id} (${st.name}) apunta a un curso inexistente (${st.course_id}).`,
       });
@@ -487,7 +494,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
 
   for (const comp of data.specificCompetencies) {
     if (!courseIds.has(comp.course_id)) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_COMPETENCY',
         message: `Competencia ${comp.id} apunta a un curso inexistente (${comp.course_id}).`,
       });
@@ -498,7 +505,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
   for (const act of data.activities) {
     activityCourseById.set(act.id, act.course_id);
     if (!courseIds.has(act.course_id)) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_ACTIVITY',
         message: `Actividad ${act.id} apunta a un curso inexistente (${act.course_id}).`,
       });
@@ -509,12 +516,12 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
     const actCourse = activityCourseById.get(g.activity_id);
     const stCourse = studentCourseById.get(g.student_id);
     if (!courseIds.has(g.course_id) || !actCourse || !stCourse) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_GRADE',
         message: `Calificación huérfana (activity=${g.activity_id}, student=${g.student_id}, course=${g.course_id}).`,
       });
     } else if (actCourse !== g.course_id || stCourse !== g.course_id) {
-      issues.push({
+      report({
         code: 'FK_GRADE_COURSE_MISMATCH',
         message: `Calificación cruza cursos distintos (grade=${g.course_id}, activity=${actCourse}, student=${stCourse}).`,
       });
@@ -525,7 +532,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
   for (const ses of data.sessions) {
     sessionCourseById.set(ses.id, ses.course_id);
     if (!courseIds.has(ses.course_id)) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_SESSION',
         message: `Sesión de clase ${ses.id} apunta a un curso inexistente (${ses.course_id}).`,
       });
@@ -536,12 +543,12 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
     const sesCourse = sessionCourseById.get(att.session_id);
     const stCourse = studentCourseById.get(att.student_id);
     if (!courseIds.has(att.course_id) || !sesCourse || !stCourse) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_ATTENDANCE',
         message: `Marca de asistencia huérfana (session=${att.session_id}, student=${att.student_id}).`,
       });
     } else if (sesCourse !== att.course_id || stCourse !== att.course_id) {
-      issues.push({
+      report({
         code: 'FK_ATTENDANCE_COURSE_MISMATCH',
         message: `Asistencia mezcla sesión y estudiante de cursos distintos (${sesCourse} vs ${stCourse}).`,
       });
@@ -551,7 +558,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
   for (const rec of data.studentRecoveries) {
     const stCourse = studentCourseById.get(rec.student_id);
     if (!courseIds.has(rec.course_id) || stCourse !== rec.course_id) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_RECOVERY',
         message: `Registro de recuperación huérfano o con curso discordante (student=${rec.student_id}).`,
       });
@@ -561,7 +568,7 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
   for (const fol of data.studentFollowups) {
     const stCourse = studentCourseById.get(fol.student_id);
     if (!courseIds.has(fol.course_id) || stCourse !== fol.course_id) {
-      issues.push({
+      report({
         code: 'FK_ORPHAN_FOLLOWUP',
         message: `Seguimiento ${fol.id} huérfano o con curso discordante (student=${fol.student_id}).`,
       });
@@ -572,14 +579,14 @@ async function verifyContents(zip: WorkbookArchive): Promise<BackupVerificationR
   for (const arch of data.closingArchives) {
     const computed = sha256Bytes(arch.markdownContent);
     if (computed !== arch.sha256.toLowerCase()) {
-      issues.push({
+      report({
         code: 'ARCHIVE_HASH_TAMPERED',
         message: `El acta ${arch.id} (${arch.courseCode} · ${arch.period}) no supera la verificación SHA-256.`,
       });
     }
     const mdPath = archiveMarkdownPath(arch);
     if (!zip.names.includes(mdPath)) {
-      issues.push({
+      report({
         code: 'ARCHIVE_FILE_MISSING',
         path: mdPath,
         message: `El acta ${arch.id} figura en el respaldo JSON pero falta su archivo ${mdPath}.`,

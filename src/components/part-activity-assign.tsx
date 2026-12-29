@@ -10,7 +10,7 @@ import {
   type PartEditorColumn,
   type PartSheet,
 } from '@/lib/part-grade-editor';
-import { pluralWord } from './plural';
+import { pluralWord } from '@/lib/plural';
 
 const CATEGORY_NAMES: Record<string, string> = {
   exam: 'Examen',

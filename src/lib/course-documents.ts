@@ -20,16 +20,49 @@ export async function closingIndex(tx: DBAdapter, owner: string) {
   ).rows;
 }
 const hash = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
-function signature(a: CourseClosingArchive, owner: string, withKey = true) {
-  const key = withKey && process.env.COURSE_ARCHIVE_SIGNING_KEY;
+/**
+ * `hmac:` la firmó el servidor con su clave; `sha256:`, sin clave. `restored:` es la marca de un acta
+ * que volvió de un respaldo sin poder demostrar que la emitió este sistema: se conserva y se puede
+ * leer, pero no se certifica.
+ */
+type SignatureKind = 'hmac' | 'sha256' | 'restored';
+function signature(
+  a: CourseClosingArchive,
+  owner: string,
+  kind: SignatureKind = process.env.COURSE_ARCHIVE_SIGNING_KEY ? 'hmac' : 'sha256',
+) {
   const { integritySignature, markdownContent, ...metadata } = a;
   void integritySignature;
   void markdownContent;
   const digest = payloadHash({ owner, ...metadata, closedAt: new Date(a.closedAt).toISOString() });
-  return key
+  const key = process.env.COURSE_ARCHIVE_SIGNING_KEY;
+  return kind === 'hmac' && key
     ? 'hmac:' + createHmac('sha256', key).update(digest).digest('hex')
-    : 'sha256:' + digest;
+    : `${kind === 'restored' ? kind : 'sha256'}:${digest}`;
 }
+export const isRestored = (a: Pick<ClosingMetadata, 'integritySignature'>) =>
+  Boolean(a.integritySignature?.startsWith('restored:'));
+
+/** Solo quien tiene la clave del servidor pudo firmar así esa acta para ese registro. */
+export const signedByServer = (a: CourseClosingArchive, owner: string) =>
+  hash(a.markdownContent) === a.sha256 &&
+  Boolean(process.env.COURSE_ARCHIVE_SIGNING_KEY) &&
+  signature(a, owner, 'hmac') === a.integritySignature;
+
+/** La misma acta, dato por dato: texto, resultados y versión. La firma no cuenta. */
+export const sameDocument = (a: CourseClosingArchive, b: CourseClosingArchive) => {
+  const content = (item: CourseClosingArchive) =>
+    payloadHash({
+      ...item,
+      integritySignature: null,
+      closedAt: new Date(item.closedAt).toISOString(),
+    });
+  return content(a) === content(b);
+};
+
+/** La firma que lleva un acta al entrar en otro registro de la misma cuenta. */
+export const signRestored = (a: CourseClosingArchive, owner: string, certified: boolean) =>
+  signature(a, owner, certified ? undefined : 'restored');
 export async function documents(tx: DBAdapter, owner: string, id?: string) {
   const rows = (
     await tx.query<CourseClosingArchive>(
@@ -39,10 +72,15 @@ export async function documents(tx: DBAdapter, owner: string, id?: string) {
   ).rows;
   if (id && !rows.length) throw new AppError(404, 'No se encontró el documento.');
   for (const a of rows) {
-    const unsigned = a.integritySignature?.startsWith('sha256:');
+    const kind = a.integritySignature?.split(':')[0];
+    const expected = signature(
+      a,
+      owner,
+      kind === 'sha256' || kind === 'restored' ? kind : undefined,
+    );
     if (
       hash(a.markdownContent) !== a.sha256 ||
-      (a.archiveType !== 'legacy' && signature(a, owner, !unsigned) !== a.integritySignature)
+      ((a.archiveType !== 'legacy' || kind === 'restored') && expected !== a.integritySignature)
     )
       throw new AppError(
         409,
@@ -488,7 +526,8 @@ export async function copyDocument(
     previousArchiveId: null,
     integritySignature: null,
   };
-  copy.integritySignature = signature(copy, owner);
+  // Pasar por otro registro no certifica lo que no se pudo certificar antes.
+  copy.integritySignature = signRestored(copy, owner, !isRestored(document));
   await storeDocument(tx, owner, copy);
   return copy;
 }

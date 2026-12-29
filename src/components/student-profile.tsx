@@ -49,6 +49,7 @@ import { useEvaluationProfile } from './evaluation-profile-context';
 import NearPassingPanel from './near-passing';
 import StudentOtherCourses from './student-other-courses';
 import type { PeriodEvolutionPoint } from './student-profile-charts';
+import { plural } from '@/lib/plural';
 
 const StudentProfileCharts = dynamic(() => import('./student-profile-charts'), {
   loading: () => (
@@ -554,7 +555,8 @@ function StudentProfileContent({
                   : `${formatNumber(report.attendance.percent)}%`}
               </strong>
               <small>
-                {report.attendance.present} presentes · {report.attendance.sessions} clases
+                {plural(report.attendance.present, 'presente')} ·{' '}
+                {plural(report.attendance.sessions, 'clase')}
               </small>
             </div>
             <div>

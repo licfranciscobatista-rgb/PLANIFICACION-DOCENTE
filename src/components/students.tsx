@@ -7,7 +7,7 @@ import { CalendarCheck2, Check, FileSpreadsheet, LoaderCircle } from 'lucide-rea
 import { apiPost, downloadJson } from '@/lib/client';
 import type { Course, RosterRow } from '@/lib/model';
 import { isGeneratedStudentId } from '@/lib/student-profile';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 type RosterWorkbookReview = {
   fileName: string;

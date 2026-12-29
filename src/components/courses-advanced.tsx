@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 import { ArrowLeft, Clock3, CopyCheck, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { apiGet, apiPost, errorText, useRemote } from '@/lib/client';
 import {
@@ -125,7 +125,8 @@ export default function CoursesAdvancedPanel({
     const gradeLevel = newGrade.trim() || levelSpec?.grades[0] || '';
     const section = newSection.trim().toUpperCase();
     const subject = newSubject.trim();
-    const name = `${gradeLevel}${section ? ' ' + section : ''}${subject ? ' · ' + subject : ''}`.trim();
+    const name =
+      `${gradeLevel}${section ? ' ' + section : ''}${subject ? ' · ' + subject : ''}`.trim();
 
     setRecycleBusy(true);
     setRecycleError('');
@@ -167,8 +168,8 @@ export default function CoursesAdvancedPanel({
           <p className="eyebrow">Doble ventana · Configuración avanzada</p>
           <h1>Ajustes avanzados de cursos</h1>
           <p className="muted">
-            Administra años escolares, recicla listas de cursos anteriores, detecta cursos inactivos y
-            controla cierres libres o actas inmutables.
+            Administra años escolares, recicla listas de cursos anteriores, detecta cursos inactivos
+            y controla cierres libres o actas inmutables.
           </p>
         </div>
         <div className="toolbar">
@@ -196,7 +197,8 @@ export default function CoursesAdvancedPanel({
               </h2>
               <p>
                 Estos cursos llevan al menos 20 días en el reloj escolar sin clases impartidas ni
-                asistencia registrada. Puedes archivarlos para que no confundan la programación diaria.
+                asistencia registrada. Puedes archivarlos para que no confundan la programación
+                diaria.
               </p>
             </div>
           </div>

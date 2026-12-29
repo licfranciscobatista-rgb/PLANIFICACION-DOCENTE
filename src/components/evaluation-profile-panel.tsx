@@ -4,7 +4,7 @@ import { Check, LoaderCircle, Save } from 'lucide-react';
 import { apiPost, errorText } from '@/lib/client';
 import type { ScoringMethod } from '@/lib/model';
 import { EVIDENCE_LABELS, LEVEL_BANDS, PERIOD_GRADE_LABELS } from '@/lib/profile-grade';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 import {
   EVALUATION_PROFILE_PRESETS,
   METHOD_LABELS,

@@ -118,8 +118,9 @@ export interface DocumentVerification {
   /**
    * `unknown`: no coincide con ninguna acta que la cuenta pueda consultar. `damaged`: el original
    * guardado no supera su propia comprobación. `unverifiable`: falta la clave del servidor.
+   * `restored`: coincide con una copia que volvió de un respaldo y no se puede certificar.
    */
-  status: 'authentic' | 'altered' | 'unknown' | 'damaged' | 'unverifiable';
+  status: 'authentic' | 'altered' | 'unknown' | 'damaged' | 'unverifiable' | 'restored';
   /** Coincide, aunque un programa cambió los saltos de línea o la codificación. */
   reformatted: boolean;
   document: {

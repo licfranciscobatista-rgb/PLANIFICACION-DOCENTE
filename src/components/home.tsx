@@ -20,7 +20,7 @@ import NearPassingPanel from './near-passing';
 import OverdueActivitiesPanel from './overdue-activities';
 import OnboardingChecklist from './onboarding-checklist';
 import type { View } from './app-views';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 export default function Home({
   data,

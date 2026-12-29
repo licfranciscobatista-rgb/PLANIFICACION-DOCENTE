@@ -41,6 +41,7 @@ import {
   filterFollowupsForAudience,
   numericPeriodScore,
 } from './student-profile';
+import { plural } from './plural';
 
 /** Lo que hace falta para armar el cuadernillo: un tramo por cada período pedido. */
 export interface EvidenceBooklet {
@@ -325,7 +326,7 @@ function drawSummary(
       {
         label: 'Actividades con evidencia',
         value: String(evidence.length),
-        note: `${graded} de ${expected} notas registradas`,
+        note: `${graded} de ${plural(expected, 'nota registrada', 'notas registradas')}`,
       },
       {
         label: 'Promedio del período',
@@ -398,7 +399,7 @@ function drawActivity(flow: Flow, { bold }: PdfFonts, item: ActivityEvidence) {
     if (value.trim()) flow.write(`${label}: ${value}`, { size: 8, lines });
   flow.write(
     item.average === null
-      ? `Sin notas registradas (${item.expected} pendientes).`
+      ? `Sin notas registradas (${plural(item.expected, 'pendiente')}).`
       : `Resultados: ${item.graded} de ${item.expected} con nota, promedio ${amount(item.average)} de ` +
           `${amount(activity.maxPoints)} (${percentOf(item.average, activity.maxPoints)}), ` +
           `${item.below} bajo el mínimo.`,

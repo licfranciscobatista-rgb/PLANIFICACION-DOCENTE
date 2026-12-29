@@ -19,7 +19,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { COMPETENCY_GROUPS, type ActivityCategoryKey, type CompetencyKey } from '@/lib/model';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 type Attendance = '' | 'P' | 'A' | 'T' | 'E' | 'R';
 type Period = 'P1' | 'P2' | 'P3' | 'P4';

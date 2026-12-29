@@ -6,6 +6,7 @@ import { raisedFrom, type CourseAnnualRecoverySummary, type FinalStage } from '.
 import { fitText, pdfText } from './pdf-kit';
 import { round2 } from './rounding';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
+import { plural } from './plural';
 
 export interface ClosingArchivePdfInput {
   archive?: CourseClosingArchive | null;
@@ -341,7 +342,9 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
       ? 'ALERTA: HASH NO COINCIDE'
       : archive.integritySignature?.startsWith('hmac:')
         ? 'Firma HMAC-SHA256 verificada'
-        : 'Huella SHA-256 verificada'
+        : archive.integritySignature?.startsWith('restored:')
+          ? 'Restaurada de un respaldo, sin certificar'
+          : 'Huella SHA-256 verificada'
     : 'Huella calculada al momento de emisión';
 
   const emittedStamp = formatReportTimestamp(now, timeZone);
@@ -426,7 +429,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     const line1Right = `Año escolar: ${schoolYear}  ·  Tanda: ${shiftLabel}`;
     const line2Left = `Curso: ${courseCode} — ${courseName}  ·  Asignatura: ${subjectLabel}`;
     const line2Right = `Nivel: ${levelLabel}`;
-    const line3Left = `Docente: ${teacherProfile.fullName || 'Sin especificar'}  ·  Matrícula: ${rows.length} estudiantes (${rows.filter((r) => r.active).length} activos)`;
+    const line3Left = `Docente: ${teacherProfile.fullName || 'Sin especificar'}  ·  Matrícula: ${plural(rows.length, 'estudiante')} (${plural(rows.filter((r) => r.active).length, 'activo')})`;
     const line3Right = `${archive ? 'Emitida' : 'Calculada'}: ${closedStamp}`;
 
     page.drawText(fitText(line1Left, fontBold, 8, 460), {

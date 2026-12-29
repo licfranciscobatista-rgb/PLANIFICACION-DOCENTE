@@ -13,6 +13,7 @@ import {
   formatReportTimestamp,
   formatSchoolTimeShort,
 } from './school-clock';
+import { plural } from './plural';
 
 export type ReteachingPriority = 'urgente' | 'moderada' | 'estable';
 
@@ -320,7 +321,7 @@ export function computeReteachingAnalytics(
         priority === 'urgente'
           ? `Programar sesión colectiva de reenseñanza y RP focalizada en ${bucket.code} (${belowCount}/${evaluated} estudiantes bajo ${passingScore}).`
           : priority === 'moderada'
-            ? `Reforzar con práctica guiada o tutoría entre pares en ${bucket.code} (${belowCount} estudiantes en Iniciado).`
+            ? `Reforzar con práctica guiada o tutoría entre pares en ${bucket.code} (${plural(belowCount, 'estudiante')} en Iniciado).`
             : `Mantener seguimiento regular en ${bucket.code}.`;
       return {
         key,
@@ -355,7 +356,7 @@ export function computeReteachingAnalytics(
         priority === 'urgente'
           ? `Reenseñar indicador con nueva evidencia formativa antes del cierre del período.`
           : priority === 'moderada'
-            ? `Asignar guía de recuperación puntual a los ${belowCount} estudiantes bajo el logro.`
+            ? `Asignar guía de recuperación puntual ${belowCount === 1 ? 'al estudiante' : `a los ${belowCount} estudiantes`} bajo el logro.`
             : `Logro consolidado en la mayoría del grupo.`;
       return {
         indicatorKey,

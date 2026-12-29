@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { plural } from './plural';
 import {
   AlertTriangle,
   BookOpenCheck,
@@ -16,6 +15,7 @@ import {
   type ClassroomAnalyticsReport,
   type ReteachingPriority,
 } from '@/lib/classroom-analytics';
+import { plural } from '@/lib/plural';
 
 function priorityBadgeLabel(priority: ReteachingPriority): string {
   if (priority === 'urgente') return 'Prioridad urgente';

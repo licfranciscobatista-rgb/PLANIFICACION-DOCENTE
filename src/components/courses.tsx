@@ -1,7 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { ListChecks, LoaderCircle, Pencil, Plus, SlidersHorizontal, UsersRound } from 'lucide-react';
+import {
+  ListChecks,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  UsersRound,
+} from 'lucide-react';
 import { PERIOD_START } from '@/lib/model';
 import type { Course, ClosingMetadata, TeacherProfile } from '@/lib/model';
 import {
@@ -19,7 +26,7 @@ import {
 import { apiPost, errorText } from '@/lib/client';
 
 import { LifecycleActions } from './course-lifecycle';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 /** Nivel, asignatura y tanda en una sola línea, para identificar el curso. */
 function courseIdentity(course: Course) {

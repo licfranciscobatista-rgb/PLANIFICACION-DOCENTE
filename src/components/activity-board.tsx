@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { CalendarClock, ClipboardCheck, Hourglass, Search, TriangleAlert } from 'lucide-react';
 import { activityCategoryLabel, activityDateLabel } from '@/lib/activity-labels';
 import type { Activity, Course } from '@/lib/model';
-import { plural } from './plural';
+import { plural } from '@/lib/plural';
 
 type Column = 'prepare' | 'scheduled' | 'grading' | 'done';
 const COLUMNS: { id: Column; label: string; hint: string }[] = [
