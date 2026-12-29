@@ -2,7 +2,7 @@
 
 Trabajo hecho en Windows con Microsoft Edge, según el encargo `PROMPT-LOCAL.md`. La rama está lista para revisar y **no se unió a `main` ni tiene pull request**.
 
-> **Actualización del 26 de diciembre de 2026.** Esta rama y la de la nube ya están en `main` (`fd1c6ea`). La sección 7 describe lo que se añadió después en `claude/inspiring-bohr-fsxqpd`, que todavía no está unida.
+> **Actualización del 29 de diciembre de 2026.** Esta rama y la primera versión de la nube ya están en `main` (`fd1c6ea`). La sección 7 describe lo que se añadió después en `claude/inspiring-bohr-fsxqpd`, que todavía no está unida.
 
 ## 1. Rama
 
@@ -97,7 +97,7 @@ Hecha en `ea5e8e5` y `7eb1499`. El único choque, en `onClose` de `<EvaluationDr
 Los cuatro que figuraban aquí ya están corregidos en `main`.
 
 ### 6.2 Singular y plural
-Lo que falta está en la sección 7.3, con su línea y el cambio exacto.
+Aplicado también en los archivos que aquí quedaron pendientes (sección 7.3).
 
 ### 6.3 Errores del servidor
 El error 409 al volver a guardar una secuencia con un indicador escrito a mano está corregido en `fd1c6ea`.
@@ -115,8 +115,11 @@ El error 409 al volver a guardar una secuencia con un indicador escrito a mano e
 | --- | --- |
 | Rama | `claude/inspiring-bohr-fsxqpd`, sin unir y sin pull request |
 | Parte de | `main` en `fd1c6ea` |
-| Último commit con código | `0020f26`. El siguiente solo cambia este documento. |
+| Incluye | `claude/wonderful-bardeen-bjw608` hasta `efb0f77`: seis commits de la nube que tampoco están en `main` |
+| Último commit con código | `1e3a388`. El siguiente solo cambia este documento. |
 | Equipo | Contenedor Linux, Microsoft Edge 155 para Linux, Node.js 22.24 |
+
+**Por qué incluye la rama de la nube.** Las dos habían cambiado los mismos textos y chocaban en seis archivos. Además, el despliegue de `main` falló el 26 de diciembre y el arreglo está en esa rama (7.5). Se puede unir solo esta, o primero la de la nube y después esta: no hay choques en ningún orden.
 
 ### 7.1 Resultados
 
@@ -124,10 +127,10 @@ El error 409 al volver a guardar una secuencia con un indicador escrito a mano e
 | --- | --- | --- |
 | `npm run typecheck` | 0 errores | 0 errores |
 | `npm run lint` | 0 errores, 4 avisos | 0 errores, los mismos 4 avisos |
-| `npm test` | 360 de 360 | 360 de 360 |
+| `npm test` | 360 de 360 | 381 de 381 |
 | `npm run build` | Correcto | Correcto |
-| `npm run test:ui`, con las pruebas nuevas | 127 de 140 | 139 de 140 |
-| `npm run test:flujos` | 29 de 29 | 29 de 29. Una es intermitente en las dos ramas (7.5). |
+| `npm run test:ui`, con las pruebas nuevas | 127 de 140 | 140 de 140 |
+| `npm run test:flujos` | 29 de 29, con una prueba intermitente | 29 de 29 |
 | Capturas de Windows | 21 de 21 | 20 de 21 |
 
 `test:ui` se ejecutó con `--ignore-snapshots`, porque en Linux Playwright busca capturas `-linux.png` que no existen. Las capturas se compararon aparte contra las `-win32.png`, con el mismo margen del 1 %. Las pruebas se repartieron en grupos simultáneos, cada uno con su servidor y su base.
@@ -153,45 +156,14 @@ Pruebas nuevas en `tests/ui/`:
 - `flujos/accesibles-con-datos.spec.ts`: diez ventanas y nueve paneles que solo aparecen con datos.
 - `flujos/singular.spec.ts`, `flujos/tema.spec.ts` y `flujos/muchos-cursos.spec.ts`.
 
-### 7.3 Falta en cuatro archivos que no se podían editar
+### 7.3 Los cuatro archivos que no se podían editar
 
-El encargo prohibía tocar `captures.tsx`, `course-lifecycle.tsx`, `executive-report.tsx` y `student-profile.tsx`. Los cambios de abajo se probaron en una copia: con ellos pasan las 140 pruebas de `test:ui` y las 29 de `test:flujos`. Las líneas son de `main` en `fd1c6ea`.
+El encargo prohibía tocar `captures.tsx`, `course-lifecycle.tsx`, `executive-report.tsx` y `student-profile.tsx`. El docente lo autorizó el 29 de diciembre.
 
-**La única prueba en rojo** es «registro oficial mensual con una clase impartida»: la tabla no se alcanza con el teclado. En `captures.tsx:551`:
+- **Registro mensual:** su tabla ya se alcanza con el teclado. Era la única prueba en rojo.
+- **Singular y plural:** la nube ya había corregido la mayor parte. Se conservó su redacción y se añadió lo que faltaba en `captures.tsx` y `executive-report.tsx`. `course-lifecycle.tsx` y `student-profile.tsx` no necesitaron nada más.
 
-```tsx
-<div
-  className="table-wrap monthly-register-table-wrap"
-  tabIndex={0}
-  role="region"
-  aria-label="Registro mensual"
->
-```
-
-**Singular y plural.** Con `import { plural, pluralWord } from './plural';`
-
-| Lugar | Cambio |
-| --- | --- |
-| `captures.tsx:504` | `{plural(month.taught, 'día trabajado', 'días trabajados')}` |
-| `captures.tsx:554` | `{plural(selectedMonth.taught, 'día trabajado', 'días trabajados')}; {plural(selectedMonth.notTaught, 'no impartido', 'no impartidos')}, fuera del conteo.` |
-| `captures.tsx:627` | `${plural(standing.marked, 'clase impartida', 'clases impartidas')} con marca` |
-| `captures.tsx:738` | `plural(row.pending, 'pendiente')` |
-| `captures.tsx:1119` | `de ${plural(assessableCount, 'estudiante')}.` |
-| `captures.tsx:1120` | `de ${plural(assessableCount, 'estudiante completo', 'estudiantes completos')}.` |
-| `captures.tsx:1458` | `{pluralWord(pendingCount, 'Queda', 'Quedan')} {plural(pendingCount, 'estudiante')} sin estado.` |
-| `captures.tsx:1483` | `'Confirmar con ' + plural(pendingCount, 'pendiente')` |
-| `captures.tsx:1491` | `de {plural(attendanceDraft.value.rows.length, 'estudiante')} con estado y <strong>{pendingCount}</strong> {pluralWord(pendingCount, 'pendiente')}.` |
-| `captures.tsx:1803` | `de {plural(assessableCount, 'estudiante')} con comportamiento registrado` |
-| `captures.tsx:2237` y `2256` | `a ${plural(changed, 'estudiante pendiente', 'estudiantes pendientes')}.` |
-| `captures.tsx:2353` | `{plural(draft.value.length, 'estudiante')} en esta lista` |
-| `captures.tsx:3001` | ``incluye {draft.value.length === 1 ? 'la fila' : `las ${draft.value.length} filas`} de la lista.`` |
-| `captures.tsx:3043` | `{plural(activity.maxPoints, 'punto')}` |
-| `course-lifecycle.tsx:113` | `{plural(doc.studentCount, 'estudiante')}` |
-| `course-lifecycle.tsx:469` | `{plural(review.active, 'estudiante activo', 'estudiantes activos')}` |
-| `executive-report.tsx:246` | `${plural(summary.inactiveStudents, 'inactivo')} de ${summary.totalStudents}` |
-| `executive-report.tsx:277` | `{plural(summary.taughtSessions, 'clase impartida', 'clases impartidas')}` |
-| `executive-report.tsx:313` | `plural(Number(value), 'estudiante')` |
-| `student-profile.tsx:557` | `{plural(report.attendance.present, 'presente')} · {plural(report.attendance.sessions, 'clase')}` |
+`plural.ts` está ahora en `src/lib/`.
 
 ### 7.4 Capturas
 
@@ -203,11 +175,7 @@ npm run test:ui:actualizar -- --project=pantallas -g informe-estudiante
 
 ### 7.5 Notas
 
-- **Prueba intermitente:** `tests/flujos/cursos.spec.ts:38` falla en `main` 5 de cada 24 veces. En un año sin cursos la aplicación abre sola el grupo «Cursos» y, si la prueba lo pulsa en ese instante, lo cierra. Con esta línea después de la 37 pasó 24 de 24:
-
-  ```ts
-  await expect(page.getByRole('heading', { level: 1, name: 'Cursos' })).toBeVisible();
-  ```
-
+- **Despliegue:** en GitHub, el de `fd1c6ea` figura como fallido y el último correcto es el de `d563fea`. `npm test` corre en Render con las variables de producción, y `tests/tenant-isolation.test.ts` falla con ellas. Lo corrige `be6372c`, de la nube. Con Node.js 24.22.1 y variables falsas equivalentes, en esta rama pasan los tipos, las 381 pruebas y la compilación. El despliegue real no se ha probado.
+- **Prueba intermitente:** la de reciclar un curso, en `tests/flujos/`, fallaba en `main` 5 de cada 24 veces. La nube lo resolvió en `tests/flujos/apoyo.ts`.
 - **Asistencia en el teléfono:** las cinco marcas de cada estudiante se apilan en vertical y ocupan 197 px. Con 21 estudiantes la página mide unos 5.700 px. No se tocó: es una decisión de diseño.
 - **Sin comprobar:** las pruebas nuevas en Windows, un teléfono físico y lectores de pantalla.
