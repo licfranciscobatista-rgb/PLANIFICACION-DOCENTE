@@ -113,7 +113,7 @@ El error 409 al volver a guardar una secuencia con un indicador escrito a mano e
 
 | | |
 | --- | --- |
-| Rama | `claude/inspiring-bohr-fsxqpd`, sin unir y sin pull request |
+| Rama | `claude/inspiring-bohr-fsxqpd`, en el pull request 7, sin unir |
 | Parte de | `main` en `fd1c6ea` |
 | Incluye | `claude/wonderful-bardeen-bjw608` hasta `efb0f77`: seis commits de la nube que tampoco están en `main` |
 | Último commit con código | `1e3a388`. El siguiente solo cambia este documento. |
@@ -179,3 +179,63 @@ npm run test:ui:actualizar -- --project=pantallas -g informe-estudiante
 - **Prueba intermitente:** la de reciclar un curso, en `tests/flujos/`, fallaba en `main` 5 de cada 24 veces. La nube lo resolvió en `tests/flujos/apoyo.ts`.
 - **Asistencia en el teléfono:** las cinco marcas de cada estudiante se apilan en vertical y ocupan 197 px. Con 21 estudiantes la página mide unos 5.700 px. No se tocó: es una decisión de diseño.
 - **Sin comprobar:** las pruebas nuevas en Windows, un teléfono físico y lectores de pantalla.
+
+## 8. Revisión completa del 30 de diciembre de 2026
+
+El docente pidió revisar el programa entero con tres estudiantes por curso, hasta el informe para padres. **Hay fallos. Ninguno está corregido:** aquí quedan los pasos para reproducirlos.
+
+**Cómo se hizo.** Ocho cursos ficticios (uno por nivel y modalidad, y uno sin nivel), P1 a P4, 280 actividades y 320 clases; después, recuperaciones, completivos, extraordinarios, decisión del docente y 40 cierres. Las cifras se compararon con un cálculo aparte. Además, un recorrido a mano en el navegador desde una cuenta vacía. Se repitió en la versión publicada, `d563fea`.
+
+**Lo que está bien.** Las notas, la asistencia, la recuperación, el completivo, el extraordinario y el libro de Excel dan las cifras correctas en más de 3.700 comprobaciones. Cerrar no cambia ninguna nota. Las notas privadas y las de Dirección no aparecen en ninguno de los 96 informes para padres. Las pantallas abren sin errores a 1366 y a 375 px.
+
+### 8.1 Graves: afectan a documentos que se entregan
+
+Los cinco están también en la versión publicada.
+
+1. **Lo que no se ha evaluado cuenta como cero en el informe para padres.**
+   - Pasos: curso de Secundaria con el plan que trae la cuenta, tres clases con asistencia y cuatro actividades con 95, 92, 98 y 90. En una sola clase, marca «Destacado» en participación y en comportamiento.
+   - Sale «Desarrollo personal y espiritual 33.33 %», o 0 % sin ninguna valoración, y «lógico-matemática 86.79 %», que es 92. Si además hay actividades creadas y sin calificar, «comunicativa» baja de 95 a 47.5 %, el estado pasa a «En seguimiento» y se le pide a la familia «Completar actividades pendientes».
+   - En la prueba, 83 de los 96 informes muestran un 0 % y 69 recomiendan reforzarlo.
+   - Causa: `student-report.ts:691` divide entre todo lo posible. El valor correcto, `observedPercentage`, solo lo usan los gráficos de la pantalla. Afecta a `student-reports-pdf.ts:247`, `student-profile.ts:449` y `:515`, y `course-reports.ts:283`. `dailyDimensionPercentages`, en `student-profile.ts:238`, hace lo mismo con la participación y la conducta.
+2. **El informe para padres no refleja la recuperación ni la situación final.**
+   - Pasos: un estudiante con 63 en P2 recupera con 50 y queda en 78. Su informe sigue diciendo 63, «Requiere apoyo conjunto» y «Alcanzar el mínimo aprobatorio de 70 puntos». Pasa igual con el año cerrado y el estudiante promovido con 88.37.
+   - No hay informe anual: al pedir los boletines con `period=ANUAL` llegan los de P4.
+3. **La columna CF del acta trae la nota final vigente, no la CF.**
+   - Pasos: Secundaria con completivo y extraordinario; CF 63.68, completivo 61.84 y extraordinario 71.6. El acta dice CF 71.6. La «Sábana anual para firmar» dice 63.68, que es lo correcto.
+   - Causa: `course-documents.ts:260`, `final: r.finalLabel`.
+4. **La asignatura y el nivel salen del perfil del docente, no del curso.**
+   - Pasos: perfil «Matemática, Secundaria» y un curso de Inicial. El registro de asistencia en PDF dice «Matemática · Secundaria · CURSO INI-A».
+   - Dónde: `attendance-pdf.ts:208` y `:350`, `student-reports-pdf.ts:77` y `:501`, `student-profile.tsx:489` y `executive-report.tsx:225`. El acta, la sábana y el cuadernillo sí usan el curso.
+5. **Inicial y 2.º de Primaria salen «En recuperación / Aplazado».**
+   - Contradice `FLUJO-ACTUAL.md`, 4.1: promoción automática en Inicial y sin repitencia en 1.º y 2.º. Llega al acta. El texto de la Ordenanza 04-2023 no se pudo consultar; hay que confirmar la regla antes de tocar `recovery.ts`.
+   - El informe para padres de esos niveles muestra notas numéricas y una línea de aprobación, aunque su escala es cualitativa.
+
+### 8.2 Medianos
+
+El 7, el 9, el 10 y el 11 se reprodujeron también en la versión publicada; el 8 está en su código.
+
+6. **Reporte final a Dirección:** P1 a P4 salen sin la recuperación y la nota final sí la incluye: 60.45, 60.78, 66.35 y 67.88 con final 77.02, sin explicación. En la versión publicada, la final tampoco la incluye. `course-reports.ts:121`.
+7. **Un examen creado en Mis actividades no queda listo para calificar,** aunque el botón dice «Crear actividad lista para calificar». Hay que entrar en «Configurar valoración» y elegir «Puntaje directo». `activity-workspace.tsx:1041` guarda otro instrumento y `evaluation-readiness.ts` solo acepta «Puntaje directo».
+8. **«Revisión diaria de libreta» no se puede crear con el valor que propone la ventana.** Propone 10, el plan que trae la cuenta admite 2, y el aviso no dice cuánto. `activities.ts:344`.
+9. **Se aceptan dos períodos con las mismas fechas, sin aviso.** P1 se propone con las de P2; si se guarda tal cual, las clases cuentan en los dos. `plans.ts:138`.
+10. **«Imprimir», en la vista para padres, no saca la nota ni la asistencia.** El botón de tema tapa el nombre, aparece un cuadro vacío de «Comparar períodos» y en modo oscuro los títulos salen en gris muy claro. El PDF no tiene este problema. `student-profile.tsx:510` y falta ocultar `.theme-toggle` al imprimir.
+11. **Los nombres largos se cortan en el informe para padres,** y es el único sitio donde aparece el nombre.
+
+### 8.3 Menores
+
+- Textos del libro original en cuentas nuevas: «Config_evaluacion distribuye…» en P1 y «configuración del libro de Matemática» en cursos de otras asignaturas. `plan-panel.tsx:115` y `engine.ts:109`.
+- La sábana anual dice «sin cerrar» aunque el año esté cerrado.
+- En el Excel, las columnas C1 a C4 de cada período salen con la recuperación y la «Nota» del período sin ella.
+- La recuperación acepta notas en Inicial y en el 1.er ciclo de Primaria, y el cierre dice después que no las admiten.
+- «0 excusa(s)», «1 competencias», «lógico-matemática» en minúscula y, en el gráfico, la línea del mínimo cruza los números cercanos a 70.
+- Con los períodos cerrados, las tablas de Configurar períodos y, a 375 px, la de Registro diario no se alcanzan con el teclado.
+
+### 8.4 Por decidir
+
+- Un estudiante marcado «R» sigue como activo: recibe informe para padres, figura como «Pasa a Completivo» y aparece entre las decisiones pendientes.
+- El gráfico «Dominio por competencia» muestra las competencias fundamentales, no las C1 a C4 que forman la nota.
+- No se puede registrar nada antes del 1 de octubre de 2026 (`PERIOD_START`), así que agosto y septiembre quedan fuera.
+
+### 8.5 Sin comprobar
+
+La base real, el envío de correos, un teléfono físico, una impresora y el texto de la ordenanza.
