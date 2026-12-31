@@ -178,6 +178,22 @@ export const nearPassingStudents = (summary: CourseAnnualRecoverySummary): NearP
 export const raisedFrom = (row: Pick<AnnualStudentRow, 'nearPassing'>) =>
   row.nearPassing?.choice === 'raised' ? row.nearPassing.exact : null;
 
+/**
+ * Lo que llevan las columnas CF, Completivo y Extraordinario de un documento: la nota exacta de cada
+ * etapa, salvo la que el docente elevó, que sale ya elevada en la etapa con que cerró el año.
+ */
+export const stageScores = (
+  row: Pick<
+    AnnualStudentRow,
+    'annualAverage' | 'completivoFinal' | 'extraordinarioFinal' | 'finalScore' | 'nearPassing'
+  >,
+): Record<FinalStage, number | null> => {
+  const scores = { CF: row.annualAverage, CC: row.completivoFinal, CE: row.extraordinarioFinal };
+  return raisedFrom(row) === null
+    ? scores
+    : { ...scores, [row.nearPassing!.stage]: row.finalScore };
+};
+
 /** El año de un curso termina al cerrar P4 o al pasar su última fecha. */
 export const yearEnded = (
   closedPeriods: readonly string[],

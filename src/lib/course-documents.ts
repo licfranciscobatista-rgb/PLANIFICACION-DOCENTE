@@ -7,7 +7,7 @@ import {
   type CourseClosingArchive,
   type TeacherProfile,
 } from './model';
-import { FINAL_STAGE_LABELS, type CourseAnnualRecoverySummary } from './recovery';
+import { FINAL_STAGE_LABELS, stageScores, type CourseAnnualRecoverySummary } from './recovery';
 import { formatReportTimestamp } from './school-clock';
 
 const fields = `id, course_id AS "courseId",course_code AS "courseCode",course_name AS "courseName",period,education_level AS "educationLevel",student_count AS "studentCount",sha256,closed_at AS "closedAt",school_year AS "schoolYear",archive_type AS "archiveType",version,previous_archive_id AS "previousArchiveId",source_revision::text AS "sourceRevision",created_by AS "createdBy", integrity_signature AS "integritySignature"`;
@@ -246,6 +246,7 @@ export async function assemble(
   ).rows;
   const rows = recovery.rows.map((r) => {
     const periods = r.periods.filter((p) => !slice || p.period === period);
+    const stages = stageScores(r);
     return {
       student: r.student,
       matricula: participants.find((s) => s.id === r.student.id)?.external_id,
@@ -258,10 +259,11 @@ export async function assemble(
       ...(!slice
         ? {
             final: r.finalLabel,
+            cf: recovery.qualitativeOnly ? r.finalLabel : stages.CF,
             status: r.statusLabel,
             provisional: r.annualProvisional,
-            completivo: r.completivoFinal,
-            extraordinario: r.extraordinarioFinal,
+            completivo: stages.CC,
+            extraordinario: stages.CE,
             attendance: r.attendancePercent,
             ...(r.nearPassing?.choice === 'raised'
               ? {
@@ -397,7 +399,7 @@ export async function assemble(
           ...(slice
             ? []
             : [
-                r.final,
+                r.cf,
                 r.status,
                 r.completivo,
                 r.extraordinario,
