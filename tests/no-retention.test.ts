@@ -131,3 +131,35 @@ test('la sábana, el acta y el reporte a Dirección no aplazan a nadie en esos g
     /reprob/,
   );
 });
+
+test('la regla es del grado, no de la escala, y vale antes de terminar el año', async () => {
+  const owner = 'sin-repitencia-escala';
+  const course = await yearCourse(db, service, owner, {
+    level: 'primaria_c1',
+    gradeLevel: '1.º',
+    grades: { Ana: [90, 90, 90, null], Luis: [60, 60, 60, null] },
+  });
+  const reasons = async () =>
+    (await service.courseExecutiveReport(owner, course.id, 'ANUAL')).students.map(
+      (row) => row.riskReasons,
+    );
+  const expected = [[], ['Lleva el año en «P · En proceso».']];
+  assert.deepEqual(await reasons(), expected);
+  await service.updateCourse(owner, {
+    courseId: course.id,
+    name: '1.º de prueba',
+    educationLevel: 'primaria_c1',
+    gradeLevel: '1.º',
+    section: 'A',
+    subject: 'Ciencias Sociales',
+    evaluationProfile: {
+      ...defaultProfileForLevel('primaria_c1'),
+      scale: { type: 'number_100', passingScore: 65 },
+    },
+  });
+  assert.deepEqual(
+    await reasons(),
+    expected,
+    'con escala numérica, un 90 no es un caso por atender',
+  );
+});

@@ -15,7 +15,7 @@ import {
 } from '../model';
 import { round } from '../engine';
 import { hasNoRetention } from '../minerd';
-import { profileChangesGrade } from '../profile-grade';
+import { LEVEL_NAMES, levelCode, profileChangesGrade } from '../profile-grade';
 import {
   closedPeriodScore,
   hasEvidence,
@@ -156,11 +156,13 @@ export async function courseExecutiveReport(
       let riskLevel: StudentRiskLevel = 'en_ruta';
       const riskReasons: string[] = [];
       if (noRetention) {
-        // Nadie repite y no hay nota numérica: se dice en qué nivel terminó, no cuánto le faltó.
-        const [level] = final.finalLabel;
-        if (finalAverage !== null && level !== 'L') {
+        // Donde nadie repite no hay mínimo que alcanzar: se dice en qué nivel va, no cuánto le falta.
+        const level = finalAverage === null ? 'L' : levelCode(finalAverage);
+        if (level !== 'L') {
           riskLevel = level === 'I' ? 'apoyo_prioritario' : 'atencion';
-          riskReasons.push(`Cerró el año en «${final.finalLabel}».`);
+          riskReasons.push(
+            `${final.annualProvisional ? 'Lleva' : 'Cerró'} el año en «${level} · ${LEVEL_NAMES[level]}».`,
+          );
         }
       } else if (finalAverage !== null && finalAverage < passingScore) {
         riskLevel = 'apoyo_prioritario';

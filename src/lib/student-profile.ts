@@ -126,9 +126,16 @@ export function numericPeriodScore(report: StudentReport, useProfileGrade: boole
   return report.provisionalTotal;
 }
 
-/** En los niveles sin nota numérica, el resultado se dice con palabras: Logrado, En proceso, Iniciado. */
+/**
+ * En los niveles sin nota numérica, el resultado se dice con palabras: Logrado, En proceso, Iniciado.
+ * Las cuatro partes del libro oficial son puntos, así que conservan sus cifras.
+ */
 export const gradedInWords = (report: StudentReport, useProfileGrade: boolean) =>
-  Boolean(report.profileGrade?.qualitative && (report.profileApplies ?? useProfileGrade));
+  Boolean(
+    report.profileGrade?.qualitative &&
+    (report.profileApplies ?? useProfileGrade) &&
+    !report.parts?.length,
+  );
 
 /**
  * La nota del período como quedó: con la recuperación si la hubo, y diciendo cuál era antes. Con
@@ -566,7 +573,7 @@ export function studentRiskAssessment(
   };
 }
 
-/** Cómo se le dice a la familia: «Apoyo prioritario» suena a sanción; la situación final no cambia. */
+/** Ante la familia, «Apoyo prioritario» se dice «Requiere apoyo conjunto»; lo demás no cambia. */
 export const familyRiskLabel = (risk: StudentRiskAssessment) =>
   risk.label === RISK_LEVEL_META.apoyo_prioritario.label ? 'Requiere apoyo conjunto' : risk.label;
 
