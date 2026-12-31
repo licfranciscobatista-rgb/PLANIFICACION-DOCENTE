@@ -516,7 +516,8 @@ export async function buildCourseFinalPdf(input: {
     [
       `Curso: ${executive.course.code} - ${executive.course.name}`,
       periodLabel,
-      `Fecha de corte: ${shortDate(executive.generatedAt)} · Mínimo: ${executive.passingScore} pts`,
+      `Fecha de corte: ${shortDate(executive.generatedAt)}${executive.noRetention ? '' : ` · Mínimo: ${executive.passingScore} pts`}`,
+      ...(executive.noRetention ? ['En este grado nadie repite'] : []),
       issuedNow(),
     ],
     demo,
@@ -532,7 +533,11 @@ export async function buildCourseFinalPdf(input: {
     {
       label: 'Promedio curso',
       value: s.averageGrade === null ? 'Pend.' : `${fmt(s.averageGrade)}`,
-      note: `${s.passingCount} aprueban · ${s.failingCount} reprob.`,
+      note: !executive.noRetention
+        ? `${s.passingCount} aprueban · ${s.failingCount} reprob.`
+        : executive.period === 'ANUAL'
+          ? plural(s.passingCount, 'promovido')
+          : `${s.passingCount} en lo esperado · ${s.failingCount} no`,
     },
     {
       label: 'Aprobación',

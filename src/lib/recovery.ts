@@ -1,7 +1,7 @@
 import { csvCell } from './csv';
 import { z } from 'zod';
 import type { EvaluationProfileConfig } from './evaluation-profile';
-import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
+import { getEducationLevelSpec, hasNoRetention, type EducationLevelKey } from './minerd';
 import { scaleLabel } from './profile-grade';
 import { round2 } from './rounding';
 
@@ -130,6 +130,8 @@ export interface CourseAnnualRecoverySummary {
     code: string;
     name: string;
     educationLevel: EducationLevelKey | null;
+    /** Decide, con el nivel, si en este grado se puede repetir. */
+    gradeLevel?: string;
     subject: string;
   };
   passingScore: number;
@@ -313,6 +315,7 @@ function nearPassingOf(input: {
  *   competencias; sin competencias, la CF promedia los períodos (provisional si faltan).
  * - En Secundaria: Completivo = 50% CF + 50% Examen Completivo; Extraordinario = 30% CF + 70% Examen Extraordinario.
  * - Asistencia mínima requerida: 80 %.
+ * - En Inicial y en 1.º y 2.º de Primaria nadie repite: el año termina siempre en promoción.
  * - Un período en curso (suma parcial) no pide RP ni entra en la CF hasta completarse.
  * - La nota nunca se redondea para aprobar: si queda a un paso del mínimo, decide el docente.
  */
@@ -323,6 +326,7 @@ export function computeAnnualStudentRow(input: {
   attendancePercent: number | null;
   profile: EvaluationProfileConfig;
   educationLevel: EducationLevelKey | null;
+  gradeLevel?: string | null;
   /** Períodos cuya nota todavía es una suma parcial. */
   periodsInProgress?: Partial<Record<RecoveryPeriodKey, boolean>>;
   /** Notas de cada competencia por período (C1–C4 o CE), si el perfil las usa. */
@@ -470,7 +474,7 @@ export function computeAnnualStudentRow(input: {
       status = 'pendiente';
       statusLabel = 'En progreso';
     }
-  } else if (passes) {
+  } else if (passes || hasNoRetention(educationLevel, input.gradeLevel)) {
     status = 'promovido';
     statusLabel = promoted('Promovido');
   } else {
@@ -481,6 +485,8 @@ export function computeAnnualStudentRow(input: {
   const needsAttention =
     anyPeriodNeedsRecovery ||
     attendanceWarning ||
+    // Promovido sin llegar a lo esperado: pasa de grado, pero necesita acompañamiento.
+    (status === 'promovido' && !passes) ||
     status === 'en_recuperacion' ||
     status === 'aplazado' ||
     status === 'reprobado_asistencia';

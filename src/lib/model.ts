@@ -1063,6 +1063,8 @@ export interface CourseExecutiveReport {
   period: string;
   availablePeriods: string[];
   passingScore: number;
+  /** Inicial, 1.º y 2.º de Primaria: el corte anual no reprueba a nadie. */
+  noRetention: boolean;
   summary: {
     totalStudents: number;
     activeStudents: number;

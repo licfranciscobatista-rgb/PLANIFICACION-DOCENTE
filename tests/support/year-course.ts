@@ -12,8 +12,8 @@ const RANGES = {
 } as const;
 
 /**
- * Un curso con una evaluación de 100 puntos por período, así que la nota de cada período es
- * exactamente la pedida. `null` deja al estudiante sin calificar.
+ * Un curso con una evaluación de 100 puntos por competencia en cada período, todas con la misma nota:
+ * la del período es exactamente la pedida y no queda provisional. `null` deja sin calificar.
  */
 export async function yearCourse(
   db: DBAdapter,
@@ -63,37 +63,38 @@ export async function yearCourse(
   );
   const { courses, specificCompetencies } = await service.bootstrap(owner);
   const { students } = courses.find((item) => item.id === course.id)!;
-  const competency = specificCompetencies.find((item) => item.courseId === course.id)!;
-  for (const [index, period] of RECOVERY_PERIODS.entries()) {
-    const activity = await service.createActivity(owner, {
-      requestId: randomUUID(),
-      courseId: course.id,
-      period,
-      category: 'exam',
-      title: `Evaluación ${period}`,
-      date: RANGES[period][0],
-      maxPoints: 100,
-      scoringMode: 'points',
-      activeForGrading: true,
-    });
-    await service.assignSpecificCompetency(owner, {
-      activityId: activity.id,
-      specificCompetencyId: competency.id,
-    });
-    const { rows } = await db.query<{ revision: number }>(
-      'SELECT revision FROM activities WHERE id=$1',
-      [activity.id],
-    );
-    await service.saveGrades(owner, {
-      requestId: randomUUID(),
-      activityId: activity.id,
-      revision: Number(rows[0]!.revision),
-      rows: students.map((student) => ({
-        studentId: student.id,
-        score: grades[student.name]![index]!,
-      })),
-    });
-  }
+  const competencies = specificCompetencies.filter((item) => item.courseId === course.id);
+  for (const [index, period] of RECOVERY_PERIODS.entries())
+    for (const competency of competencies) {
+      const activity = await service.createActivity(owner, {
+        requestId: randomUUID(),
+        courseId: course.id,
+        period,
+        category: 'exam',
+        title: `${competency.code} de ${period}`,
+        date: RANGES[period][0],
+        maxPoints: 100,
+        scoringMode: 'points',
+        activeForGrading: true,
+      });
+      await service.assignSpecificCompetency(owner, {
+        activityId: activity.id,
+        specificCompetencyId: competency.id,
+      });
+      const { rows } = await db.query<{ revision: number }>(
+        'SELECT revision FROM activities WHERE id=$1',
+        [activity.id],
+      );
+      await service.saveGrades(owner, {
+        requestId: randomUUID(),
+        activityId: activity.id,
+        revision: Number(rows[0]!.revision),
+        rows: students.map((student) => ({
+          studentId: student.id,
+          score: grades[student.name]![index]!,
+        })),
+      });
+    }
   return {
     id: course.id,
     student: (name: string) => students.find((student) => student.name === name)!.id,

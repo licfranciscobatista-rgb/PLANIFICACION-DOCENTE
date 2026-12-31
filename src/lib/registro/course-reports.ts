@@ -14,6 +14,7 @@ import {
   type StudentRiskLevel,
 } from '../model';
 import { round } from '../engine';
+import { hasNoRetention } from '../minerd';
 import { profileChangesGrade } from '../profile-grade';
 import {
   closedPeriodScore,
@@ -66,6 +67,8 @@ export async function courseExecutiveReport(
 
   const useProfileGrade = profileChangesGrade(evalProfile);
   const passingScore = evalProfile.scale.passingScore;
+  const heading = courseHeading(course);
+  const noRetention = hasNoRetention(heading.educationLevel, str(course.grade_level));
   const dirFollowups = new Map(
     followupCounts.rows.map((row) => [str(row.student_id), Number(row.count)] as const),
   );
@@ -151,7 +154,14 @@ export async function courseExecutiveReport(
       const attAvg = avgNumbers(attendanceVals);
       let riskLevel: StudentRiskLevel = 'en_ruta';
       const riskReasons: string[] = [];
-      if (finalAverage !== null && finalAverage < passingScore) {
+      if (noRetention) {
+        // Nadie repite y no hay nota numérica: se dice en qué nivel terminó, no cuánto le faltó.
+        const [level] = final.finalLabel;
+        if (finalAverage !== null && level !== 'L') {
+          riskLevel = level === 'I' ? 'apoyo_prioritario' : 'atencion';
+          riskReasons.push(`Cerró el año en «${final.finalLabel}».`);
+        }
+      } else if (finalAverage !== null && finalAverage < passingScore) {
         riskLevel = 'apoyo_prioritario';
         riskReasons.push(
           `Promedio anual (${finalAverage}) por debajo del mínimo (${passingScore}).`,
@@ -234,8 +244,11 @@ export async function courseExecutiveReport(
     .map((row) => row.attendancePercent)
     .filter((value): value is number => value !== null);
 
-  const passingCount = scoredActive.filter((value) => value >= passingScore).length;
-  const failingCount = scoredActive.filter((value) => value < passingScore).length;
+  const everyonePasses = noRetention && selectedPeriod === 'ANUAL';
+  const passingCount = scoredActive.filter(
+    (value) => everyonePasses || value >= passingScore,
+  ).length;
+  const failingCount = scoredActive.length - passingCount;
   const pendingCount = activeRows.length - scoredActive.length;
 
   const gradeDistribution: CourseExecutiveReport['gradeDistribution'] = [
@@ -300,10 +313,11 @@ export async function courseExecutiveReport(
   });
 
   return {
-    course: courseHeading(course),
+    course: heading,
     period: selectedPeriod,
     availablePeriods,
     passingScore,
+    noRetention,
     summary: {
       totalStudents: students.length,
       activeStudents: activeRows.length,

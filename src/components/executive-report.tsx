@@ -235,7 +235,10 @@ export function ExecutiveReportView({
           </strong>
           <span>{periodTitle}</span>
           <span>
-            Corte: {formatDate(report.generatedAt)}. Mínimo aprobatorio: {report.passingScore} pts
+            Corte: {formatDate(report.generatedAt)}.{' '}
+            {report.noRetention
+              ? 'En este grado nadie repite.'
+              : `Mínimo aprobatorio: ${report.passingScore} pts`}
           </span>
         </div>
       </header>

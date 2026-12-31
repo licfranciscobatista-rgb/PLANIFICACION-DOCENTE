@@ -47,7 +47,7 @@ export async function annualRecovery(
   await service.ensureOwner(ownerId);
   const courseRow = (
     await service.db.query(
-      'SELECT id,code,name,education_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
+      'SELECT id,code,name,education_level,grade_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
       [ownerId, courseId],
     )
   ).rows[0];
@@ -157,6 +157,7 @@ export async function annualRecovery(
       attendancePercent: attendanceByStudent.get(studentItem.id) ?? null,
       profile,
       educationLevel,
+      gradeLevel: str(courseRow.grade_level),
     }),
   );
 
@@ -166,6 +167,7 @@ export async function annualRecovery(
       code: str(courseRow.code),
       name: str(courseRow.name),
       educationLevel,
+      gradeLevel: str(courseRow.grade_level),
       subject: str(courseRow.subject),
     },
     passingScore: profile.scale.passingScore,
