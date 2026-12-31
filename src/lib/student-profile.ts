@@ -148,7 +148,9 @@ export function settledGrade(
     return {
       value: applies ? recovery.label : `${formatNumber(recovery.score)} / 100`,
       detail: onlyWords
-        ? `Antes de recuperar, ${profile!.label}`
+        ? recovery.label === profile!.label
+          ? 'Con recuperación'
+          : `Antes de recuperar, ${profile!.label}`
         : `${applies ? `${formatNumber(recovery.score)} / 100; antes` : 'Antes'} de recuperar, ${formatNumber(before)}`,
       inProgress: false,
     };

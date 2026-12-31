@@ -392,6 +392,11 @@ test('un nivel sin nota numérica se informa a la familia solo con palabras', as
   const luis = await read('Luis', 'P1');
   assert.match(luis, /Antes de recuperar, P · En proceso/);
   assert.match(luis, /pasó de «P · En proceso» a «L · Logrado»/);
+  // Si recuperó sin cambiar de nivel, no se repite el mismo como si fuera otro.
+  await recover(owner, course.id, course.student('Luis'), { rp1: 60, rp3: 20 });
+  const same = await read('Luis', 'P3');
+  assert.match(same, /^Valoración P3\nP · En proceso\nCon recuperación$/m);
+  assert.doesNotMatch(same, /pasó de|Antes de recuperar/);
   const eva = await read('Eva', 'P2');
   assert.match(eva, /Estado general: Requiere apoyo conjunto/);
   for (const [name, text] of Object.entries({ ana, luis, eva }))

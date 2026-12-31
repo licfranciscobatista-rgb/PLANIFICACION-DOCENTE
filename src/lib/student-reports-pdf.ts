@@ -238,7 +238,7 @@ export async function buildStudentFamilyPdf(input: {
   const legend = [
     ...(words ? [LEVELS.map((code) => `${code}: ${LEVEL_NAMES[code]}`).join(' · ')] : []),
     ...(periods.some((item) => item.recovered) ? ['* Con recuperación'] : []),
-  ].join('   ');
+  ].join(' · ');
   if (legend)
     page.drawText(pdfText(legend), {
       x: plotX,
