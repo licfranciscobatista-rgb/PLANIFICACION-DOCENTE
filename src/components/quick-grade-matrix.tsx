@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { Check, ClipboardPaste, LoaderCircle, Plus, Save, Tag, Trash2, X } from 'lucide-react';
-import { plural } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 import type { ActivityCategoryKey, Course } from '@/lib/model';
 import { apiPost, errorText, useRemote } from '@/lib/client';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
@@ -422,7 +422,9 @@ export function QuickGradeMatrix({
       return;
     }
     setError('');
-    setMessage(`Se pegaron ${result.updates.length} celdas. Guarda la matriz para confirmarlas.`);
+    setMessage(
+      `${pluralWord(result.updates.length, 'Se pegó', 'Se pegaron')} ${plural(result.updates.length, 'celda')}. Guarda la matriz para ${pluralWord(result.updates.length, 'confirmarla', 'confirmarlas')}.`,
+    );
     setScores((current) => {
       const next = { ...current };
       for (const update of result.updates)
@@ -544,8 +546,12 @@ export function QuickGradeMatrix({
                 {remote.data.batches.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title || 'Sin título'}:{' '}
-                    {item.columns.filter((column) => !column.activityId).length} renglones sin
-                    actividad vinculada
+                    {plural(
+                      item.columns.filter((column) => !column.activityId).length,
+                      'renglón',
+                      'renglones',
+                    )}{' '}
+                    sin actividad vinculada
                   </option>
                 ))}
               </select>
@@ -1127,7 +1133,8 @@ export function QuickGradeMatrix({
                                       : `Pendiente, ${fmt(part.points)} / 25`}
                                   </strong>
                                   <small>
-                                    {part.entered}/{part.columns.length} renglones
+                                    {part.entered}/
+                                    {plural(part.columns.length, 'renglón', 'renglones')}
                                     {part.raw > 25 ? ', máximo oficial aplicado' : ''}
                                   </small>
                                 </td>

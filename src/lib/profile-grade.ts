@@ -29,6 +29,8 @@ export interface ProfileGrade {
   provisional: boolean;
   label: string;
   passing: boolean | null;
+  /** El nivel se informa con palabras (Logrado, En proceso, Iniciado), sin nota numérica. */
+  qualitative?: true;
   competencies?: ProfileCompetencyGrade[];
   specificCompetencies?: SpecificCompetencyGrade[];
   /** Counted activities of the period that are not assigned to any specific competency yet. */
@@ -221,6 +223,27 @@ export const MINERD_PRIMARIA_DESEMPENO_BANDS = [
   { min: 77, label: 'Logrado' },
 ] as const;
 
+export type LevelCode = 'L' | 'P' | 'I';
+export const LEVEL_NAMES: Record<LevelCode, string> = {
+  L: 'Logrado',
+  P: 'En proceso',
+  I: 'Iniciado',
+};
+export const levelCode = (score: number): LevelCode =>
+  score >= 80 ? 'L' : score >= 50 ? 'P' : 'I';
+
+/** Las competencias que forman la nota, con la clave que las une entre un período y otro. */
+export const gradedCompetencies = (
+  grade: Pick<ProfileGrade, 'competencies' | 'specificCompetencies'> | undefined,
+): { key: string; label: string; score: number | null }[] =>
+  grade?.specificCompetencies?.length
+    ? grade.specificCompetencies.map((item) => ({
+        key: (item.code || item.label).trim().toUpperCase(),
+        label: item.code || item.label,
+        score: item.score,
+      }))
+    : (grade?.competencies ?? []).map(({ key, label, score }) => ({ key, label, score }));
+
 /** Expresses a 0–100 grade with the profile's scale. */
 export function scaleLabel(
   scale: EvaluationProfileConfig['scale'],
@@ -229,8 +252,8 @@ export function scaleLabel(
   if (score === null) return { label: 'Pendiente', passing: null };
   const passing = score >= scale.passingScore;
   if (scale.type === 'minerd_lpi') {
-    const label = score >= 80 ? 'L · Logrado' : score >= 50 ? 'P · En proceso' : 'I · Iniciado';
-    return { label, passing };
+    const code = levelCode(score);
+    return { label: `${code} · ${LEVEL_NAMES[code]}`, passing };
   }
   if (scale.type === 'minerd_desempeno') {
     const bands =
@@ -288,6 +311,7 @@ export function profileGrade(
     score,
     provisional,
     ...scaleLabel(config.scale, score),
+    ...(config.scale.type === 'minerd_lpi' ? { qualitative: true as const } : {}),
     ...(competencies ? { competencies } : {}),
     ...(specific
       ? { specificCompetencies: specific.grades, unassignedActivities: specific.unassigned }

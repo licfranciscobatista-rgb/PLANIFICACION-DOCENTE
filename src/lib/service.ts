@@ -201,10 +201,10 @@ export class RegistroService {
   /** @internal */
   async requireCourse(ownerId: string, courseId: string, tx = this.db) {
     parse(uid, courseId);
-    const r = await tx.query('SELECT id,code,name FROM courses WHERE owner_id=$1 AND id=$2', [
-      ownerId,
-      courseId,
-    ]);
+    const r = await tx.query(
+      'SELECT id,code,name,education_level,grade_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
+      [ownerId, courseId],
+    );
     if (!r.rows.length)
       throw new AppError(404, 'El curso no pertenece a este registro.', 'NOT_FOUND');
     return r.rows[0];

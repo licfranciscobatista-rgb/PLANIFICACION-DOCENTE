@@ -32,7 +32,12 @@ export async function ir(page: Page, grupo: string | null, seccion: string) {
   const menu = page.getByRole('navigation', { name: 'Secciones del registro' });
   if (grupo) {
     const boton = menu.getByRole('button', { name: grupo, exact: true });
-    if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+    // Al abrir una página, el menú despliega solo el grupo de la sección actual: un clic en ese
+    // instante lo volvería a cerrar.
+    await expect(async () => {
+      if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+      await expect(boton).toHaveAttribute('aria-expanded', 'true', { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
   }
   await menu.getByRole('button', { name: seccion, exact: true }).click();
 }

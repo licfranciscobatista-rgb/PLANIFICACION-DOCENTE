@@ -12,6 +12,7 @@ import type { NearPassingStudent } from '@/lib/recovery';
 import DocumentVerifier from './document-verifier';
 import Modal from './modal';
 import NearPassingPanel from './near-passing';
+import { plural } from '@/lib/plural';
 
 type Review = {
   document: Doc;
@@ -40,6 +41,8 @@ const title = (a: ClosingMetadata) =>
       : a.period) +
   ' · v' +
   a.version;
+/** Volvió de un respaldo sin poder demostrar que la emitió el sistema. */
+const restored = (a: ClosingMetadata) => a.integritySignature?.startsWith('restored:');
 const nameOf = (a: ClosingMetadata) =>
   [a.schoolYear, a.courseCode, a.period, 'v' + a.version, a.id]
     .join('-')
@@ -110,7 +113,7 @@ function Verified({ doc }: { doc: Doc }) {
   return (
     <>
       <p>
-        {stamp(doc)} · {doc.schoolYear} · {doc.studentCount} estudiantes
+        {stamp(doc)} · {doc.schoolYear} · {plural(doc.studentCount, 'estudiante')}
       </p>
       <div className="cycle-row">
         <button
@@ -136,7 +139,8 @@ function Verified({ doc }: { doc: Doc }) {
         {doc.markdownContent}
       </pre>
       <p className="cycle-hash">
-        SHA-256 verificado · {doc.sha256}
+        {restored(doc) ? 'Restaurada de un respaldo, sin certificar' : 'SHA-256 verificado'} ·{' '}
+        {doc.sha256}
         {doc.integritySignature?.startsWith('hmac:') ? ' · HMAC verificado' : ''}
       </p>
     </>
@@ -213,6 +217,7 @@ export function DocumentList({ entries, year }: { entries: ClosingMetadata[]; ye
           <div>
             <strong>
               {title(a)} {a.archiveType === 'legacy' ? '· Histórico' : ''}
+              {restored(a) ? ' · Restaurada, sin certificar' : ''}
             </strong>
             <br />
             <small>
@@ -466,7 +471,8 @@ export function LifecycleActions({
                   {review && (
                     <>
                       <p role="status">
-                        {review.active} estudiantes activos · {review.pending} con notas pendientes
+                        {plural(review.active, 'estudiante activo', 'estudiantes activos')} ·{' '}
+                        {review.pending} con notas pendientes
                       </p>
                       {review.warnings.length > 0 && (
                         <div className="notice warning">

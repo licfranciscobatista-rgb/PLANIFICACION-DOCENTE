@@ -11,7 +11,7 @@ import type {
   PeriodSheetView,
 } from '@/lib/model';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
-import { plural } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 const fmt = (value: number | null | undefined) =>
   value == null ? '—' : new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 }).format(value);
@@ -139,8 +139,10 @@ export default function PeriodEvaluationPanel({
       )}
       {captureType === 'discipline' && (
         <div className="notice" role="note">
-          <strong>Esta nota sustituye el comportamiento y la disciplina diarios dentro de los 15
-          puntos.</strong> Asistencia y Participación diarias se conservan por separado.
+          <strong>
+            Esta nota sustituye el comportamiento y la disciplina diarios dentro de los 15 puntos.
+          </strong>{' '}
+          Asistencia y Participación diarias se conservan por separado.
         </div>
       )}
       {remote.error && (
@@ -452,9 +454,9 @@ function SheetEditor({
       </div>
       {dimension ? (
         <div className="notice">
-          Esta nota reemplaza solo {labels[captureType].toLowerCase()} dentro de los 15 puntos.
-          El resto de la valoración diaria sigue calculándose desde Asistencia. Aporte máximo:{' '}
-          {fmt(dimensionMax)} puntos.
+          Esta nota reemplaza solo {labels[captureType].toLowerCase()} dentro de los 15 puntos. El
+          resto de la valoración diaria sigue calculándose desde Asistencia. Aporte máximo:{' '}
+          {fmt(dimensionMax)} {pluralWord(dimensionMax ?? 0, 'punto')}.
         </div>
       ) : (
         <div className="notice">
@@ -873,7 +875,7 @@ function SheetEditor({
                                 }
                                 setError('');
                                 setMessage(
-                                  `Se pegaron ${result.updates.length} celdas. Pulsa Guardar ${labels[captureType]}.`,
+                                  `${pluralWord(result.updates.length, 'Se pegó', 'Se pegaron')} ${plural(result.updates.length, 'celda')}. Pulsa Guardar ${labels[captureType]}.`,
                                 );
                                 setScores((current) => {
                                   const next = { ...current };
@@ -911,7 +913,7 @@ function SheetEditor({
                                 ? plural(pending, 'pendiente')
                                 : complete
                                   ? ''
-                                  : `Faltan ${fmt((category?.weight ?? 0) - rawPossible)} puntos por distribuir`}
+                                  : `${pluralWord((category?.weight ?? 0) - rawPossible, 'Falta', 'Faltan')} ${fmt((category?.weight ?? 0) - rawPossible)} ${pluralWord((category?.weight ?? 0) - rawPossible, 'punto')} por distribuir`}
                           </small>
                         </td>
                         <td>

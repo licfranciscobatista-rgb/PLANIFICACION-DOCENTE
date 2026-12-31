@@ -238,6 +238,8 @@ html[data-theme='dark'] .audit-detail{background:var(--chip-bg);border-color:var
     max-width: 100%;
   }
   .app-main :is(.notice, .toolbar, .section-heading) > * { max-width: 100%; }
+  /* El botón baja a otra línea antes que estrujar el texto; el icono (27 px con su espacio) no lo separa. */
+  .app-main .notice > span { flex-basis: min(220px, 100% - 30px); }
   .app-main .toolbar label { min-width: 0; }
   .app-main .import-kinds { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
   .app-main .import-nav { gap: 10px; }

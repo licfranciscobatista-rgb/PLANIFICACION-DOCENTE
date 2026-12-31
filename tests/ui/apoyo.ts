@@ -107,6 +107,23 @@ export async function infracciones(page: Page, impactos?: string[]) {
     );
 }
 
+/** Los textos largos que quedan en una columna tan estrecha que se parten las palabras. */
+export async function estrujados(page: Page) {
+  return page.locator('.app-main').evaluate((contenido) =>
+    [...contenido.querySelectorAll('*')]
+      .filter((element) => element.checkVisibility())
+      .filter((element) =>
+        [...element.childNodes].some(
+          (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim().length > 45,
+        ),
+      )
+      .map((element) => ({ element, ancho: Math.round(element.getBoundingClientRect().width) }))
+      // Con 1 px son los textos reservados a los lectores de pantalla.
+      .filter(({ ancho }) => ancho > 1 && ancho < 90)
+      .map(({ element, ancho }) => `${ancho} px: ${element.textContent!.trim().slice(0, 60)}…`),
+  );
+}
+
 /** Llama a la API desde la página, con su misma sesión y origen. */
 export async function api<T>(
   page: Page,
@@ -182,7 +199,7 @@ const INDICADOR = {
   competency: 'logico_matematica',
 };
 
-/** Una actividad de 20 puntos ya configurada, lista para calificar con ese método. */
+/** Una actividad ya configurada, lista para calificar con ese método. */
 export async function crearActividad(
   page: Page,
   course: Course,
@@ -190,6 +207,7 @@ export async function crearActividad(
   date: string,
   scoringMode: Metodo = 'points',
   niveles: [string, number][] = [],
+  maxPoints = 20,
 ) {
   const rubric = niveles.length
     ? [`Procedimiento de ${title}`, `Presentación de ${title}`].map((label) => ({
@@ -197,7 +215,7 @@ export async function crearActividad(
         label,
         competency: INDICADOR.competency,
         indicatorId: INDICADOR.id,
-        weight: 10 / Math.max(...niveles.map(([, points]) => points)),
+        weight: maxPoints / 2 / Math.max(...niveles.map(([, points]) => points)),
         levels: niveles.map(([nivel, points]) => ({
           label: nivel,
           points,
@@ -219,7 +237,7 @@ export async function crearActividad(
     category: 'homework',
     title,
     date,
-    maxPoints: 20,
+    maxPoints,
     competency: INDICADOR.competency,
     activeForGrading: true,
     scoringMode,
@@ -234,7 +252,7 @@ export async function crearActividad(
     ...(scoringMode === 'rubric'
       ? {
           manualIndicators: [INDICADOR],
-          indicatorPoints: [{ indicatorId: INDICADOR.id, points: 20 }],
+          indicatorPoints: [{ indicatorId: INDICADOR.id, points: maxPoints }],
         }
       : { manualIndicators: [], indicatorPoints: [] }),
     rubric,
@@ -285,25 +303,49 @@ export async function sinTapar(control: Locator, barra: Locator, donde: string) 
   expect(tapado, `${donde}: la barra tapa ${tapado} px del control`).toBe(0);
 }
 
+/** La rúbrica que una secuencia importada trae para una de sus actividades. */
+const RUBRICA_DE_ORIGEN = {
+  evaluationPurpose: 'sumativa',
+  plannedPoints: 20,
+  plannedPercent: 10,
+  instrument: 'Rúbrica analítica',
+  feedback: 'Comentar el procedimiento.',
+  assessmentInstrument: {
+    annexNumber: 1,
+    title: 'Rúbrica de la secuencia',
+    kind: 'rubric',
+    criteria: ['Representa la función', 'Interpreta la pendiente'],
+    levels: ['Insuficiente', 'Suficiente', 'Bueno', 'Excelente'].map((label, index) => ({
+      label,
+      points: index + 1,
+      description: `Descriptor de ${label}`,
+    })),
+    maxPoints: 20,
+    scoringNote: '',
+    scored: true,
+    relatedIndicatorText: 'Resuelve problemas con funciones',
+    relatedCompetencyText: 'Competencia lógico-matemática',
+  },
+};
+
 /**
  * Una secuencia didáctica ficticia con cuatro actividades y un indicador. Es de toda la cuenta: quien
  * la use la deja sin revisar al terminar, para que las demás pruebas puedan crear sus indicadores.
+ * `importada` simula un archivo cargado: guarda su texto, y las dos primeras actividades, asignadas al
+ * período, traen su rúbrica.
  */
-export async function prepararSecuencia(page: Page, reviewed = true) {
-  // El servidor exige conservar los indicadores en uso, incluso los que un docente escribió a mano en
-  // una actividad (ver «Errores del servidor» en docs/HANDOFF-LOCAL.md).
-  const { activities } = await api<Bootstrap>(page, 'bootstrap');
-  const enUso = activities
-    .flatMap((activity) => activity.indicatorPoints)
-    .filter((point) => point.indicatorId !== 'ind-1');
+export async function prepararSecuencia(page: Page, reviewed = true, importada = false) {
   await api(page, 'curriculum-sequence', {
-    source: 'manual',
+    source: importada ? 'uploaded' : 'manual',
     sourceName: 'Secuencia de la prueba',
-    sourceText: '',
+    sourceText: importada ? 'Texto ficticio del archivo.' : '',
     reviewed,
     planningMode: 'sequence',
     activePlanningPeriod: 'P2',
-    periodAssignments: [{ activityId: 'sec-1', period: 'P2' }],
+    periodAssignments: (importada ? ['sec-1', 'sec-2'] : ['sec-1']).map((activityId) => ({
+      activityId,
+      period: 'P2',
+    })),
     activities: [1, 2, 3, 4].map((numero) => ({
       id: `sec-${numero}`,
       code: `${numero}`,
@@ -313,15 +355,10 @@ export async function prepararSecuencia(page: Page, reviewed = true) {
       description: 'Contenido ficticio.',
       evidence: 'Cuaderno',
       indicatorIds: ['ind-1'],
+      ...(importada && numero <= 2 ? RUBRICA_DE_ORIGEN : {}),
     })),
     indicators: [
       { id: 'ind-1', code: 'I1', label: 'Resuelve problemas', competency: 'logico_matematica' },
-      ...new Map(
-        enUso.map(({ indicatorId, code, label, competency }) => [
-          indicatorId,
-          { id: indicatorId, code, label, competency },
-        ]),
-      ).values(),
     ],
   });
 }

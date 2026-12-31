@@ -59,7 +59,7 @@ import {
 } from '@/lib/evaluation-profile';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import { ACTIVITY_CATEGORY_LABELS } from '@/lib/activity-labels';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 import { useDialogFocus } from './use-dialog-focus';
 
 type Section = 'all' | 'criteria' | 'indicators' | 'sequence';
@@ -147,6 +147,11 @@ function preferredSourceIndicator(
 function criterionMaximumPoints(item: Pick<SelectedCriterionDraft, 'levels' | 'weight'>) {
   return Math.max(0, ...item.levels.map((level) => level.points)) * (item.weight || 0);
 }
+/** «los 12 puntos» o «el punto». */
+function thePoints(value: number) {
+  return value === 1 ? 'el punto' : `los ${pointText(value)} puntos`;
+}
+
 function pointText(value: number) {
   return (Math.round((value + Number.EPSILON) * 100) / 100)
     .toFixed(2)
@@ -271,7 +276,7 @@ function instrumentCriteriaProblem(
       return 'Cada criterio debe tener las opciones No logrado y Logrado.';
     const assigned = criteria.reduce((sum, item) => sum + criterionMaximumPoints(item), 0);
     if (Math.round(assigned * 100) / 100 !== Math.round(maximum * 100) / 100)
-      return `Asigna los ${pointText(maximum)} puntos de la actividad entre los criterios. Ahora suman ${pointText(assigned)}.`;
+      return `Asigna ${thePoints(maximum)} de la actividad entre los criterios. Ahora suman ${pointText(assigned)}.`;
     return null;
   }
   if (criteria.length !== 1) return 'La escala de valoración usa una sola escala por actividad.';
@@ -397,14 +402,14 @@ function AlternativeInstrumentEditor({
             <p>
               {mode === 'checklist'
                 ? 'Asigna puntos a cada criterio. Al calificar, cada uno se marca como logrado o no logrado.'
-                : `Configura de 2 a 6 niveles; el resultado se convierte al máximo de ${pointText(maximum)} puntos de la actividad.`}
+                : `Configura de 2 a 6 niveles; el resultado se convierte al máximo de ${pointText(maximum)} ${pluralWord(maximum, 'punto')} de la actividad.`}
             </p>
           </div>
         </div>
         {mode === 'checklist' && (
           <strong>
             {pointText(criteria.reduce((sum, item) => sum + criterionMaximumPoints(item), 0))} /{' '}
-            {pointText(maximum)} puntos
+            {pointText(maximum)} {pluralWord(maximum, 'punto')}
           </strong>
         )}
       </div>
@@ -505,7 +510,7 @@ function AlternativeInstrumentEditor({
             </div>
             <p className="scale-preview">
               {SCALE_PRESETS.find((preset) => usesPreset(criterion.levels, preset))?.hint} Con{' '}
-              {pointText(maximum)} puntos:{' '}
+              {pointText(maximum)} {pluralWord(maximum, 'punto')}:{' '}
               {[...criterion.levels]
                 .reverse()
                 .map(
@@ -1011,7 +1016,7 @@ export function ActivityWorkspace({
         );
       const belongsToSequence = Boolean(evaluation.belongsToSequence);
       const finalSequenceCode = belongsToSequence
-        ? (evaluation.sequenceCode?.trim() || sourceActivity?.code || '')
+        ? evaluation.sequenceCode?.trim() || sourceActivity?.code || ''
         : '';
       if (belongsToSequence && !finalSequenceCode)
         throw new Error('Indica el número de actividad de la secuencia didáctica.');
@@ -1116,7 +1121,9 @@ export function ActivityWorkspace({
       if (activityBeingConfigured) {
         let latestCopies: Activity[] = [];
         try {
-          const response = await fetch(yearUrl('/api/registro?action=bootstrap'), { cache: 'no-store' });
+          const response = await fetch(yearUrl('/api/registro?action=bootstrap'), {
+            cache: 'no-store',
+          });
           if (response.ok) {
             const body = await response.json();
             const all = (body.data?.activities as Activity[] | undefined) ?? [];
@@ -1771,7 +1778,9 @@ export function ActivityWorkspace({
                               ? 'Lista seleccionada'
                               : 'Abrir lista'}
                           </span>
-                          <small>{plural(count, 'actividad asignada', 'actividades asignadas')}</small>
+                          <small>
+                            {plural(count, 'actividad asignada', 'actividades asignadas')}
+                          </small>
                         </button>
                       );
                     })}
@@ -2074,7 +2083,9 @@ function SequenceAssignmentPicker({
                   <small>
                     {plural(item.indicatorIds.length, 'indicador', 'indicadores')},{' '}
                     {plural(criterionCount, 'criterio')} fuente
-                    {item.plannedPoints ? `, ${plural(item.plannedPoints, 'punto previsto', 'puntos previstos')}` : ''}
+                    {item.plannedPoints
+                      ? `, ${plural(item.plannedPoints, 'punto previsto', 'puntos previstos')}`
+                      : ''}
                   </small>
                   {periods.length > 0 && <small>En las listas: {periods.join(', ')}</small>}
                 </div>
@@ -2183,8 +2194,8 @@ function SequenceSection({
               <p className="muted">
                 {draft.planningMode === 'manual'
                   ? 'Modo manual'
-                  : 'Fuente: ' + (draft.sourceName || 'entrada manual')},{' '}
-               {draft.reviewed ? 'confirmada' : 'borrador'}
+                  : 'Fuente: ' + (draft.sourceName || 'entrada manual')}
+                , {draft.reviewed ? 'confirmada' : 'borrador'}
               </p>
             </div>
             <button type="button" className="button secondary" onClick={() => setMode('review')}>
@@ -2273,7 +2284,8 @@ function SequenceSection({
               </span>
             )}
             <span>
-              <strong>{draft.activities.length}</strong> actividades detectadas
+              <strong>{draft.activities.length}</strong>{' '}
+              {pluralWord(draft.activities.length, 'actividad detectada', 'actividades detectadas')}
             </span>
             <button type="button" className="text-button" onClick={() => setMode('start')}>
               Cambiar origen
@@ -2697,20 +2709,32 @@ function IndicatorsSection({
                         </div>
                         <div className="indicator-usage-counts">
                           <span>
-                            <strong>{summary.assignments.size}</strong> evaluaciones
+                            <strong>{summary.assignments.size}</strong>{' '}
+                            {pluralWord(summary.assignments.size, 'evaluación', 'evaluaciones')}
                           </span>
                           <span>
-                            <strong>{courseCount}</strong> cursos con notas
+                            <strong>{courseCount}</strong> {pluralWord(courseCount, 'curso')} con
+                            notas
                           </span>
                           <span>
-                            <strong>{gradedCount}</strong> estudiantes calificados
+                            <strong>{gradedCount}</strong>{' '}
+                            {pluralWord(
+                              gradedCount,
+                              'estudiante calificado',
+                              'estudiantes calificados',
+                            )}
                           </span>
                         </div>
                       </div>
                       {assignments.length ? (
                         <details className="indicator-assignment-details">
                           <summary>Ver puntos asignados y captura por curso</summary>
-                          <div className="table-wrap">
+                          <div
+                            className="table-wrap"
+                            role="region"
+                            tabIndex={0}
+                            aria-label="Puntos asignados y captura por curso"
+                          >
                             <table className="data-table">
                               <thead>
                                 <tr>
@@ -2788,7 +2812,7 @@ function AssessmentSourcePreview({ instrument }: { instrument: SourceAssessmentI
       <summary>
         Instrumento fuente. Anexo {instrument.annexNumber}, {kindLabel}
         {instrument.maxPoints !== null
-          ? `, ${instrument.maxPoints} puntos`
+          ? `, ${plural(instrument.maxPoints, 'punto')}`
           : instrument.scored
             ? ', evaluación final'
             : ', diagnóstico sin ponderación'}
@@ -3002,8 +3026,8 @@ function CriteriaSection({
                         ? 'visible'
                         : filePreview.visibility === 'veryHidden'
                           ? 'muy oculta'
-                          : 'oculta'},{' '}
-                     {plural(filePreview.criteria.length, 'criterio')}
+                          : 'oculta'}
+                      , {plural(filePreview.criteria.length, 'criterio')}
                     </p>
                   </div>
                   <details>
@@ -3074,8 +3098,8 @@ function CriteriaSection({
                   <div>
                     <h3>{id ? 'Editar criterio' : 'Nuevo criterio'}</h3>
                     <p className="muted">
-                      Valores del Excel: Insuficiente 1, Suficiente 2, Bueno 3 y Excelente 4.
-                      Ajusta los demás valores según esta actividad.
+                      Valores del Excel: Insuficiente 1, Suficiente 2, Bueno 3 y Excelente 4. Ajusta
+                      los demás valores según esta actividad.
                     </p>
                   </div>
                   <button
@@ -3144,7 +3168,9 @@ function CriteriaSection({
                 <div className="table-toolbar">
                   <div>
                     <h3>{item.label}</h3>
-                    <p className="muted">{plural(item.levels.length, 'nivel', 'niveles')} de desempeño</p>
+                    <p className="muted">
+                      {plural(item.levels.length, 'nivel', 'niveles')} de desempeño
+                    </p>
                   </div>
                   {adminOpen && (
                     <div className="toolbar">
@@ -3281,7 +3307,9 @@ function ActivityDrawer({
       setScoringMode('points');
     }
   }, [drawerMode, alreadyCreated, scoringMode, profile, setScoringMode]);
-  const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() => Boolean(linkedSequence));
+  const [belongsToSequence, setBelongsToSequence] = useState<boolean>(() =>
+    Boolean(linkedSequence),
+  );
   const [sequenceNumber, setSequenceNumber] = useState<string>(() => linkedSequence?.code ?? '');
   const availableCeOptions = useMemo(() => {
     const seen = new Map<string, SpecificCompetency>();
@@ -3638,7 +3666,7 @@ function ActivityDrawer({
         : incompleteCriterion
           ? 'Cada criterio necesita un nombre y valores de nivel crecientes.'
           : Math.round(criteriaValueTotal * 100) / 100 !== Math.round(max * 100) / 100
-            ? `Distribuye los ${max} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
+            ? `Distribuye ${thePoints(max)} entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
             : !effectiveAllocations.length ||
                 Math.round(effectiveAllocationTotal * 100) / 100 !== Math.round(max * 100) / 100
               ? 'Revisa la distribución de puntos por indicador.'
@@ -3915,59 +3943,62 @@ function ActivityDrawer({
                     )}
                   </p>
                 ))}
-              {drawerMode === 'advanced' && !courseScopeId && courses.length > 1 && !alreadyCreated && (
-                <div className="activity-course-picker">
-                  <div className="activity-course-picker-head">
-                    <strong>¿Para qué cursos aplica?</strong>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() =>
-                        setSelectedCourseIds(
-                          selectedCourseIds.length === courses.length
-                            ? [courses[0]!.id]
-                            : courses.map((item) => item.id),
-                        )
-                      }
-                    >
-                      {selectedCourseIds.length === courses.length
-                        ? 'Dejar solo el primero'
-                        : 'Marcar todos'}
-                    </button>
+              {drawerMode === 'advanced' &&
+                !courseScopeId &&
+                courses.length > 1 &&
+                !alreadyCreated && (
+                  <div className="activity-course-picker">
+                    <div className="activity-course-picker-head">
+                      <strong>¿Para qué cursos aplica?</strong>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() =>
+                          setSelectedCourseIds(
+                            selectedCourseIds.length === courses.length
+                              ? [courses[0]!.id]
+                              : courses.map((item) => item.id),
+                          )
+                        }
+                      >
+                        {selectedCourseIds.length === courses.length
+                          ? 'Dejar solo el primero'
+                          : 'Marcar todos'}
+                      </button>
+                    </div>
+                    <div className="rubric-pill-group" role="group" aria-label="Cursos destino">
+                      {courses.map((item) => {
+                        const checked = selectedCourseIds.includes(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            aria-pressed={checked}
+                            className={'rubric-level-pill' + (checked ? ' selected' : '')}
+                            onClick={() =>
+                              setSelectedCourseIds((current) => {
+                                if (current.includes(item.id)) {
+                                  return current.length > 1
+                                    ? current.filter((id) => id !== item.id)
+                                    : current;
+                                }
+                                return [...current, item.id];
+                              })
+                            }
+                          >
+                            {item.code}
+                            {item.subject ? `, ${item.subject}` : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="rubric-pill-group" role="group" aria-label="Cursos destino">
-                    {courses.map((item) => {
-                      const checked = selectedCourseIds.includes(item.id);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          aria-pressed={checked}
-                          className={'rubric-level-pill' + (checked ? ' selected' : '')}
-                          onClick={() =>
-                            setSelectedCourseIds((current) => {
-                              if (current.includes(item.id)) {
-                                return current.length > 1
-                                  ? current.filter((id) => id !== item.id)
-                                  : current;
-                              }
-                              return [...current, item.id];
-                            })
-                          }
-                        >
-                          {item.code}
-                          {item.subject ? `, ${item.subject}` : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                )}
               {!alreadyCreated && (
                 <div className="activity-competency-picker">
                   <span className="muted">
-                    <strong>Competencia que alimenta esta actividad</strong> (el puntaje se convierte
-                    automáticamente al avance de esta competencia)
+                    <strong>Competencia que alimenta esta actividad</strong> (el puntaje se
+                    convierte automáticamente al avance de esta competencia)
                   </span>
                   {availableCeOptions.length > 0 && (
                     <div
@@ -4038,59 +4069,59 @@ function ActivityDrawer({
                   {drawerMode === 'advanced' &&
                     (() => {
                       const validIndicators = sequence.indicators.filter(
-                      (ind) => ind.code.trim() || ind.label.trim(),
-                    );
-                    return validIndicators.length > 0 ? (
-                      <div className="activity-indicator-picker">
-                        <span className="muted">
-                          <strong>Indicador(es) de logro que evalúa</strong> (opcional, 1 clic)
-                        </span>
-                        <div
-                          className="rubric-pill-group"
-                          role="group"
-                          aria-label="Indicadores de logro de la actividad"
-                        >
-                          {validIndicators.map((ind) => {
-                            const active = selectedIndicatorIds.includes(ind.id);
-                            const labelText = ind.label.trim();
-                            const codeText = ind.code.trim();
-                            return (
-                              <button
-                                key={ind.id}
-                                type="button"
-                                aria-pressed={active}
-                                title={
-                                  codeText && labelText
-                                    ? `${codeText}: ${labelText}`
-                                    : labelText || codeText
-                                }
-                                className={'rubric-level-pill' + (active ? ' selected' : '')}
-                                onClick={() => {
-                                  setSelectedIndicatorIds((current) =>
-                                    current.includes(ind.id)
-                                      ? current.filter((item) => item !== ind.id)
-                                      : [...current, ind.id],
-                                  );
-                                  if (!active && ind.competency) {
-                                    setSelectedCompetency(ind.competency);
+                        (ind) => ind.code.trim() || ind.label.trim(),
+                      );
+                      return validIndicators.length > 0 ? (
+                        <div className="activity-indicator-picker">
+                          <span className="muted">
+                            <strong>Indicador(es) de logro que evalúa</strong> (opcional, 1 clic)
+                          </span>
+                          <div
+                            className="rubric-pill-group"
+                            role="group"
+                            aria-label="Indicadores de logro de la actividad"
+                          >
+                            {validIndicators.map((ind) => {
+                              const active = selectedIndicatorIds.includes(ind.id);
+                              const labelText = ind.label.trim();
+                              const codeText = ind.code.trim();
+                              return (
+                                <button
+                                  key={ind.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  title={
+                                    codeText && labelText
+                                      ? `${codeText}: ${labelText}`
+                                      : labelText || codeText
                                   }
-                                }}
-                              >
-                                {codeText ? <strong>{codeText}</strong> : null}
-                                {codeText && labelText ? ', ' : ''}
-                                {labelText.length > 42 ? `${labelText.slice(0, 42)}…` : labelText}
-                              </button>
-                            );
-                          })}
+                                  className={'rubric-level-pill' + (active ? ' selected' : '')}
+                                  onClick={() => {
+                                    setSelectedIndicatorIds((current) =>
+                                      current.includes(ind.id)
+                                        ? current.filter((item) => item !== ind.id)
+                                        : [...current, ind.id],
+                                    );
+                                    if (!active && ind.competency) {
+                                      setSelectedCompetency(ind.competency);
+                                    }
+                                  }}
+                                >
+                                  {codeText ? <strong>{codeText}</strong> : null}
+                                  {codeText && labelText ? ', ' : ''}
+                                  {labelText.length > 42 ? `${labelText.slice(0, 42)}…` : labelText}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    ) : (
-                      <small className="muted">
-                        Si deseas etiquetar indicadores de logro aquí, regístralos una sola vez en{' '}
-                        <strong>Planificación por período → Indicadores de logro</strong>.
-                      </small>
-                    );
-                  })()}
+                      ) : (
+                        <small className="muted">
+                          Si deseas etiquetar indicadores de logro aquí, regístralos una sola vez en{' '}
+                          <strong>Planificación por período → Indicadores de logro</strong>.
+                        </small>
+                      );
+                    })()}
                 </div>
               )}
               {drawerMode === 'advanced' && !alreadyCreated && (
@@ -4194,7 +4225,7 @@ function ActivityDrawer({
                     </div>
                   </div>
                   <strong>
-                    {pointText(criteriaValueTotal)} / {pointText(max)} puntos
+                    {pointText(criteriaValueTotal)} / {pointText(max)} {pluralWord(max, 'punto')}
                   </strong>
                 </div>
                 {linkedSequence?.assessmentInstrument && (
@@ -4231,18 +4262,18 @@ function ActivityDrawer({
                     </div>
                     {manualIndicators.map((indicator, index) => (
                       <div className="activity-design-indicator-row" key={indicator.id}>
-                    <label>
-                      Indicador {index + 1} (opcional: si lo dejas vacío usa el nombre de la
-                      actividad)
-                      <input
-                        maxLength={500}
-                        value={indicator.label}
-                        onChange={(event) =>
-                          updateManualIndicator(indicator.id, { label: event.target.value })
-                        }
-                        placeholder={title || 'Ej.: Representa y compara vectores'}
-                      />
-                    </label>
+                        <label>
+                          Indicador {index + 1} (opcional: si lo dejas vacío usa el nombre de la
+                          actividad)
+                          <input
+                            maxLength={500}
+                            value={indicator.label}
+                            onChange={(event) =>
+                              updateManualIndicator(indicator.id, { label: event.target.value })
+                            }
+                            placeholder={title || 'Ej.: Representa y compara vectores'}
+                          />
+                        </label>
                         <label>
                           Competencia
                           <select
@@ -4287,10 +4318,12 @@ function ActivityDrawer({
                 )}
                 <div className="activity-design-criterion-toolbar">
                   <div>
-                    <strong>{plural(activeCriteria.length, 'criterio incluido', 'criterios incluidos')}</strong>
+                    <strong>
+                      {plural(activeCriteria.length, 'criterio incluido', 'criterios incluidos')}
+                    </strong>
                     <small>
                       Al calificar solo aparecerán los criterios de esta matriz. La suma termina en{' '}
-                      {max} puntos.
+                      {plural(max, 'punto')}.
                     </small>
                   </div>
                   <div className="activity-design-criterion-actions">
@@ -4404,7 +4437,7 @@ function ActivityDrawer({
                               <small>
                                 {activeCriteria.length === 1
                                   ? 'Recibe el total'
-                                  : `De ${max} puntos`}
+                                  : `De ${plural(max, 'punto')}`}
                               </small>
                             </label>
                             <button
@@ -4528,52 +4561,52 @@ function ActivityDrawer({
               )}
             {drawerMode === 'advanced' && (
               <details className="activity-advanced-options">
-              <summary>Opciones adicionales: secuencia y consigna</summary>
-              <div className="activity-advanced-grid">
-                {!linkedSequence && (
-                  <label>
-                    Vínculo con la secuencia
-                    <select
-                      value={code || 'MANUAL'}
+                <summary>Opciones adicionales: secuencia y consigna</summary>
+                <div className="activity-advanced-grid">
+                  {!linkedSequence && (
+                    <label>
+                      Vínculo con la secuencia
+                      <select
+                        value={code || 'MANUAL'}
+                        disabled={alreadyCreated}
+                        onChange={(event) => setCode(event.target.value)}
+                      >
+                        <option value="MANUAL">Manual, sin vínculo con la secuencia</option>
+                        {sequence.reviewed &&
+                          sequence.activities.map((item) => (
+                            <option
+                              key={item.id}
+                              value={item.id}
+                              disabled={isUnscoredDiagnostic(item)}
+                            >
+                              {item.code}, {item.title}
+                              {assignedPeriods(sequence, item).length
+                                ? `, ${assignedPeriods(sequence, item).join(', ')}`
+                                : ', sin período'}
+                              {isUnscoredDiagnostic(item) ? ', diagnóstica, sin nota' : ''}
+                            </option>
+                          ))}
+                      </select>
+                      <small>
+                        {sequence.reviewed
+                          ? 'Al elegir una actividad de la secuencia, se cargan sus criterios disponibles.'
+                          : 'La secuencia es opcional; puedes crear una actividad manual.'}
+                      </small>
+                    </label>
+                  )}
+                  <label className="sequence-source-wide">
+                    Consigna o evidencia (opcional)
+                    <textarea
+                      rows={2}
+                      maxLength={1000}
+                      value={evidence}
                       disabled={alreadyCreated}
-                      onChange={(event) => setCode(event.target.value)}
-                    >
-                      <option value="MANUAL">Manual, sin vínculo con la secuencia</option>
-                      {sequence.reviewed &&
-                        sequence.activities.map((item) => (
-                          <option
-                            key={item.id}
-                            value={item.id}
-                            disabled={isUnscoredDiagnostic(item)}
-                          >
-                            {item.code}, {item.title}
-                            {assignedPeriods(sequence, item).length
-                              ? `, ${assignedPeriods(sequence, item).join(', ')}`
-                              : ', sin período'}
-                            {isUnscoredDiagnostic(item) ? ', diagnóstica, sin nota' : ''}
-                          </option>
-                        ))}
-                    </select>
-                    <small>
-                      {sequence.reviewed
-                        ? 'Al elegir una actividad de la secuencia, se cargan sus criterios disponibles.'
-                        : 'La secuencia es opcional; puedes crear una actividad manual.'}
-                    </small>
+                      onChange={(event) => setEvidence(event.target.value)}
+                      placeholder="Indicación breve o producto que presentará el estudiante"
+                    />
                   </label>
-                )}
-                <label className="sequence-source-wide">
-                  Consigna o evidencia (opcional)
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    value={evidence}
-                    disabled={alreadyCreated}
-                    onChange={(event) => setEvidence(event.target.value)}
-                    placeholder="Indicación breve o producto que presentará el estudiante"
-                  />
-                </label>
-              </div>
-            </details>
+                </div>
+              </details>
             )}
             <div className="notice">
               Guardar la actividad no registra asistencia ni confirma que la clase se impartió. La
@@ -4670,7 +4703,8 @@ function ActivityList({
           </p>
         </div>
         <span className="pill">
-          {plural(activities.length, 'evaluación', 'evaluaciones')}, {plannedActivities.length} por preparar
+          {plural(activities.length, 'evaluación', 'evaluaciones')}, {plannedActivities.length} por
+          preparar
         </span>
       </div>
       {gradingError && (
@@ -4727,7 +4761,7 @@ function ActivityList({
                             ? 'Criterios elegidos, valoración pendiente'
                             : 'Valoración pendiente'}
                     </span>
-                    <small>Máximo {activity.maxPoints} puntos</small>
+                    <small>Máximo {plural(activity.maxPoints, 'punto')}</small>
                   </td>
                   <td>
                     {activity.scoringMode === 'points' && !activity.indicatorPoints.length ? (
@@ -4862,7 +4896,7 @@ function ActivityList({
                     </span>
                     <small>
                       {plannedPoints !== null && plannedPoints !== undefined
-                        ? `Valor previsto ${plannedPoints} puntos`
+                        ? `Valor previsto ${plural(plannedPoints, 'punto')}`
                         : 'Define el valor al preparar'}
                     </small>
                   </td>
@@ -5317,7 +5351,7 @@ function EvaluationDrawer({
                     : criterionValueEditPending
                       ? 'Confirma el valor de puntos del criterio antes de guardar.'
                       : !criterionValuesMatch
-                        ? `Asigna los ${activity.maxPoints} puntos entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
+                        ? `Asigna ${thePoints(activity.maxPoints)} entre los criterios. Ahora suman ${pointText(criteriaValueTotal)}.`
                         : !allocationsValid
                           ? 'Revisa los valores de los criterios para completar la distribución de la actividad.'
                           : null;
@@ -5341,7 +5375,7 @@ function EvaluationDrawer({
         <div className="drawer-heading">
           <div>
             <p className="eyebrow">
-              Valoración de {courseCode.toUpperCase()}, máximo {activity.maxPoints} puntos
+              Valoración de {courseCode.toUpperCase()}, máximo {plural(activity.maxPoints, 'punto')}
             </p>
             <h2 id="evaluation-title">{activity.title}</h2>
             <p className="muted">
@@ -5378,7 +5412,8 @@ function EvaluationDrawer({
                 {matchingSequence.plannedPoints !== null &&
                   matchingSequence.plannedPoints !== undefined && (
                     <p>
-                      <strong>Ponderación fuente:</strong> {matchingSequence.plannedPoints} puntos
+                      <strong>Ponderación fuente:</strong>{' '}
+                      {plural(matchingSequence.plannedPoints, 'punto')}
                     </p>
                   )}
                 {matchingSequence.plannedPercent !== null &&
@@ -5434,7 +5469,7 @@ function EvaluationDrawer({
                 <strong>{METHOD_LABELS[method]}</strong>
                 <span>
                   {method === 'points'
-                    ? `Escribes la nota de cada estudiante sobre ${activity.maxPoints} puntos.`
+                    ? `Escribes la nota de cada estudiante sobre ${plural(activity.maxPoints, 'punto')}.`
                     : method === 'rubric'
                       ? 'Evalúas criterios con niveles y los vinculas a competencias.'
                       : method === 'checklist'

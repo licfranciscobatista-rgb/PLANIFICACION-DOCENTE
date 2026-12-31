@@ -99,6 +99,8 @@ export interface Course {
   isInactive?: boolean;
   students: Student[];
 }
+/** El curso tal como encabeza sus documentos. */
+export type CourseHeading = Pick<Course, 'id' | 'code' | 'name' | 'subject' | 'educationLevel'>;
 export interface RecyclableCourse {
   id: string;
   code: string;
@@ -118,8 +120,9 @@ export interface DocumentVerification {
   /**
    * `unknown`: no coincide con ninguna acta que la cuenta pueda consultar. `damaged`: el original
    * guardado no supera su propia comprobación. `unverifiable`: falta la clave del servidor.
+   * `restored`: coincide con una copia que volvió de un respaldo y no se puede certificar.
    */
-  status: 'authentic' | 'altered' | 'unknown' | 'damaged' | 'unverifiable';
+  status: 'authentic' | 'altered' | 'unknown' | 'damaged' | 'unverifiable' | 'restored';
   /** Coincide, aunque un programa cambió los saltos de línea o la codificación. */
   reformatted: boolean;
   document: {
@@ -389,7 +392,7 @@ export interface AttendanceView {
   unverified?: true;
 }
 export interface CourseRegisterSummary {
-  course: Pick<Course, 'id' | 'code' | 'name'>;
+  course: CourseHeading;
   calendarThrough: string;
   totals: {
     sessions: number;
@@ -750,15 +753,16 @@ export interface CategoryReport {
     behavior: DailyComponentReport;
     discipline: DailyComponentReport;
   };
+  /** Porcentaje logrado en las clases que el docente valoró; `null` si no valoró ninguna. */
+  dailyObserved?: { participation: number | null; behavior: number | null };
 }
 export interface CompetencyScore {
   key: CompetencyKey;
   label: string;
   points: number;
   possible: number;
-  observedPossible?: number;
+  /** Logro sobre lo ya evaluado; `null` si no se ha evaluado nada. Lo pendiente no es un cero. */
   percentage: number | null;
-  observedPercentage?: number | null;
   graded: number;
   pending: number;
 }
@@ -851,6 +855,8 @@ export interface StudentReport {
     maxPoints: number;
     included: boolean;
     countedInPeriod?: boolean;
+    /** Si algún estudiante del curso ya tiene nota. Si no, lo pendiente es calificarla. */
+    gradedInCourse?: boolean;
     quickCapture?: boolean;
     rubric: RubricCriterion[];
     indicatorPoints: ActivityIndicatorPoint[];
@@ -959,15 +965,24 @@ export interface StudentCourseBenchmark {
 }
 export type StudentRiskLevel = 'en_ruta' | 'atencion' | 'apoyo_prioritario';
 /** Datos de los boletines para las familias, de un curso completo o de un estudiante. */
+export interface PeriodEvolution {
+  period: string;
+  /** Como quedó el período: con la recuperación, si la hubo. */
+  score: number | null;
+  recovered?: boolean;
+  attendance: number | null;
+}
 export interface CourseFamilyReports {
-  course: { id: string; code: string; name: string };
+  course: CourseHeading;
   period: string;
   teacherProfile: TeacherProfile;
   useProfileGrade: boolean;
   passingScore: number;
   reports: {
     report: StudentReport;
-    periodEvolution: { period: string; score: number | null; attendance: number | null }[];
+    periodEvolution: PeriodEvolution[];
+    /** Cómo terminó el año, si ya se le puede decir a la familia. */
+    outcome: import('./recovery').YearOutcome | null;
     followups: StudentFollowup[];
   }[];
 }
@@ -1056,10 +1071,12 @@ export interface StudentAcrossCourses {
   }[];
 }
 export interface CourseExecutiveReport {
-  course: { id: string; code: string; name: string };
+  course: CourseHeading;
   period: string;
   availablePeriods: string[];
   passingScore: number;
+  /** Inicial, 1.º y 2.º de Primaria: el corte anual no reprueba a nadie. */
+  noRetention: boolean;
   summary: {
     totalStudents: number;
     activeStudents: number;
@@ -1114,6 +1131,8 @@ export interface StudentReport {
   /** Solo en un período cerrado: si su nota es la del perfil con que se cerró. */
   profileApplies?: boolean;
   profileGrade?: import('./profile-grade').ProfileGrade;
+  /** La nota del período después de su Recuperación Pedagógica. Falta si la RP no la cambió. */
+  recovery?: { rp: number; score: number; label: string };
   courseBenchmark?: StudentCourseBenchmark;
 }
 export class AppError extends Error {

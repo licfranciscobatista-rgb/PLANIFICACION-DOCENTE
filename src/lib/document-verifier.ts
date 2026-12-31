@@ -84,13 +84,19 @@ export async function verifyDocument(
   if (content.length > MAX_DOCUMENT_CHARACTERS)
     throw new AppError(413, 'El documento es demasiado grande para ser un acta.');
 
-  type Found = { id: string; owner_id: string; markdown_content: string; readable: boolean };
+  type Found = {
+    id: string;
+    owner_id: string;
+    markdown_content: string;
+    readable: boolean;
+    restored: boolean;
+  };
   const id = /^- Identificador: ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b/im.exec(
     content,
   )?.[1];
   const candidates = (
     await db.query<Found>(
-      `SELECT a.id,a.owner_id,a.markdown_content,
+      `SELECT a.id,a.owner_id,a.markdown_content,coalesce(a.integrity_signature LIKE 'restored:%',false) AS restored,
          (EXISTS(SELECT 1 FROM workspaces w WHERE w.owner_id=a.owner_id AND $1 IN (w.owner_id,w.teacher_owner))
           OR EXISTS(SELECT 1 FROM supervision_access s WHERE s.owner_id=a.owner_id AND s.viewer_id=$1
                     AND s.revoked_at IS NULL AND s.access_expires_at>now())) AS readable
@@ -99,10 +105,17 @@ export async function verifyDocument(
     )
   ).rows;
   const received = canonical(content);
-  const match =
-    candidates.find((item) => item.markdown_content === content) ??
-    candidates.find((item) => canonical(item.markdown_content) === received);
-  const target = match ?? candidates.find((item) => item.readable && item.id === id?.toLowerCase());
+  const equal = (items: Found[]) =>
+    items.find((item) => item.markdown_content === content) ??
+    items.find((item) => canonical(item.markdown_content) === received);
+  const issued = candidates.filter((item) => !item.restored);
+  // Una copia restaurada no demuestra nada. Solo cuenta en su propia cuenta, y nunca oculta que el
+  // documento difiere del acta que emitió el sistema.
+  const original =
+    equal(issued) ?? issued.find((item) => item.readable && item.id === id?.toLowerCase());
+  const copy = original ? undefined : equal(candidates.filter((item) => item.readable));
+  const target = original ?? copy;
+  const match = copy ?? equal(issued);
   const unknown: DocumentVerification = {
     status: 'unknown',
     reformatted: false,
@@ -141,7 +154,7 @@ export async function verifyDocument(
   ).rows[0];
   const changes = match ? [] : documentChanges(canonical(stored!.markdownContent), received);
   return {
-    status: match ? 'authentic' : 'altered',
+    status: copy ? 'restored' : match ? 'authentic' : 'altered',
     reformatted: Boolean(match) && match!.markdown_content !== content,
     document: {
       id: stored!.id,

@@ -1,7 +1,8 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { CourseRegisterSummary, TeacherProfile } from './model';
 import { fitText, type PdfFont } from './pdf-kit';
-import { defaultTeacherProfile } from './teacher-config';
+import { defaultTeacherProfile, documentHeading } from './teacher-config';
+import { plural } from './plural';
 
 const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
@@ -80,13 +81,16 @@ function drawPanel(
     },
   );
   if (month) {
-    page.drawText(`${month.taught} días trabajados · ${month.notTaught} no impartidos`, {
-      x,
-      y: 695,
-      size: 5.3,
-      font: regular,
-      color: muted,
-    });
+    page.drawText(
+      `${plural(month.taught, 'día trabajado', 'días trabajados')} · ${plural(month.notTaught, 'no impartido', 'no impartidos')}`,
+      {
+        x,
+        y: 695,
+        size: 5.3,
+        font: regular,
+        color: muted,
+      },
+    );
   }
 
   // Official monthly headings: one day column per worked class, followed by T and %.
@@ -186,6 +190,11 @@ function drawPanel(
   }
 }
 
+function registerHeading({ course }: CourseRegisterSummary, profile: TeacherProfile) {
+  const { subject, level } = documentHeading(course, profile);
+  return `${subject || 'Asignatura no indicada'} · ${level || 'Nivel no indicado'} · CURSO ${course.code} · AÑO ESCOLAR ${profile.schoolYear}`;
+}
+
 function drawRosterPage(
   document: PDFDocument,
   summary: CourseRegisterSummary,
@@ -201,17 +210,7 @@ function drawRosterPage(
     .sort((a, b) => a.student.number - b.student.number)
     .slice(rowOffset, rowOffset + ROW_COUNT);
   drawCentered(page, 'NÓMINA PARA EL REGISTRO DE ASISTENCIA', 0, PAGE_WIDTH, 755, bold, 12);
-  const subject = profile.subject || 'Asignatura no indicada';
-  const level = profile.educationLevel || 'Nivel no indicado';
-  drawCentered(
-    page,
-    `${subject} · ${level} · CURSO ${summary.course.code} · AÑO ESCOLAR ${profile.schoolYear}`,
-    0,
-    PAGE_WIDTH,
-    738,
-    regular,
-    7,
-  );
+  drawCentered(page, registerHeading(summary, profile), 0, PAGE_WIDTH, 738, regular, 7);
   if (profile.schoolName)
     drawCentered(page, profile.schoolName, 0, PAGE_WIDTH, 726, regular, 6, muted);
   if (demo)
@@ -329,7 +328,7 @@ export async function buildAttendanceRegisterPdf(
 
   const document = await PDFDocument.create();
   document.setTitle(
-    `Registro de asistencia ${summary.course.code} · ${profile.subject || 'Asignatura'} · ${profile.schoolYear}`,
+    `Registro de asistencia ${summary.course.code} · ${documentHeading(summary.course, profile).subject || 'Asignatura'} · ${profile.schoolYear}`,
   );
   document.setSubject('Registro mensual de asistencia y puntualidad por curso');
   document.setCreator('Registro docente');
@@ -341,15 +340,7 @@ export async function buildAttendanceRegisterPdf(
   pagePairs.forEach(({ left, right, rowOffset }, pageIndex) => {
     const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     drawCentered(page, 'REGISTRO DE ASISTENCIA Y PUNTUALIDAD', 0, PAGE_WIDTH, 765, bold, 11);
-    drawCentered(
-      page,
-      `${profile.subject || 'Asignatura no indicada'} · ${profile.educationLevel || 'Nivel no indicado'} · CURSO ${summary.course.code} · AÑO ESCOLAR ${profile.schoolYear}`,
-      0,
-      PAGE_WIDTH,
-      750,
-      regular,
-      7,
-    );
+    drawCentered(page, registerHeading(summary, profile), 0, PAGE_WIDTH, 750, regular, 7);
     if (profile.schoolName)
       drawCentered(page, profile.schoolName, 0, PAGE_WIDTH, 739, regular, 6, muted);
     page.drawText(

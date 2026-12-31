@@ -14,21 +14,23 @@ import {
   type StudentRiskLevel,
 } from '../model';
 import { round } from '../engine';
-import { profileChangesGrade } from '../profile-grade';
+import { hasNoRetention } from '../minerd';
+import { LEVEL_NAMES, levelCode, profileChangesGrade } from '../profile-grade';
 import {
   closedPeriodScore,
   hasEvidence,
   riskStatus,
   numericPeriodScore,
   periodGrade,
+  settledGrade,
   studentRiskAssessment,
 } from '../student-profile';
-import { raisedFrom } from '../recovery';
+import { raisedFrom, yearEnded, yearOutcome } from '../recovery';
 import { otherEnrolments } from '../student-identity';
 import { computeReteachingAnalytics } from '../classroom-analytics';
 import type { EvidenceBooklet } from '../evidence-booklet';
 import { json, num, str, type Row } from '../values';
-import { student, activityFields } from './shared';
+import { activityFields, courseHeading, student } from './shared';
 import type { RegistroService } from '../service';
 
 export async function courseExecutiveReport(
@@ -66,6 +68,8 @@ export async function courseExecutiveReport(
 
   const useProfileGrade = profileChangesGrade(evalProfile);
   const passingScore = evalProfile.scale.passingScore;
+  const heading = courseHeading(course);
+  const noRetention = hasNoRetention(heading.educationLevel, str(course.grade_level));
   const dirFollowups = new Map(
     followupCounts.rows.map((row) => [str(row.student_id), Number(row.count)] as const),
   );
@@ -151,7 +155,16 @@ export async function courseExecutiveReport(
       const attAvg = avgNumbers(attendanceVals);
       let riskLevel: StudentRiskLevel = 'en_ruta';
       const riskReasons: string[] = [];
-      if (finalAverage !== null && finalAverage < passingScore) {
+      if (noRetention) {
+        // Donde nadie repite no hay mínimo que alcanzar: se dice en qué nivel va, no cuánto le falta.
+        const level = finalAverage === null ? 'L' : levelCode(finalAverage);
+        if (level !== 'L') {
+          riskLevel = level === 'I' ? 'apoyo_prioritario' : 'atencion';
+          riskReasons.push(
+            `${final.annualProvisional ? 'Lleva' : 'Cerró'} el año en «${level} · ${LEVEL_NAMES[level]}».`,
+          );
+        }
+      } else if (finalAverage !== null && finalAverage < passingScore) {
         riskLevel = 'apoyo_prioritario';
         riskReasons.push(
           `Promedio anual (${finalAverage}) por debajo del mínimo (${passingScore}).`,
@@ -202,6 +215,8 @@ export async function courseExecutiveReport(
           passingScore,
           useProfileGrade,
           previousPeriodScore: prevScore,
+          // El corte de un período muestra sus notas como quedaron antes de recuperar.
+          beforeRecovery: true,
         })
       : { level: 'en_ruta' as StudentRiskLevel, reasons: [] as string[] };
     return {
@@ -234,8 +249,11 @@ export async function courseExecutiveReport(
     .map((row) => row.attendancePercent)
     .filter((value): value is number => value !== null);
 
-  const passingCount = scoredActive.filter((value) => value >= passingScore).length;
-  const failingCount = scoredActive.filter((value) => value < passingScore).length;
+  const everyonePasses = noRetention && selectedPeriod === 'ANUAL';
+  const passingCount = scoredActive.filter(
+    (value) => everyonePasses || value >= passingScore,
+  ).length;
+  const failingCount = scoredActive.length - passingCount;
   const pendingCount = activeRows.length - scoredActive.length;
 
   const gradeDistribution: CourseExecutiveReport['gradeDistribution'] = [
@@ -287,8 +305,9 @@ export async function courseExecutiveReport(
       compStats.set(comp.key, entry);
     }
   }
+  // Una competencia que nadie ha evaluado todavía no es un logro de cero: no se incluye.
   const competencyAverages: CourseExecutiveReport['competencyAverages'] = COMPETENCY_GROUPS.filter(
-    (group) => compStats.has(group.key),
+    (group) => compStats.get(group.key)?.values.length,
   ).map((group) => {
     const item = compStats.get(group.key)!;
     return {
@@ -300,10 +319,11 @@ export async function courseExecutiveReport(
   });
 
   return {
-    course: { id: str(course.id), code: str(course.code), name: str(course.name) },
+    course: heading,
     period: selectedPeriod,
     availablePeriods,
     passingScore,
+    noRetention,
     summary: {
       totalStudents: students.length,
       activeStudents: activeRows.length,
@@ -361,6 +381,10 @@ export async function familyReports(
   // Las mismas reglas que la ficha del estudiante y el informe a dirección: las del curso.
   const useProfileGrade = profileChangesGrade(courseProfile);
   const reader = service.forStudents(students);
+  // La situación final solo existe con el año terminado; antes no se calcula la sábana del curso.
+  const annual = yearEnded(course.closed_periods as string[], plans, service.today())
+    ? await reader.annualRecovery(ownerId, courseId)
+    : null;
   const reports: CourseFamilyReports['reports'] = [];
   for (const student of students) {
     const periodEvolution = [];
@@ -370,18 +394,20 @@ export async function familyReports(
       if (item.period === period) selected = report;
       periodEvolution.push({
         period: item.period,
-        score: numericPeriodScore(report, useProfileGrade),
+        score: report.recovery?.score ?? numericPeriodScore(report, useProfileGrade),
+        recovered: Boolean(report.recovery),
         attendance: report.attendance.percent,
       });
     }
     reports.push({
       report: selected!,
       periodEvolution,
+      outcome: annual && yearOutcome(annual, student.id),
       followups: await reader.studentFollowups(ownerId, courseId, student.id),
     });
   }
   return {
-    course: { id: str(course.id), code: str(course.code), name: str(course.name) },
+    course: courseHeading(course),
     period,
     teacherProfile,
     useProfileGrade,
@@ -613,13 +639,13 @@ export async function studentAcrossCourses(
     let selected: { report: StudentReport; previous: number | null } | null = null;
     for (const plan of plans) {
       const report = await reader.report(ownerId, item.course.id, item.student.id, plan.period);
-      const { value, inProgress } = periodGrade(report, useProfileGrade);
+      const { value, inProgress } = settledGrade(report, useProfileGrade);
       if (plan.period === period)
         selected = { report, previous: periods[periods.length - 1]?.score ?? null };
       periods.push({
         period: plan.period,
         value,
-        score: numericPeriodScore(report, useProfileGrade),
+        score: report.recovery?.score ?? numericPeriodScore(report, useProfileGrade),
         inProgress,
       });
     }

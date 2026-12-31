@@ -1,14 +1,15 @@
 # Continuidad para la siguiente fase
 
-Documento para que otra persona u otra IA siga exactamente donde quedó este trabajo. Reglas del negocio y mapa del sistema: [FLUJO-ACTUAL.md](FLUJO-ACTUAL.md). Contratos de los documentos Excel, PDF y respaldo: [HANDOFF-FRENTE-PARALELO-2.md](HANDOFF-FRENTE-PARALELO-2.md).
+Documento para que otra persona u otra IA siga exactamente donde quedó este trabajo. Reglas del negocio y mapa del sistema: [FLUJO-ACTUAL.md](FLUJO-ACTUAL.md). Contratos de los documentos Excel, PDF y respaldo: [HANDOFF-FRENTE-PARALELO-2.md](HANDOFF-FRENTE-PARALELO-2.md). Restaurar un respaldo y volver a subir el Excel: [HANDOFF-RESTAURACION-Y-REIMPORTACION.md](HANDOFF-RESTAURACION-Y-REIMPORTACION.md). Trabajo en Windows: [HANDOFF-LOCAL.md](HANDOFF-LOCAL.md).
 
 ---
 
 ## 1. Estado del repositorio
 
-- **Rama:** `claude/wonderful-bardeen-bjw608`, con `main` (`46c8c95`) ya unida. Pull request: [#6](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/6), abierto y sin unir.
-- **Último commit con código:** `5d72c79`. El siguiente solo cambia documentación.
-- **Dependencias:** ninguna nueva. Se agregó la entrada `test:flujos` a `package.json`.
+- **`main`:** `fd1c6ea`. Ya tiene unidos el pull request [#6](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/6) (este trabajo), el de Windows y la restauración con la reimportación.
+- **Rama `claude/wonderful-bardeen-bjw608`:** parte de ese `main` y corrige lo que encontró la revisión posterior (sección 1.4). Sin pull request todavía.
+- **En producción sigue `d563fea`**, la versión anterior a #6: el despliegue de `fd1c6ea` falló. No se tocaron ni la base ni el servicio publicado. Causa y arreglo, en la sección 1.4.
+- **Dependencias:** ninguna nueva.
 
 ### 1.1 Archivos creados
 
@@ -69,6 +70,18 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 
 `src/components/attendance-risk.tsx`: lo reemplaza `early-warning.tsx`, que incluye la asistencia. La acción `attendance-alerts` sigue en la API y con sus pruebas, pero ninguna pantalla la usa.
 
+### 1.4 Revisión después de unir
+
+| Qué pasaba | Causa | Arreglo |
+| --- | --- | --- |
+| **Render no publicaba la versión nueva.** | Render compila con las variables de producción a la vista y `tests/tenant-isolation.test.ts` usa el modo de demostración, prohibido allí. | `npm test` carga antes `tests/support/entorno.ts`, que quita esas variables. `tests/entorno.test.ts` avisa si `render.yaml` gana una nueva. |
+| **Volver a subir un Excel podía poner las notas de una actividad en otra**, o deshacer correcciones más recientes. | Las columnas se emparejaban por título y posición, y cada celda se comparaba solo con el registro. | El libro guarda cómo estaba al descargarse y se comparan los tres valores. Columnas solo por identificador; todo en una transacción. |
+| **Un acta alterada dentro del `.zip` salía certificada** al restaurarla. | La restauración firmaba de nuevo cualquier acta. | Solo firma las que demuestra que emitió el sistema; las demás quedan «sin certificar». |
+| **Un archivo de 88 KB podía tumbar el servidor.** | Un JSON o un Excel comprimido se leía sin límite de memoria. | Límites antes de leer, en `account-backup-bundle.ts` y con `workbook-archive.ts` en el Excel. |
+| Restaurar un curso de 40 hacía 9 500 consultas (25 s con 2 ms de red). | Una consulta por fila. | Por bloques: 38 consultas. |
+| Restaurar pasaba del límite de la cuenta gratuita y podía ocupar el año siguiente. | Faltaban esas dos comprobaciones. | `PLAN_LIMIT` y `FUTURE_SCHOOL_YEAR`. |
+| «1 estudiantes», «1 clases» en pantallas y PDF. | Texto fijo. | `src/lib/plural.ts` (antes en `src/components`) en todos los conteos de personas, clases y días. |
+
 ---
 
 ## 2. Mapa actualizado
@@ -110,6 +123,7 @@ Todo es aditivo y repetible: la versión anterior de la aplicación sigue funcio
 | POST | `create-handover`, `preview-handover`, `accept-handover`, `cancel-handover`, `use-own-rules` | Entrega de un curso. |
 | POST | `verify-document` | Si un acta es auténtica y qué líneas cambiaron. También en `/api/supervision`. |
 | GET | `/api/registro/{gradebook-workbook,closing-pdf,backup-bundle}` | Excel, PDF y respaldo. |
+| POST | `/api/registro/{backup-restore,gradebook-import}` | Restaurar un respaldo y volver a subir el Excel. |
 
 ### 2.4 Tipos nuevos en `model.ts`
 
@@ -128,7 +142,7 @@ service.forStudents(roster)              // lecturas agrupadas para toda la list
 perStudent(sql, posición)                // declara una consulta que se agrupa por estudiante
 createHandover(db, service, owner, me, { courseId, email, reason, sharePrivate })
 acceptHandover(db, service, me, { code, courseCode? })
-verifyDocument(db, account, content)     // authentic | altered | unknown | damaged | unverifiable
+verifyDocument(db, account, content)     // authentic | altered | restored | unknown | damaged | unverifiable
 saveCapture(action, input, { target, label })   // guarda o encola en el navegador
 lockedPeriod(course, { date } | { period })     // período cerrado que lo protege, o null
 service.decideFinalGrade(ownerId, { courseId, studentId, stage, exact, choice })  // 409 si la nota ya es otra
@@ -146,6 +160,8 @@ raisedFrom(row)                          // nota exacta de quien fue elevado al 
 | `COURSE_LOCKED`, `PERIOD_LOCKED` | Curso archivado o período cerrado. |
 | `COURSE_IN_HANDOVER`, `HANDOVER_NOT_AVAILABLE`, `COURSE_CODE_TAKEN` | Entrega de un curso. **Nuevos.** |
 | `BUSY` | Dos guardados chocaron en la base; el navegador reintenta. **Nuevo.** |
+| `IMPORT_PREVIEW_STALE` | El registro cambió después de revisar el Excel; la pantalla vuelve a comparar. **Nuevo.** |
+| `WORKSPACE_NOT_EMPTY`, `SCHOOL_YEAR_EXISTS`, `SCHOOL_YEAR_MISMATCH`, `FUTURE_SCHOOL_YEAR` | Destino que no puede recibir un respaldo. **Nuevos.** |
 | `OFFLINE`, `SESSION`, `UNAVAILABLE` | Los pone el navegador: sin red, sesión vencida, servidor caído. **Nuevos.** |
 
 ### 3.3 Reglas del negocio
@@ -164,23 +180,24 @@ Ninguna obligatoria nueva. Opcionales: `COURSE_ARCHIVE_SIGNING_KEY` y `COURSE_RE
 
 ## 4. Pruebas ejecutadas
 
-Todo se ejecutó sobre el commit indicado en la sección 1, en Linux con Node.js 22 y Chromium.
+Resultados de la rama de la sección 1, en Linux con Chromium.
 
 | Comprobación | Resultado |
 | --- | --- |
 | `npm run typecheck` | 0 errores |
 | `npm run lint` | 0 errores y 4 avisos de dependencias de *hooks* que ya existían |
-| `npm test` | 355 de 355, en 4 min 55 s |
-| `npm test` con `TEST_DATABASE_URL` (suma concurrencia en PostgreSQL 16) | 380 de 380 |
-| La suite completa con PostgreSQL 16 en lugar de la base embebida | 350 de 355. Las cinco restantes reabren una base en disco, algo que solo existe en la embebida: `workflow.test.ts` (reapertura y la exportación que depende de ella) y las tres de `schema-migrations.test.ts` |
-| `npm run test:flujos` | 27 de 27 |
-| `npm run test:ui` | 21 de 21 en accesibilidad y errores de consola, en los dos temas, **sin comparar capturas** (`--ignore-snapshots`): las de referencia son de Windows con Edge |
-| `npm run build` | Correcto |
+| `npm test` con las variables de Render y Node.js 24.22.1 | 381 de 381, en 5 min 43 s |
+| `npm test` con `TEST_DATABASE_URL` (suma concurrencia en PostgreSQL 16) | 407 de 407 |
+| La suite completa con PostgreSQL 16 en lugar de la base embebida | 376 de 381. Las cinco restantes reabren una base en disco, algo que solo existe en la embebida: `workflow.test.ts` (reapertura y la exportación que depende de ella) y las tres de `schema-migrations.test.ts` |
+| `npm run test:flujos` | 29 de 29 |
+| `npm run test:ui` | 94 de 94 en accesibilidad, recorridos y errores de consola, **sin comparar capturas** (`--ignore-snapshots`): las de referencia son de Windows con Edge |
+| `npm run build` | Correcto, también con las variables de Render |
+| Arranque como en Render (`db:migrate` dos veces y `npm start`) | Responde 200 en `/api/health`; sin sesión no entrega datos |
 | `npm audit --omit=dev` | 0 vulnerabilidades |
 
 **Migración y vuelta atrás, en PostgreSQL real**
 
-- Con `main` se creó un registro de 3 cursos, 42 estudiantes, 1 281 marcas, 1 663 notas y un acta. Migrado tres veces a esta versión conserva las mismas filas y la misma huella del acta. Al comparar 179 informes, 143 114 valores son idénticos; los demás difieren en 0.01 por la corrección del redondeo. Esta comparación es de `0d43d63`; el commit actual solo agrega una columna y cambia la nota final del reporte a Dirección (29 523 valores idénticos entre ambos en 16 cursos al azar).
+- Con `main` se creó un registro de 3 cursos, 42 estudiantes, 1 281 marcas, 1 663 notas y un acta. Migrado tres veces a esta versión conserva las mismas filas y la misma huella del acta. Al comparar 179 informes, 143 114 valores son idénticos; los demás difieren en 0.01 por la corrección del redondeo. Esta comparación es de `0d43d63`; lo que llegó a `main` solo agrega una columna y cambia la nota final del reporte a Dirección (29 523 valores idénticos entre ambos en 16 cursos al azar).
 - Las 207 pruebas de `main` pasan sobre el esquema nuevo: durante el despliegue, o si hay que volver a la versión anterior, la aplicación sigue funcionando.
 
 **Rendimiento** (`npx tsx scripts/benchmark-course.ts 40 5`: 40 estudiantes, cuatro períodos, 5 ms por consulta). La huella de cada resultado era la misma en las dos versiones hasta `0d43d63`. Después cambiaron las de la sábana, que lleva la decisión del docente, y la del reporte a Dirección, que ahora usa esa nota final.
@@ -197,9 +214,11 @@ Todo se ejecutó sobre el commit indicado en la sección 1, en Linux con Node.js
 | Guardar valoración diaria | 64 · 434 ms | 21 · 142 ms |
 | Importar una nómina | 49 · 309 ms | 9 · 66 ms |
 
+Restaurar un respaldo de 10 cursos de 40 estudiantes (95 000 filas): 38 consultas, 4,4 s y unos 140 MB de memoria; descargarlo, 14 s y 160 MB.
+
 Otras medidas: aviso de notas a un paso del mínimo, 1 consulta mientras dura el año y unos 250 ms por curso de 40 cuando termina; alerta temprana, 14 consultas y 62 ms con 12 600 marcas; entregar un curso de 3 150 marcas, 515 ms, y recibirlo, 481 ms, en una base con 1,26 millones; cuadernillo anual de 90 estudiantes, 48 consultas y 1,4 s.
 
-**Sin comprobar:** correo y sesión reales de Neon Auth, el despliegue en Render, Excel y una impresora reales, un teléfono físico, y la interfaz de quien recibe un curso con dos cuentas de verdad (el servidor sí tiene sus pruebas; la ventana se revisó con una respuesta simulada).
+**Sin comprobar:** correo y sesión reales de Neon Auth, el despliegue real en Render (se ensayó su comando, sus variables y su versión de Node), Excel y una impresora reales, un teléfono físico, y la interfaz de quien recibe un curso con dos cuentas de verdad (el servidor sí tiene sus pruebas; la ventana se revisó con una respuesta simulada).
 
 ---
 
@@ -210,13 +229,13 @@ Otras medidas: aviso de notas a un paso del mínimo, 1 consulta mientras dura el
 2. **Clave de firma de las actas.** Sin `COURSE_ARCHIVE_SIGNING_KEY` las actas llevan solo su huella. Conviene decidirlo antes de emitir actas reales y guardar una copia de la clave.
 
 ### 5.2 Por hacer, en orden
-1. **Capturas de referencia.** Las de `tests/ui/capturas` son de Windows con Edge y anteriores a estas pantallas. Regenerarlas en Windows, mirando cada diferencia (`npm run test:ui:actualizar`).
-2. **Ventanas de actividades.** `src/components/activity-workspace.tsx:2019`, `:3697` y `:5360` tienen `role="dialog"` sin encerrar el foco. Usar `Popup` de `modal.tsx`.
-3. **Singular y plural** («1 estudiantes») en `courses.tsx`, `courses-advanced.tsx`, `course-configuration.tsx`, `students.tsx`, `ledger.tsx`, `quick-grade-matrix.tsx`, `statistics.tsx`, `reports.tsx`, `attendance-workbook-import.tsx` y `activity-workspace.tsx`.
+1. **Publicar la corrección.** Hasta que esta rama llegue a `main` y Render la despliegue, conviene no usar las dos rutas nuevas: restaurar un respaldo y volver a subir el Excel.
+2. **Capturas de referencia.** Hay que regenerarlas en Windows, mirando cada diferencia (`npm run test:ui:actualizar`): cambiaron textos de Inicio, Asistencia e Importación.
+3. **Comprobaciones con equipos reales:** sección 6.
 4. **Abrir la aplicación sin internet.** La cola guarda lo escrito mientras la página siga abierta. Para abrirla sin red hace falta un *service worker*; la cola (`src/lib/capture-queue.ts`) no cambiaría.
 5. **Captura directa y cuadro del período sin conexión.** Hoy necesitan red (`src/lib/quick-grades.ts`, `src/lib/period-sheet.ts`): no llevan `requestId`.
-6. **Restaurar un respaldo.** El `.zip` se descarga y se comprueba, pero no hay forma de cargarlo. `verifyBackupBundle` ya valida todas las referencias.
-7. **Partir `report()`** (`src/lib/registro/student-report.ts:43`, unas 800 líneas) en asistencia, categorías y competencias. `tests/report-batching.test.ts` compara resultados.
+6. **Partir `report()`** (`src/lib/registro/student-report.ts:43`, unas 800 líneas) en asistencia, categorías y competencias. `tests/report-batching.test.ts` compara resultados.
+7. **Dos piezas para lo mismo:** `use-dialog-focus.ts` y `Popup` de `modal.tsx` encierran el foco, y `tests/ui/flujos/` repite parte de `tests/flujos/`. Conviene quedarse con una de cada.
 8. **Retirar `attendance-alerts`** si no se va a usar: `src/app/api/registro/route.ts` y `service.attendanceAlerts`.
 
 ### 5.3 Riesgos conocidos
@@ -229,10 +248,10 @@ Otras medidas: aviso de notas a un paso del mínimo, 1 consulta mientras dura el
 
 ## 6. Para seguir en tu computadora
 
-Copia todo lo que hay entre las líneas y pégalo en Claude Code, abierto en la carpeta del proyecto en tu computadora.
+Lo que solo se comprueba con Windows, Excel y un teléfono. Copia lo que hay entre las líneas y pégalo en Claude Code, abierto en la carpeta del proyecto.
 
 ````markdown
-Trabaja en **Registro Docente MINERD** (Next.js 16, React 19, PostgreSQL/Neon, PGlite, Playwright). La parte de servidor, datos y funciones nuevas ya está terminada en la rama `claude/wonderful-bardeen-bjw608`. A ti te toca lo que solo se comprueba bien en esta computadora con Windows. Lee primero `docs/HANDOFF-SIGUIENTE-FASE.md` y `docs/FLUJO-ACTUAL.md` de esa rama.
+Trabaja en **Registro Docente MINERD** (Next.js 16, React 19, PostgreSQL/Neon, PGlite, Playwright). El programa está terminado y revisado. A ti te toca lo que solo se comprueba en esta computadora con Windows. Lee primero `docs/HANDOFF-SIGUIENTE-FASE.md`, `docs/HANDOFF-LOCAL.md` y `docs/HANDOFF-RESTAURACION-Y-REIMPORTACION.md`.
 
 Trabaja sin detenerte a preguntar, salvo donde dice **DETENTE**.
 
@@ -240,12 +259,12 @@ Trabaja sin detenerte a preguntar, salvo donde dice **DETENTE**.
 
 ```powershell
 git fetch origin
-git worktree add ../registro-pantallas -b local/pantallas-y-playwright origin/claude/wonderful-bardeen-bjw608
-cd ../registro-pantallas
+git worktree add ../registro-comprobacion -b local/comprobacion-final origin/main
+cd ../registro-comprobacion
 npm ci
 ```
 
-Si la rama `local/pantallas-y-playwright` ya existe con trabajo tuyo, no la borres: entra en ella y une la de la nube con `git merge origin/claude/wonderful-bardeen-bjw608`.
+Comprueba que esa copia ya incluye `tests/support/entorno.ts`. Si no está, la corrección todavía no llegó a `main`: usa `origin/claude/wonderful-bardeen-bjw608` en su lugar.
 
 **DETENTE si hay una base real configurada.** Comprueba, sin mostrar nunca el valor:
 
@@ -256,19 +275,17 @@ Select-String -Path .env* -Pattern '^\s*DATABASE_URL\s*=\s*\S' -Quiet
 
 Si alguno responde `True`, no ejecutes la aplicación ni las pruebas y avísame.
 
-**2. Punto de partida.** Ejecuta y anota el resultado de `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:flujos` y `npm run test:ui`. Los cuatro primeros pasan en la nube. `test:ui` fallará en casi todas las capturas porque las de referencia son anteriores a estas pantallas.
+**2. Capturas.** Ejecuta `npm run test:ui`. Mira cada diferencia: si es un cambio intencional, regenera esa captura; si es un defecto, arréglalo antes. No las regeneres en bloque sin mirarlas.
 
-**3. Capturas.** Mira cada diferencia. Si es un cambio intencional, regenera esa captura; si es un defecto, arréglalo antes. No las regeneres en bloque sin mirarlas.
+**3. Excel de verdad.** Con la demo, descarga el libro de un curso, abre el archivo en Excel, cambia tres notas y una recuperación, guárdalo y súbelo en Importación de datos. Deben aparecer solo esos cuatro cambios. Repite después de corregir una de esas notas en la aplicación: debe avisar y no pisarla.
 
-**4. Ventanas de actividades.** En `src/components/activity-workspace.tsx` hay tres con `role="dialog"` que no encierran el foco. Pásalas a `Popup` de `src/components/modal.tsx`, como las demás, y cúbrelas en `tests/flujos/`.
+**4. Impresión.** Imprime en carta el acta, la sábana y el cuadernillo, y comprueba que nada queda cortado.
 
-**5. Singular y plural.** Todavía sale «1 estudiantes» en `courses`, `courses-advanced`, `course-configuration`, `students`, `ledger`, `quick-grade-matrix`, `statistics`, `reports`, `attendance-workbook-import` y `activity-workspace`. Crea una función pequeña y úsala en todos.
+**5. Teléfono real.** Pasa lista en una clase de prueba, activa el modo avión, sigue marcando y desactívalo. Comprueba que todo llegó una sola vez.
 
-**6. Archivos reales.** Con la demo, descarga desde Informes → Reporte a Dirección el libro de Excel y ábrelo en Excel; imprime en carta el acta, la sábana y el cuadernillo. Si tengo una plantilla vigente de SIGERD, compárala con la hoja `Carga` y dime qué columnas cambian. **DETENTE** antes de cambiar su orden.
-
-**7. Teléfono real.** Pasa lista en una clase de prueba, activa el modo avión, sigue marcando y desactívalo. Comprueba que todo llegó una sola vez.
+**6. SIGERD.** Si tengo una plantilla vigente, compárala con la hoja `Carga` del libro y dime qué columnas cambian. **DETENTE** antes de cambiar su orden.
 
 **Reglas:** no omitas ni debilites una prueba para que pase. Usa solo datos ficticios. No cambies cálculos ni `src/lib/schema.sql` sin una prueba que lo justifique. Haz commits pequeños en español.
 
-**Entrega:** repite las cinco verificaciones y `npm run build`, escribe `docs/HANDOFF-LOCAL.md` con lo hecho y lo pendiente, y sube la rama con `git push -u origin local/pantallas-y-playwright`. **DETENTE ahí:** no la unas a `main` ni publiques nada; dime que está lista.
+**Entrega:** ejecuta `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:flujos`, `npm run test:ui` y `npm run build`; actualiza `docs/HANDOFF-LOCAL.md` y sube la rama con `git push -u origin local/comprobacion-final`. **DETENTE ahí:** no la unas a `main` ni publiques nada; dime que está lista.
 ````

@@ -20,7 +20,7 @@ import { useEvaluationProfile } from './evaluation-profile-context';
 import PartActivityAssign from './part-activity-assign';
 import PartGradePanel, { type PartSaveResult, type PartSelection } from './part-grade-panel';
 import DailyWindowControl from './daily-window';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 const fmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const dailyNames = {
@@ -299,7 +299,11 @@ export default function TeacherLedgerPanel({
           : 'El resumen convierte las categorías a los puntos del período. Las categorías agrupadas se suman en una columna y conservan el desglose. Los puntos extra se agregan aparte; abajo están las actividades, criterios y competencias.'}
       </div>
       {selectedCourse !== 'all' && /^P[1-4]$/.test(selectedPeriod) && (
-        <DailyWindowControl courseId={selectedCourse} period={selectedPeriod} onSaved={remote.reload} />
+        <DailyWindowControl
+          courseId={selectedCourse}
+          period={selectedPeriod}
+          onSaved={remote.reload}
+        />
       )}
       <section className="panel ledger-panel">
         <div className="table-toolbar ledger-toolbar">
@@ -584,7 +588,12 @@ export default function TeacherLedgerPanel({
                   Las columnas suman directamente hasta 100. Las actividades se conservan por
                   separado porque este cuadro no está asignado a categorías.
                 </p>
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Cuadro del período"
+                >
                   <table className="data-table">
                     <thead>
                       <tr>
@@ -670,7 +679,9 @@ export default function TeacherLedgerPanel({
                           {categoryGroups.map((category) => (
                             <th key={category.key}>
                               {category.label}
-                              <small>{fmt.format(category.weight)} {pluralWord(category.weight, 'punto')}</small>
+                              <small>
+                                {fmt.format(category.weight)} {pluralWord(category.weight, 'punto')}
+                              </small>
                             </th>
                           ))}
                           <th>

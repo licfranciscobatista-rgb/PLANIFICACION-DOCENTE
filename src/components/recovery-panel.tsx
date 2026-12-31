@@ -109,6 +109,7 @@ export default function RecoveryPanel({
         attendancePercent: row.attendancePercent,
         profile,
         educationLevel: remote.data!.course.educationLevel,
+        gradeLevel: remote.data!.course.gradeLevel,
       });
     });
     return { ...remote.data, rows };

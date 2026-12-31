@@ -14,6 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { CompetencyKey, StudentReport } from '@/lib/model';
+import { LEVEL_NAMES, levelCode } from '@/lib/profile-grade';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNum = (value: number | null | undefined) =>
@@ -33,6 +34,7 @@ export default function StudentProfileCharts({
   onTogglePeriod = () => {},
   passingScore,
   mode,
+  words = false,
 }: {
   report: StudentReport;
   periodPoints: PeriodEvolutionPoint[];
@@ -42,18 +44,19 @@ export default function StudentProfileCharts({
   onTogglePeriod?: (period: string) => void;
   passingScore: number;
   mode: 'docente' | 'padres' | 'direccion';
+  /** Un nivel sin nota numérica: se muestra Logrado, En proceso o Iniciado, sin cifras ni mínimo. */
+  words?: boolean;
 }) {
   const showBenchmark = mode !== 'padres' && Boolean(report.courseBenchmark);
+  const level = (value: number) => LEVEL_NAMES[levelCode(value)];
   const benchCompMap = new Map(
     (report.courseBenchmark?.competencies ?? []).map((item) => [item.key, item.averagePercentage]),
   );
   const competencyBars = report.competencies
-    .filter(
-      (comp) => comp.graded > 0 && typeof (comp.observedPercentage ?? comp.percentage) === 'number',
-    )
+    .filter((comp) => comp.percentage !== null)
     .map((comp) => ({
       name: comp.label.replace(/^Competencia\s+/i, ''),
-      estudiante: comp.observedPercentage ?? comp.percentage ?? 0,
+      estudiante: comp.percentage ?? 0,
       curso: showBenchmark ? (benchCompMap.get(comp.key) ?? null) : null,
     }));
 
@@ -76,9 +79,9 @@ export default function StudentProfileCharts({
           ? Math.round(((benchCatMap.get(cat.key) ?? 0) / cat.weight) * 1000) / 10
           : null,
     }));
-  const barData = competencyBars.length > 0 ? competencyBars : categoryBars;
+  const barData = competencyBars.length > 0 || words ? competencyBars : categoryBars;
   const barTitle =
-    competencyBars.length > 0
+    competencyBars.length > 0 || words
       ? `Dominio por competencia, ${report.plan.period}`
       : `Avance por categoría (%), ${report.plan.period}`;
 
@@ -102,7 +105,7 @@ export default function StudentProfileCharts({
       const entry = periodReport?.competencies.find((item) => item.key === selectedCompetency);
       return {
         period: point.period,
-        logro: entry && entry.graded > 0 ? (entry.observedPercentage ?? entry.percentage) : null,
+        logro: entry?.percentage ?? null,
         label: current?.label ?? entry?.label ?? selectedCompetency,
       };
     });
@@ -126,7 +129,11 @@ export default function StudentProfileCharts({
             <div>
               <p className="eyebrow">SEGUIMIENTO, {report.plan.period}</p>
               <h2 id="profile-bars-title">{barTitle}</h2>
-              <p className="muted">Nivel observado por criterio, en escala de 0 a 100.</p>
+              <p className="muted">
+                {words
+                  ? 'Nivel observado en lo que ya se evaluó de cada competencia.'
+                  : 'Nivel observado por criterio, en escala de 0 a 100.'}
+              </p>
             </div>
             {barData.length > 0 && (
               <span className="student-domain-count">
@@ -143,7 +150,7 @@ export default function StudentProfileCharts({
                   <div className="student-domain-row" key={item.name}>
                     <div className="student-domain-row-heading">
                       <strong>{item.name}</strong>
-                      <span>{formatNum(item.estudiante)}%</span>
+                      <span>{words ? level(value) : `${formatNum(item.estudiante)}%`}</span>
                     </div>
                     <div
                       className="student-domain-track"
@@ -152,14 +159,18 @@ export default function StudentProfileCharts({
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={Math.round(value)}
-                      aria-valuetext={`${formatNum(item.estudiante)} por ciento`}
+                      aria-valuetext={
+                        words ? level(value) : `${formatNum(item.estudiante)} por ciento`
+                      }
                     >
                       <span style={{ width: `${value}%` }} />
-                      <i
-                        className="student-domain-threshold"
-                        style={{ left: `${Math.max(0, Math.min(100, passingScore))}%` }}
-                        aria-hidden="true"
-                      />
+                      {!words && (
+                        <i
+                          className="student-domain-threshold"
+                          style={{ left: `${Math.max(0, Math.min(100, passingScore))}%` }}
+                          aria-hidden="true"
+                        />
+                      )}
                       {showBenchmark && benchmark !== null && (
                         <i
                           className="student-domain-benchmark"
@@ -178,10 +189,12 @@ export default function StudentProfileCharts({
                 <span>
                   <i className="student-domain-legend-achieved" /> Logro observado
                 </span>
-                <span>
-                  <i className="student-domain-legend-threshold" /> Corte de aprobación,{' '}
-                  {passingScore}%
-                </span>
+                {!words && (
+                  <span>
+                    <i className="student-domain-legend-threshold" /> Corte de aprobación,{' '}
+                    {passingScore}%
+                  </span>
+                )}
                 {showBenchmark && (
                   <span>
                     <i className="student-domain-legend-benchmark" /> Promedio del curso
@@ -231,6 +244,31 @@ export default function StudentProfileCharts({
               <p className="muted student-chart-empty">
                 Selecciona al menos dos períodos para mostrar la evolución.
               </p>
+            ) : hasPeriodEvolution && words ? (
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Períodos elegidos">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Período</th>
+                      <th scope="col">Valoración</th>
+                      <th scope="col">Asistencia</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedTrend.map((point) => (
+                      <tr key={point.period}>
+                        <th scope="row">{point.period}</th>
+                        <td>{point.score === null ? 'Pendiente' : level(point.score)}</td>
+                        <td>
+                          {point.attendance === null
+                            ? 'Sin clases'
+                            : `${formatNum(point.attendance)} %`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : hasPeriodEvolution ? (
               <div
                 className="chart-box student-chart-box"
@@ -320,19 +358,27 @@ export default function StudentProfileCharts({
                   >
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="period" tick={{ fontSize: 12 }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                    <YAxis
+                      domain={[0, 100]}
+                      tick={{ fontSize: 11 }}
+                      {...(words
+                        ? { ticks: [0, 50, 80], tickFormatter: (value) => levelCode(Number(value)) }
+                        : {})}
+                    />
                     <Tooltip
                       formatter={(value) => [
                         value === null || value === undefined
                           ? 'Sin evidencia'
-                          : `${formatNum(Number(value))} %`,
+                          : words
+                            ? level(Number(value))
+                            : `${formatNum(Number(value))} %`,
                         'Logro observado',
                       ]}
                     />
                     <Line
                       type="monotone"
                       dataKey="logro"
-                      name="Logro observado (%)"
+                      name={words ? 'Logro observado' : 'Logro observado (%)'}
                       stroke="#17776d"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}

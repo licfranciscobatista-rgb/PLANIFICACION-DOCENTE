@@ -1,5 +1,7 @@
 import { SCHOOL_YEAR } from './evaluation-profile';
+import { getEducationLevelSpec } from './minerd';
 import type {
+  Course,
   TeacherProfile,
   TeacherProfileFields,
   TeacherTimetableBlockTime,
@@ -33,6 +35,18 @@ export function defaultTeacherProfile(fullName = ''): TeacherProfile {
     updatedAt: null,
   };
 }
+
+/**
+ * Asignatura y nivel que encabezan los documentos de un curso: los del curso. Un docente puede dar
+ * varias asignaturas y niveles, así que los de su perfil solo suplen lo que el curso no dice.
+ */
+export const documentHeading = (
+  course: Pick<Course, 'subject' | 'educationLevel'> | null | undefined,
+  teacher: Pick<TeacherProfile, 'subject' | 'educationLevel'> | null | undefined,
+) => ({
+  subject: course?.subject?.trim() || teacher?.subject || '',
+  level: getEducationLevelSpec(course?.educationLevel)?.shortLabel || teacher?.educationLevel || '',
+});
 
 export function normalizeTeacherBlockTimes(
   stored: TeacherTimetableBlockTime[],

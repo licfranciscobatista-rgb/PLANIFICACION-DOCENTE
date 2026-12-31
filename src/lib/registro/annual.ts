@@ -18,7 +18,7 @@ import {
   type StudentRecoveryRecord,
 } from '../recovery';
 import { AppError } from '../model';
-import { comparablePeriodScore } from '../profile-grade';
+import { comparablePeriodScore, gradedCompetencies } from '../profile-grade';
 import { json, num, str } from '../values';
 import { parse, uid } from './shared';
 import type { RegistroService } from '../service';
@@ -47,7 +47,7 @@ export async function annualRecovery(
   await service.ensureOwner(ownerId);
   const courseRow = (
     await service.db.query(
-      'SELECT id,code,name,education_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
+      'SELECT id,code,name,education_level,grade_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
       [ownerId, courseId],
     )
   ).rows[0];
@@ -91,25 +91,14 @@ export async function annualRecovery(
       new Map(
         ledger.rows.map((row) => {
           const score = row.profileGrade?.score ?? row.weightedTotal ?? null;
-          // Each competency of the period, so RP and the final grade work per competency.
-          const competencies = row.profileGrade?.specificCompetencies?.length
-            ? row.profileGrade.specificCompetencies.map((item) => ({
-                key: (item.code || item.label).trim().toUpperCase(),
-                label: item.code || item.label,
-                score: item.score,
-              }))
-            : (row.profileGrade?.competencies ?? []).map((item) => ({
-                key: item.key,
-                label: item.label,
-                score: item.score,
-              }));
           // A partial sum while the period runs must not ask for RP nor lower the CF.
           return [
             row.student.id,
             {
               score,
               inProgress: score !== null && comparablePeriodScore(row) === null,
-              competencies,
+              // Each competency of the period, so RP and the final grade work per competency.
+              competencies: gradedCompetencies(row.profileGrade),
             },
           ];
         }),
@@ -157,6 +146,7 @@ export async function annualRecovery(
       attendancePercent: attendanceByStudent.get(studentItem.id) ?? null,
       profile,
       educationLevel,
+      gradeLevel: str(courseRow.grade_level),
     }),
   );
 
@@ -166,6 +156,7 @@ export async function annualRecovery(
       code: str(courseRow.code),
       name: str(courseRow.name),
       educationLevel,
+      gradeLevel: str(courseRow.grade_level),
       subject: str(courseRow.subject),
     },
     passingScore: profile.scale.passingScore,
