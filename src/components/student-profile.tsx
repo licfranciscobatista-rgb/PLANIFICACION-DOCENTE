@@ -35,15 +35,22 @@ import {
   FOLLOWUP_VISIBILITY_LABELS,
   attendanceEvents,
   dailyDimensionPercentages,
+  familyRiskLabel,
   filterFollowupsForAudience,
+  gradedInWords,
   hasEvidence,
   isGeneratedStudentId,
   neighbours,
   numericPeriodScore,
-  periodGrade,
+  settledGrade,
   studentRiskAssessment,
 } from '@/lib/student-profile';
-import { nearPassingStudents, yearEnded, type CourseAnnualRecoverySummary } from '@/lib/recovery';
+import {
+  nearPassingStudents,
+  yearEnded,
+  yearOutcome,
+  type CourseAnnualRecoverySummary,
+} from '@/lib/recovery';
 import { otherEnrolments } from '@/lib/student-identity';
 import { documentHeading } from '@/lib/teacher-config';
 import { useEvaluationProfile } from './evaluation-profile-context';
@@ -211,17 +218,18 @@ function StudentProfileContent({
 
   const { data: report, error, loading } = useRemote<StudentReport>('report', reportParams);
 
-  // La nota final del año sale de la sábana anual. La decisión sobre una nota a un paso del mínimo
-  // es del docente: solo aparece en su vista.
+  // La nota final del año sale de la sábana anual, cuando el año ya terminó. La decisión sobre una
+  // nota a un paso del mínimo es del docente: solo aparece en su vista.
   const closed = course.closedPeriods ?? [];
   const annual = useRemote<CourseAnnualRecoverySummary>(
     'annual-recovery',
     { courseId: course.id },
-    audience === 'direccion' || (audience === 'docente' && yearEnded(closed, plans, today)),
+    audience === 'direccion' || yearEnded(closed, plans, today),
     undefined,
     true,
   );
   const annualRow = annual.data?.rows.find((row) => row.student.id === student.id);
+  const outcome = annual.data ? yearOutcome(annual.data, student.id) : null;
 
   const followupParams = useMemo(
     () => ({ courseId: course.id, studentId: student.id }),
@@ -279,7 +287,7 @@ function StudentProfileContent({
         const rep = effectivePeriodReports[plan.period];
         return {
           period: plan.period,
-          score: rep ? numericPeriodScore(rep, useProfileGrade) : null,
+          score: rep?.recovery?.score ?? (rep ? numericPeriodScore(rep, useProfileGrade) : null),
           attendance: rep?.attendance.percent ?? null,
         };
       }),
@@ -292,20 +300,26 @@ function StudentProfileContent({
     if (idx <= 0) return null;
     const prevPlan = orderedPlans[idx - 1];
     const prevRep = prevPlan ? effectivePeriodReports[prevPlan.period] : undefined;
-    return prevRep ? numericPeriodScore(prevRep, useProfileGrade) : null;
+    return (
+      prevRep?.recovery?.score ?? (prevRep ? numericPeriodScore(prevRep, useProfileGrade) : null)
+    );
   }, [orderedPlans, effectivePeriodReports, report, useProfileGrade]);
 
   const { previous, next, position, total } = neighbours(course.students, student.id);
   const heading = documentHeading(course, teacherProfile);
 
   const events = report ? attendanceEvents(report.timeline) : [];
-  const grade = report ? periodGrade(report, useProfileGrade) : null;
+  const forFamily = audience === 'padres';
+  const grade = report ? settledGrade(report, useProfileGrade, { words: forFamily }) : null;
+  // Ante la familia, un nivel sin nota numérica se dice con palabras.
+  const words = Boolean(forFamily && report && gradedInWords(report, useProfileGrade));
   const behaviorPercentage = report ? dailyDimensionPercentages(report).behavior : null;
   const risk = report
     ? studentRiskAssessment(report, {
         passingScore,
         useProfileGrade,
         previousPeriodScore,
+        outcome,
       })
     : null;
   const hasAssessmentEvidence = Boolean(report && hasEvidence(report));
@@ -544,7 +558,7 @@ function StudentProfileContent({
               </div>
             ) : (
               <div>
-                <span>Promedio del período</span>
+                <span>{words ? 'Valoración del período' : 'Promedio del período'}</span>
                 <strong>{grade.value}</strong>
                 <small>{grade.detail}</small>
               </div>
@@ -653,9 +667,14 @@ function StudentProfileContent({
                 onTogglePeriod={toggleComparisonPeriod}
                 passingScore={passingScore}
                 mode={audience}
+                words={words}
               />
               {/* No interpretamos un período vacío como buen o mal rendimiento. */}
-              {hasAssessmentEvidence ? (
+              {annual.loading ? (
+                <div className="loading-state" role="status">
+                  Calculando la situación final…
+                </div>
+              ) : hasAssessmentEvidence ? (
                 <section
                   className={`panel risk-banner risk-${risk.level}`}
                   aria-label="Estado de seguimiento del estudiante"
@@ -669,11 +688,7 @@ function StudentProfileContent({
                       ) : (
                         <AlertTriangle size={19} aria-hidden="true" />
                       )}
-                      <strong>
-                        {audience === 'padres' && risk.level === 'apoyo_prioritario'
-                          ? 'Requiere apoyo conjunto'
-                          : risk.label}
-                      </strong>
+                      <strong>{forFamily ? familyRiskLabel(risk) : risk.label}</strong>
                     </div>
                     <p>{risk.summary}</p>
                     {risk.reasons.length > 0 && (

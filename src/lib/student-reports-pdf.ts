@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type {
   Course,
   CourseExecutiveReport,
+  PeriodEvolution,
   StudentFollowup,
   StudentReport,
   TeacherProfile,
@@ -9,13 +10,16 @@ import type {
 import {
   FOLLOWUP_KIND_LABELS,
   RISK_LEVEL_META,
+  familyRiskLabel,
   filterFollowupsForAudience,
   riskStatus,
   gradedActivities,
-  numericPeriodScore,
-  periodGrade,
+  gradedInWords,
+  settledGrade,
   studentRiskAssessment,
 } from './student-profile';
+import { LEVEL_NAMES, levelCode, type LevelCode } from './profile-grade';
+import type { YearOutcome } from './recovery';
 import {
   CONTENT_W,
   C_AMBER,
@@ -47,6 +51,15 @@ import { plural } from './plural';
 const numFmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const fmt = (value: number | null | undefined) =>
   value === null || value === undefined ? 'Pend.' : numFmt.format(value);
+/** Los tres niveles de la escala en palabras, del menor al mayor, y cómo se dibujan. */
+const LEVELS: LevelCode[] = ['I', 'P', 'L'];
+const levelShare = (code: LevelCode) => (LEVELS.indexOf(code) + 1) / LEVELS.length;
+const LEVEL_COLORS: Record<LevelCode, ReturnType<typeof rgb>> = {
+  I: C_RED,
+  P: C_AMBER,
+  L: C_TEAL,
+};
+
 /** Docente, asignatura del curso y año escolar: la línea bajo el nombre del centro. */
 const teacherLine = (teacher: TeacherProfile, ...details: string[]) =>
   [
@@ -61,7 +74,9 @@ export async function buildStudentFamilyPdf(input: {
   /** De quién es la asignatura del encabezado. Sin él, la del perfil del docente. */
   course?: Pick<Course, 'subject' | 'educationLevel'>;
   report: StudentReport;
-  periodEvolution: { period: string; score: number | null; attendance: number | null }[];
+  periodEvolution: PeriodEvolution[];
+  /** Cómo terminó el año, si ya terminó: encabeza el informe en lugar de la situación del período. */
+  outcome?: YearOutcome | null;
   followups: StudentFollowup[];
   teacherProfile?: TeacherProfile;
   useProfileGrade: boolean;
@@ -71,9 +86,15 @@ export async function buildStudentFamilyPdf(input: {
   const { report, periodEvolution, useProfileGrade, passingScore, demo = false } = input;
   const teacher = input.teacherProfile ?? defaultTeacherProfile();
   const familyFollowups = filterFollowupsForAudience(input.followups, 'padres');
-  const grade = periodGrade(report, useProfileGrade);
+  // Un nivel sin nota numérica se informa con sus palabras: ni puntos, ni porcentajes, ni mínimo.
+  const words = gradedInWords(report, useProfileGrade);
+  const grade = settledGrade(report, useProfileGrade, { words: true });
   const graded = gradedActivities(report.grades);
-  const risk = studentRiskAssessment(report, { passingScore, useProfileGrade });
+  const risk = studentRiskAssessment(report, {
+    passingScore,
+    useProfileGrade,
+    outcome: input.outcome,
+  });
 
   const doc = await PDFDocument.create();
   doc.setTitle(`Informe para padres - ${report.student.name}`);
@@ -100,7 +121,6 @@ export async function buildStudentFamilyPdf(input: {
   // Status banner
   const statusColor =
     risk.level === 'en_ruta' ? C_TEAL : risk.level === 'atencion' ? C_AMBER : C_RED;
-  const statusLabel = risk.level === 'apoyo_prioritario' ? 'Requiere apoyo conjunto' : risk.label;
   page.drawRectangle({
     x: M,
     y: y - 34,
@@ -111,7 +131,7 @@ export async function buildStudentFamilyPdf(input: {
     borderWidth: 0.8,
   });
   page.drawRectangle({ x: M, y: y - 34, width: 4, height: 34, color: statusColor });
-  page.drawText(pdfText(`Estado general: ${statusLabel}`), {
+  page.drawText(pdfText(`Estado general: ${familyRiskLabel(risk)}`), {
     x: M + 12,
     y: y - 14,
     size: 9.5,
@@ -129,7 +149,12 @@ export async function buildStudentFamilyPdf(input: {
 
   // KPIs
   y = drawKpiRow(page, regular, bold, y, [
-    { label: `Nota ${report.plan.period}`, value: grade.value, note: grade.detail, accent: C_TEAL },
+    {
+      label: `${words ? 'Valoración' : 'Nota'} ${report.plan.period}`,
+      value: grade.value,
+      note: grade.detail,
+      accent: C_TEAL,
+    },
     {
       label: 'Asistencia',
       value:
@@ -180,15 +205,18 @@ export async function buildStudentFamilyPdf(input: {
   const plotW = halfW - 38;
   const plotH = chartH - 52;
   // Grid lines & passing score line
-  for (const pct of [0, 50, 100]) {
-    const gy = plotY + (pct / 100) * plotH;
+  const axis = words
+    ? LEVELS.map((code) => [levelShare(code), code] as const)
+    : ([0, 50, 100] as const).map((pct) => [pct / 100, String(pct)] as const);
+  for (const [share, label] of axis) {
+    const gy = plotY + share * plotH;
     page.drawLine({
       start: { x: plotX, y: gy },
       end: { x: plotX + plotW, y: gy },
       thickness: 0.4,
       color: C_LINE,
     });
-    page.drawText(String(pct), {
+    page.drawText(label, {
       x: leftX + 6,
       y: gy - 3,
       size: 6.5,
@@ -196,37 +224,44 @@ export async function buildStudentFamilyPdf(input: {
       color: C_MUTED,
     });
   }
-  const passY = plotY + (passingScore / 100) * plotH;
-  page.drawLine({
-    start: { x: plotX, y: passY },
-    end: { x: plotX + plotW, y: passY },
-    thickness: 0.7,
-    color: C_RED,
-    dashArray: [3, 2],
-  });
-  const periods = periodEvolution.length
-    ? periodEvolution
-    : [
-        {
-          period: report.plan.period,
-          score: numericPeriodScore(report, useProfileGrade),
-          attendance: report.attendance.percent,
-        },
-      ];
+  if (!words) {
+    const passY = plotY + (passingScore / 100) * plotH;
+    page.drawLine({
+      start: { x: plotX, y: passY },
+      end: { x: plotX + plotW, y: passY },
+      thickness: 0.7,
+      color: C_RED,
+      dashArray: [3, 2],
+    });
+  }
+  const periods = periodEvolution;
+  const legend = [
+    ...(words ? [LEVELS.map((code) => `${code}: ${LEVEL_NAMES[code]}`).join(' · ')] : []),
+    ...(periods.some((item) => item.recovered) ? ['* Con recuperación'] : []),
+  ].join('   ');
+  if (legend)
+    page.drawText(pdfText(legend), {
+      x: plotX,
+      y: y - chartH + 3.5,
+      size: 6.2,
+      font: regular,
+      color: C_MUTED,
+    });
   const slotW = plotW / Math.max(1, periods.length);
   periods.forEach((item, idx) => {
     const bx = plotX + idx * slotW + slotW * 0.24;
     const bw = Math.min(28, slotW * 0.52);
     if (item.score !== null) {
-      const bh = Math.max(2, (Math.min(100, item.score) / 100) * plotH);
+      const code = words ? levelCode(item.score) : null;
+      const bh = Math.max(2, (code ? levelShare(code) : Math.min(100, item.score) / 100) * plotH);
       page.drawRectangle({
         x: bx,
         y: plotY,
         width: bw,
         height: bh,
-        color: item.score >= passingScore ? C_TEAL : C_RED,
+        color: code ? LEVEL_COLORS[code] : item.score >= passingScore ? C_TEAL : C_RED,
       });
-      const label = fmt(item.score);
+      const label = `${code ?? fmt(item.score)}${item.recovered ? '*' : ''}`;
       page.drawText(label, {
         x: bx + (bw - bold.widthOfTextAtSize(label, 6.8)) / 2,
         y: plotY + bh + 3,
@@ -261,21 +296,28 @@ export async function buildStudentFamilyPdf(input: {
         label: c.label.replace(/^Competencia\s+/i, ''),
         pct: c.percentage,
       }))
-    : report.categories.slice(0, 6).map((c) => ({
+    : (words ? [] : report.categories.slice(0, 6)).map((c) => ({
         label: c.label,
         pct: c.points !== null && c.weight > 0 ? Math.round((c.points / c.weight) * 100) : null,
       }));
-  page.drawText(assessed.length ? 'Dominio por competencia (%)' : 'Avance por categoría (%)', {
-    x: rightX + 10,
-    y: y - 15,
-    size: 9,
-    font: bold,
-    color: C_INK,
-  });
+  page.drawText(
+    words
+      ? 'Dominio por competencia'
+      : assessed.length
+        ? 'Dominio por competencia (%)'
+        : 'Avance por categoría (%)',
+    {
+      x: rightX + 10,
+      y: y - 15,
+      size: 9,
+      font: bold,
+      color: C_INK,
+    },
+  );
   if (barItems.length > 0) {
     let by = y - 34;
     const labelW = 92;
-    const barMaxW = halfW - labelW - 44;
+    const barMaxW = halfW - labelW - (words ? 60 : 44);
     for (const item of barItems) {
       page.drawText(fitText(item.label, regular, 7.2, labelW - 4), {
         x: rightX + 10,
@@ -291,17 +333,18 @@ export async function buildStudentFamilyPdf(input: {
         height: 8,
         color: C_BG,
       });
+      const code = words && item.pct !== null ? levelCode(item.pct) : null;
       if (item.pct !== null) {
-        const w = (Math.min(100, Math.max(0, item.pct)) / 100) * barMaxW;
+        const w = (code ? levelShare(code) : Math.min(100, Math.max(0, item.pct)) / 100) * barMaxW;
         page.drawRectangle({
           x: rightX + labelW + 8,
           y: by - 1,
           width: w,
           height: 8,
-          color: item.pct >= passingScore ? C_TEAL : C_AMBER,
+          color: code ? LEVEL_COLORS[code] : item.pct >= passingScore ? C_TEAL : C_AMBER,
         });
       }
-      page.drawText(item.pct === null ? 'Pend.' : `${fmt(item.pct)}%`, {
+      page.drawText(code ? LEVEL_NAMES[code] : item.pct === null ? 'Pend.' : `${fmt(item.pct)}%`, {
         x: rightX + labelW + 12 + barMaxW,
         y: by,
         size: 7,

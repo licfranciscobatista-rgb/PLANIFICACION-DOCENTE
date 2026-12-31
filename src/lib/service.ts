@@ -202,7 +202,7 @@ export class RegistroService {
   async requireCourse(ownerId: string, courseId: string, tx = this.db) {
     parse(uid, courseId);
     const r = await tx.query(
-      'SELECT id,code,name,education_level,grade_level,subject FROM courses WHERE owner_id=$1 AND id=$2',
+      'SELECT id,code,name,education_level,grade_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
       [ownerId, courseId],
     );
     if (!r.rows.length)

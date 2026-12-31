@@ -22,9 +22,10 @@ import {
   riskStatus,
   numericPeriodScore,
   periodGrade,
+  settledGrade,
   studentRiskAssessment,
 } from '../student-profile';
-import { raisedFrom } from '../recovery';
+import { raisedFrom, yearEnded, yearOutcome } from '../recovery';
 import { otherEnrolments } from '../student-identity';
 import { computeReteachingAnalytics } from '../classroom-analytics';
 import type { EvidenceBooklet } from '../evidence-booklet';
@@ -212,6 +213,8 @@ export async function courseExecutiveReport(
           passingScore,
           useProfileGrade,
           previousPeriodScore: prevScore,
+          // El corte de un período muestra sus notas como quedaron antes de recuperar.
+          beforeRecovery: true,
         })
       : { level: 'en_ruta' as StudentRiskLevel, reasons: [] as string[] };
     return {
@@ -376,6 +379,10 @@ export async function familyReports(
   // Las mismas reglas que la ficha del estudiante y el informe a dirección: las del curso.
   const useProfileGrade = profileChangesGrade(courseProfile);
   const reader = service.forStudents(students);
+  // La situación final solo existe con el año terminado; antes no se calcula la sábana del curso.
+  const annual = yearEnded(course.closed_periods as string[], plans, service.today())
+    ? await reader.annualRecovery(ownerId, courseId)
+    : null;
   const reports: CourseFamilyReports['reports'] = [];
   for (const student of students) {
     const periodEvolution = [];
@@ -385,13 +392,15 @@ export async function familyReports(
       if (item.period === period) selected = report;
       periodEvolution.push({
         period: item.period,
-        score: numericPeriodScore(report, useProfileGrade),
+        score: report.recovery?.score ?? numericPeriodScore(report, useProfileGrade),
+        recovered: Boolean(report.recovery),
         attendance: report.attendance.percent,
       });
     }
     reports.push({
       report: selected!,
       periodEvolution,
+      outcome: annual && yearOutcome(annual, student.id),
       followups: await reader.studentFollowups(ownerId, courseId, student.id),
     });
   }
@@ -628,13 +637,13 @@ export async function studentAcrossCourses(
     let selected: { report: StudentReport; previous: number | null } | null = null;
     for (const plan of plans) {
       const report = await reader.report(ownerId, item.course.id, item.student.id, plan.period);
-      const { value, inProgress } = periodGrade(report, useProfileGrade);
+      const { value, inProgress } = settledGrade(report, useProfileGrade);
       if (plan.period === period)
         selected = { report, previous: periods[periods.length - 1]?.score ?? null };
       periods.push({
         period: plan.period,
         value,
-        score: numericPeriodScore(report, useProfileGrade),
+        score: report.recovery?.score ?? numericPeriodScore(report, useProfileGrade),
         inProgress,
       });
     }

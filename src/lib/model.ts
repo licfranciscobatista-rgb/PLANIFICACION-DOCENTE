@@ -965,6 +965,13 @@ export interface StudentCourseBenchmark {
 }
 export type StudentRiskLevel = 'en_ruta' | 'atencion' | 'apoyo_prioritario';
 /** Datos de los boletines para las familias, de un curso completo o de un estudiante. */
+export interface PeriodEvolution {
+  period: string;
+  /** Como quedó el período: con la recuperación, si la hubo. */
+  score: number | null;
+  recovered?: boolean;
+  attendance: number | null;
+}
 export interface CourseFamilyReports {
   course: CourseHeading;
   period: string;
@@ -973,7 +980,9 @@ export interface CourseFamilyReports {
   passingScore: number;
   reports: {
     report: StudentReport;
-    periodEvolution: { period: string; score: number | null; attendance: number | null }[];
+    periodEvolution: PeriodEvolution[];
+    /** Cómo terminó el año, si ya se le puede decir a la familia. */
+    outcome: import('./recovery').YearOutcome | null;
     followups: StudentFollowup[];
   }[];
 }
@@ -1122,6 +1131,8 @@ export interface StudentReport {
   /** Solo en un período cerrado: si su nota es la del perfil con que se cerró. */
   profileApplies?: boolean;
   profileGrade?: import('./profile-grade').ProfileGrade;
+  /** La nota del período después de su Recuperación Pedagógica. Falta si la RP no la cambió. */
+  recovery?: { rp: number; score: number; label: string };
   courseBenchmark?: StudentCourseBenchmark;
 }
 export class AppError extends Error {

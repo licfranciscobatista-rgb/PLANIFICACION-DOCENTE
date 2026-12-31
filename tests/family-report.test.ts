@@ -3,14 +3,19 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createTestDatabase, type DBAdapter } from '../src/lib/db';
 import type { CompetencyKey } from '../src/lib/model';
+import { profileChangesGrade } from '../src/lib/profile-grade';
+import { emptyRecoveryRecord, type StudentRecoveryRecord } from '../src/lib/recovery';
 import { RegistroService } from '../src/lib/service';
 import {
   dailyDimensionPercentages,
+  numericPeriodScore,
   pendingActivities,
   studentRiskAssessment,
 } from '../src/lib/student-profile';
 import { buildStudentFamilyPdf } from '../src/lib/student-reports-pdf';
 import { pdfText } from './support/pdf-text';
+import { randomCourse } from './support/random-course';
+import { yearCourse } from './support/year-course';
 
 /** Lo que lee la familia: solo lo que de verdad se evaluó, y como quedó después de recuperar. */
 let db: DBAdapter;
@@ -216,4 +221,187 @@ test('una actividad sin calificar a nadie es tarea del docente, no un pendiente 
   );
   assert.equal(risk(later).level, 'atencion');
   assert.match(await course.booklet(course.ana), /Completar actividades pendientes: Tarea 1/);
+});
+
+/** El informe para la familia de un estudiante, tal como lo descarga el docente. */
+async function booklet(owner: string, courseId: string, studentId: string, period: string) {
+  const family = await service.familyReports(owner, courseId, { studentId, period });
+  return pdfText(await buildStudentFamilyPdf({ ...family, ...family.reports[0]! }));
+}
+const recover = (
+  owner: string,
+  courseId: string,
+  studentId: string,
+  values: Partial<StudentRecoveryRecord>,
+) =>
+  service.saveRecoveries(owner, {
+    courseId,
+    rows: [{ ...emptyRecoveryRecord(studentId), ...values }],
+  });
+
+test('el informe dice cómo quedó el período después de recuperar', async () => {
+  const owner = 'familia-recupera';
+  today.value = '2027-03-10';
+  const course = await yearCourse(db, service, owner, {
+    grades: { Ana: [90, 88, 85, null], Luis: [60, 63, 80, null], Eva: [40, 75, 75, null] },
+  });
+  const luis = course.student('Luis');
+  assert.match(await booklet(owner, course.id, luis, 'P2'), /Requiere apoyo conjunto/);
+
+  await recover(owner, course.id, luis, { rp2: 50 });
+  await recover(owner, course.id, course.student('Eva'), { rp1: 10 });
+  await recover(owner, course.id, course.student('Ana'), { rp1: 80 });
+
+  const report = await service.report(owner, course.id, luis, 'P2');
+  assert.deepEqual(report.recovery, { rp: 50, score: 81.5, label: '81.5' });
+  assert.equal(numericPeriodScore(report, true), 63, 'la nota original se conserva');
+  const text = await booklet(owner, course.id, luis, 'P2');
+  assert.match(text, /^81\.5$/m);
+  assert.match(text, /81\.5 \/ 100; antes de recuperar, 63/);
+  assert.match(text, /Recuperó el período: pasó de 63 a 81\.5/);
+  assert.match(text, /^81\.5\*$/m);
+  assert.match(text, /\* Con recuperación/);
+  assert.doesNotMatch(text, /Requiere apoyo|Alcanzar el mínimo/);
+
+  // Recuperar sin llegar al mínimo sigue pidiendo apoyo, con la nota que quedó.
+  const eva = await booklet(owner, course.id, course.student('Eva'), 'P1');
+  assert.match(eva, /Requiere apoyo conjunto/);
+  assert.match(eva, /46 \/ 100; antes de recuperar, 40/);
+  assert.doesNotMatch(eva, /Recuperó el período/);
+
+  // Una RP sobre una nota ya aprobada no la cambia ni se menciona.
+  assert.equal(
+    (await service.report(owner, course.id, course.student('Ana'), 'P1')).recovery,
+    undefined,
+  );
+  assert.doesNotMatch(await booklet(owner, course.id, course.student('Ana'), 'P1'), /recuper/i);
+
+  // El reporte del curso a Dirección compara los períodos como se calificaron.
+  const { students } = await service.courseExecutiveReport(owner, course.id, 'P2');
+  const row = students.find((item) => item.student.id === luis)!;
+  assert.deepEqual([row.periodGrades.P2, row.riskLevel], [63, 'apoyo_prioritario']);
+});
+
+test('la nota recuperada de la ficha es la misma de la sábana anual', async () => {
+  const owner = 'familia-sabana';
+  today.value = '2026-11-20';
+  await randomCourse(db, service, owner, { seed: 7, students: 12 });
+  const [course] = (await service.bootstrap(owner)).courses;
+  const { plans } = await service.bootstrap(owner);
+  await service.saveRecoveries(owner, {
+    courseId: course!.id,
+    rows: course!.students.map((student, index) => ({
+      ...emptyRecoveryRecord(student.id),
+      rp1: (index * 17) % 101,
+      rp2: index % 3 ? (index * 29) % 101 : null,
+    })),
+  });
+  const annual = await service.annualRecovery(owner, course!.id);
+  const useProfileGrade = profileChangesGrade(course!.evaluationProfile!);
+  let compared = 0;
+  for (const row of annual.rows)
+    for (const cell of row.periods) {
+      if (!plans.some((plan) => plan.period === cell.period)) continue;
+      const report = await service.report(owner, course!.id, row.student.id, cell.period);
+      const name = `${row.student.name} ${cell.period}`;
+      const before = numericPeriodScore(report, useProfileGrade);
+      if (report.recovery) {
+        assert.equal(report.recovery.rp, cell.recovery, name);
+        assert.ok(report.recovery.score > before!, `${name}: recuperar nunca baja la nota`);
+      }
+      // El cuadro directo y las cuatro partes no usan todavía la misma nota en los dos sitios.
+      if (before !== cell.original) continue;
+      assert.equal(report.recovery?.score ?? before, cell.effective, name);
+      compared += Number(Boolean(report.recovery));
+    }
+  assert.ok(compared > 3, `${compared} períodos recuperados`);
+});
+
+test('con el año terminado encabeza la situación final, no lo que faltó en un período', async () => {
+  const owner = 'familia-final';
+  today.value = '2027-06-20';
+  const course = await yearCourse(db, service, owner, {
+    grades: {
+      Ana: [90, 90, 90, 90],
+      Luis: [60, 60, 60, 60],
+      Eva: [60, 60, 60, 60],
+      Rosa: [69.5, 69.5, 69.5, 69.5],
+      Juan: [50, 50, 50, 50],
+    },
+  });
+  await recover(owner, course.id, course.student('Luis'), { rp1: 90, rp2: 90, rp3: 90, rp4: 90 });
+  await recover(owner, course.id, course.student('Eva'), { completivoExam: 85 });
+  const read = (name: string, period = 'P4') =>
+    booklet(owner, course.id, course.student(name), period);
+
+  assert.match(await read('Ana'), /Estado general: Promovido\nNota final del año: 90\./);
+  const luis = await read('Luis');
+  assert.match(luis, /Estado general: Promovido\nNota final del año: 96\./);
+  assert.match(luis, /96 \/ 100; antes de recuperar, 60/);
+  const eva = await read('Eva');
+  assert.match(eva, /Estado general: Promovido \(Completivo\)\nNota final del año: 72\.5\./);
+  // El informe de otro período, pedido con el año terminado, tampoco reclama lo ya superado.
+  for (const text of [luis, eva, await read('Eva', 'P1')])
+    assert.doesNotMatch(text, /Requiere apoyo|Alcanzar el mínimo/);
+
+  const juan = await read('Juan');
+  assert.match(juan, /Estado general: Pasa a Completivo\nNota final del año: 50\./);
+  assert.match(juan, /Preparar el examen Completivo/);
+
+  // A un paso del mínimo decide el docente: hasta entonces la familia no lee una situación final.
+  const rosa = await read('Rosa');
+  assert.doesNotMatch(rosa, /Completivo|Promovid|elevad|Nota final/);
+  const decision = { courseId: course.id, studentId: course.student('Rosa'), stage: 'CF' };
+  await service.decideFinalGrade(owner, { ...decision, exact: 69.5, choice: 'raised' });
+  assert.match(
+    await read('Rosa'),
+    /Estado general: Promovido, elevada de 69\.5 a 70\nNota final del año: 70\./,
+  );
+  await service.decideFinalGrade(owner, { ...decision, exact: 69.5, choice: 'kept' });
+  assert.match(
+    await read('Rosa'),
+    /Estado general: Pasa a Completivo\nNota final del año: 69\.5\./,
+  );
+
+  // Con el año en curso no hay situación final, aunque P4 ya tenga notas.
+  today.value = '2027-06-11';
+  assert.doesNotMatch(await read('Ana'), /Promovido|Nota final/);
+  const all = await service.familyReports(owner, course.id, { period: 'P4' });
+  assert.ok(all.reports.every((item) => item.outcome === null));
+});
+
+test('un nivel sin nota numérica se informa a la familia solo con palabras', async () => {
+  const owner = 'familia-palabras';
+  today.value = '2027-05-10';
+  const course = await yearCourse(db, service, owner, {
+    level: 'primaria_c1',
+    gradeLevel: '2.º',
+    subject: 'Lengua Española',
+    grades: { Ana: [90, 90, 92, 95], Luis: [60, 45, 60, 85], Eva: [40, 40, 40, 40] },
+  });
+  await recover(owner, course.id, course.student('Luis'), { rp1: 60 });
+  const numeric = /\d+(\.\d+)? ?\/ ?100|[Mm]ínimo|\b(40|45|60|84|85|90|92|95)(%| %|\b)/;
+  const read = (name: string, period: string) =>
+    booklet(owner, course.id, course.student(name), period);
+
+  const ana = await read('Ana', 'P3');
+  assert.match(ana, /^Valoración P3$/m);
+  assert.match(ana, /^L · Logrado$/m);
+  assert.match(ana, /Logró los aprendizajes esperados del período/);
+  assert.match(ana, /L: Logrado · P: En proceso · I: Iniciado|I: Iniciado · P: En proceso/);
+  const luis = await read('Luis', 'P1');
+  assert.match(luis, /Antes de recuperar, P · En proceso/);
+  assert.match(luis, /pasó de «P · En proceso» a «L · Logrado»/);
+  const eva = await read('Eva', 'P2');
+  assert.match(eva, /Estado general: Requiere apoyo conjunto/);
+  for (const [name, text] of Object.entries({ ana, luis, eva }))
+    assert.doesNotMatch(text.replace(/Emitido:.*|Período P\d.*|Curso .*/g, ''), numeric, name);
+
+  today.value = '2027-06-20';
+  const promoted = await read('Eva', 'P4');
+  assert.match(
+    promoted,
+    /Estado general: Promovido\nNivel final del año: I · Iniciado\. Necesita acompañamiento\./,
+  );
+  assert.match(await read('Ana', 'P4'), /Nivel final del año: L · Logrado\.$/m);
 });

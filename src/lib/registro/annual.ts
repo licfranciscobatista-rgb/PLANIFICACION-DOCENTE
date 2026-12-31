@@ -18,7 +18,7 @@ import {
   type StudentRecoveryRecord,
 } from '../recovery';
 import { AppError } from '../model';
-import { comparablePeriodScore } from '../profile-grade';
+import { comparablePeriodScore, gradedCompetencies } from '../profile-grade';
 import { json, num, str } from '../values';
 import { parse, uid } from './shared';
 import type { RegistroService } from '../service';
@@ -91,25 +91,14 @@ export async function annualRecovery(
       new Map(
         ledger.rows.map((row) => {
           const score = row.profileGrade?.score ?? row.weightedTotal ?? null;
-          // Each competency of the period, so RP and the final grade work per competency.
-          const competencies = row.profileGrade?.specificCompetencies?.length
-            ? row.profileGrade.specificCompetencies.map((item) => ({
-                key: (item.code || item.label).trim().toUpperCase(),
-                label: item.code || item.label,
-                score: item.score,
-              }))
-            : (row.profileGrade?.competencies ?? []).map((item) => ({
-                key: item.key,
-                label: item.label,
-                score: item.score,
-              }));
           // A partial sum while the period runs must not ask for RP nor lower the CF.
           return [
             row.student.id,
             {
               score,
               inProgress: score !== null && comparablePeriodScore(row) === null,
-              competencies,
+              // Each competency of the period, so RP and the final grade work per competency.
+              competencies: gradedCompetencies(row.profileGrade),
             },
           ];
         }),

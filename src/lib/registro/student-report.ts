@@ -14,8 +14,15 @@ import {
 import { round, sessionStatus } from '../engine';
 import { studentPeriodSheet } from '../period-sheet';
 import { readCoursePeriodParts } from '../course-period-parts';
-import { profileChangesGrade, profileGrade } from '../profile-grade';
-import { computeCourseBenchmark } from '../student-profile';
+import {
+  gradedCompetencies,
+  profileChangesGrade,
+  profileGrade,
+  scaleLabel,
+} from '../profile-grade';
+import { recoverPeriod, RECOVERY_PERIODS } from '../recovery';
+import { computeCourseBenchmark, numericPeriodScore } from '../student-profile';
+import type { EvaluationProfileConfig } from '../evaluation-profile';
 import { json, num, str, type Row } from '../values';
 import {
   normalizedPlan,
@@ -39,6 +46,38 @@ const studentGrades = perStudent(
   `SELECT a.id AS activity_id,a.title,a.activity_date::text AS date,a.block,a.category,a.max_points,a.scoring_mode,a.rubric,a.indicator_points,a.competency,a.specific_competency_id,a.indicator,a.sequence_code,a.sequence_activity_id,a.sequence_planned_period,a.evidence,a.instrument,a.activity_purpose,a.quick_capture,g.score,g.criterion_levels,g.comment,EXISTS(SELECT 1 FROM grades done WHERE done.activity_id=a.id AND done.owner_id=a.owner_id AND done.score IS NOT NULL) AS graded_in_course FROM activities a LEFT JOIN grades g ON g.activity_id=a.id AND g.student_id=$3 AND g.owner_id=a.owner_id WHERE a.owner_id=$1 AND a.course_id=$2 AND a.period=$4 AND a.active_for_grading=true ORDER BY a.activity_date,a.title`,
   3,
 );
+
+const studentRecovery = perStudent(
+  'SELECT rp1,rp2,rp3,rp4 FROM student_recoveries WHERE owner_id=$1 AND course_id=$2 AND student_id=$3',
+  3,
+);
+
+/** Cómo quedó el período con su RP: la misma cuenta de la sábana anual sobre la nota del informe. */
+async function periodRecovery(
+  service: RegistroService,
+  ownerId: string,
+  report: StudentReport,
+  profile: EvaluationProfileConfig,
+): Promise<StudentReport['recovery']> {
+  const column = RECOVERY_PERIODS.findIndex((period) => period === report.plan.period) + 1;
+  const score = numericPeriodScore(report, profileChangesGrade(profile));
+  if (!column || score === null) return undefined;
+  const { rows } = await service.db.query(studentRecovery, [
+    ownerId,
+    report.course.id,
+    report.student.id,
+  ]);
+  const rp = num(rows[0]?.[`rp${column}`]);
+  if (rp === null) return undefined;
+  const { scale } = profile;
+  // Con el cuadro directo o las cuatro partes, la nota no sale de las competencias.
+  const competencies =
+    score === report.profileGrade?.score ? gradedCompetencies(report.profileGrade) : [];
+  const { effective } = recoverPeriod(score, competencies, rp, scale.passingScore);
+  return effective === null || effective === score
+    ? undefined
+    : { rp, score: effective, label: scaleLabel(scale, effective).label };
+}
 
 export async function report(
   service: RegistroService,
@@ -804,15 +843,18 @@ export async function report(
   };
   const evalProfile =
     closed?.profile ?? (await service.courseEvaluationProfileConfig(ownerId, courseId));
+  const useProfileGrade = profileChangesGrade(evalProfile);
   const finalReport: StudentReport = {
     ...result,
-    ...(closed?.profile ? { profileApplies: profileChangesGrade(closed.profile) } : {}),
+    ...(closed?.profile ? { profileApplies: useProfileGrade } : {}),
     profileGrade: profileGrade(
       evalProfile,
       result,
       await service.specificCompetencies(ownerId, service.db, courseId),
     ),
   };
+  const recovery = await periodRecovery(service, ownerId, finalReport, evalProfile);
+  if (recovery) finalReport.recovery = recovery;
   if (options?.includeBenchmark) {
     const students = await service.roster(ownerId, courseId);
     const reader = service.forStudents(students);
@@ -824,10 +866,7 @@ export async function report(
         allReports.push(await reader.report(ownerId, courseId, student.id, p.period));
       }
     }
-    finalReport.courseBenchmark = computeCourseBenchmark(
-      allReports,
-      profileChangesGrade(evalProfile),
-    );
+    finalReport.courseBenchmark = computeCourseBenchmark(allReports, useProfileGrade);
   }
   return finalReport;
 }
