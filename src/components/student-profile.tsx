@@ -45,6 +45,7 @@ import {
 } from '@/lib/student-profile';
 import { nearPassingStudents, yearEnded, type CourseAnnualRecoverySummary } from '@/lib/recovery';
 import { otherEnrolments } from '@/lib/student-identity';
+import { documentHeading } from '@/lib/teacher-config';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import NearPassingPanel from './near-passing';
 import StudentOtherCourses from './student-other-courses';
@@ -295,6 +296,7 @@ function StudentProfileContent({
   }, [orderedPlans, effectivePeriodReports, report, useProfileGrade]);
 
   const { previous, next, position, total } = neighbours(course.students, student.id);
+  const heading = documentHeading(course, teacherProfile);
 
   const events = report ? attendanceEvents(report.timeline) : [];
   const grade = report ? periodGrade(report, useProfileGrade) : null;
@@ -486,8 +488,8 @@ function StudentProfileContent({
             <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
             <p className="muted">
               Docente: <strong>{teacherProfile?.fullName || 'Docente titular'}</strong>
-              {teacherProfile?.subject ? ` · Asignatura: ${teacherProfile.subject}` : ''}
-              {teacherProfile?.educationLevel ? ` · ${teacherProfile.educationLevel}` : ''}
+              {heading.subject ? ` · Asignatura: ${heading.subject}` : ''}
+              {heading.level ? ` · ${heading.level}` : ''}
               {teacherProfile?.schoolYear ? ` · Año escolar ${teacherProfile.schoolYear}` : ''}
             </p>
           </div>

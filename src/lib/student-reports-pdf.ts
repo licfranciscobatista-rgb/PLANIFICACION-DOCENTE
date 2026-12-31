@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type {
+  Course,
   CourseExecutiveReport,
   StudentFollowup,
   StudentReport,
@@ -39,14 +40,26 @@ import {
   shortDate,
   wrapText,
 } from './pdf-kit';
-import { defaultTeacherProfile } from './teacher-config';
+import { defaultTeacherProfile, documentHeading } from './teacher-config';
 import { plural } from './plural';
 
 // Dos decimales, como se calcula: con uno, un 69.96 se leería como 70.
 const numFmt = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const fmt = (value: number | null | undefined) =>
   value === null || value === undefined ? 'Pend.' : numFmt.format(value);
+/** Docente, asignatura del curso y año escolar: la línea bajo el nombre del centro. */
+const teacherLine = (teacher: TeacherProfile, ...details: string[]) =>
+  [
+    `Docente: ${teacher.fullName || 'Docente titular'}`,
+    ...details,
+    teacher.schoolYear && `Año escolar ${teacher.schoolYear}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
 export async function buildStudentFamilyPdf(input: {
+  /** De quién es la asignatura del encabezado. Sin él, la del perfil del docente. */
+  course?: Pick<Course, 'subject' | 'educationLevel'>;
   report: StudentReport;
   periodEvolution: { period: string; score: number | null; attendance: number | null }[];
   followups: StudentFollowup[];
@@ -74,7 +87,7 @@ export async function buildStudentFamilyPdf(input: {
     bold,
     'INFORME VISUAL DE PROGRESO PARA PADRES Y TUTORES',
     teacher.schoolName || 'Centro Educativo',
-    `Docente: ${teacher.fullName || 'Docente titular'}${teacher.subject ? ` · ${teacher.subject}` : ''}${teacher.schoolYear ? ` · Año escolar ${teacher.schoolYear}` : ''}`,
+    teacherLine(teacher, documentHeading(input.course, teacher).subject),
     [
       `Estudiante: ${report.student.name}`,
       `Curso ${report.course.code} (${report.course.name}) · N.º ${report.student.number}`,
@@ -482,6 +495,7 @@ export async function buildCourseFinalPdf(input: {
 }): Promise<Uint8Array> {
   const { executive, demo = false } = input;
   const teacher = input.teacherProfile ?? defaultTeacherProfile();
+  const heading = documentHeading(executive.course, teacher);
   const doc = await PDFDocument.create();
   doc.setTitle(`Reporte Final Dirección - ${executive.course.code}`);
   const regular = await doc.embedFont(StandardFonts.Helvetica);
@@ -498,7 +512,7 @@ export async function buildCourseFinalPdf(input: {
     bold,
     'REPORTE FINAL PARA DIRECCIÓN Y SUPERVISIÓN',
     teacher.schoolName || 'Centro Educativo',
-    `Docente: ${teacher.fullName || 'Docente titular'}${teacher.subject ? ` · ${teacher.subject}` : ''}${teacher.educationLevel ? ` · ${teacher.educationLevel}` : ''}${teacher.schoolYear ? ` · Año escolar ${teacher.schoolYear}` : ''}`,
+    teacherLine(teacher, heading.subject, heading.level),
     [
       `Curso: ${executive.course.code} - ${executive.course.name}`,
       periodLabel,

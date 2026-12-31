@@ -23,6 +23,7 @@ import {
 import { useRemote } from '@/lib/client';
 import type { Course, CourseExecutiveReport, TeacherProfile } from '@/lib/model';
 import { RISK_LEVEL_META, riskStatus } from '@/lib/student-profile';
+import { documentHeading } from '@/lib/teacher-config';
 import CourseDownloads from './course-downloads';
 import CourseInsights from './course-insights';
 import { plural } from '@/lib/plural';
@@ -206,6 +207,7 @@ export function ExecutiveReportView({
   );
   const periodTitle =
     report.period === 'ANUAL' ? 'Consolidado anual (P1–P4)' : `Período ${report.period}`;
+  const heading = documentHeading(report.course, teacherProfile);
 
   return (
     <div className="executive-report-body">
@@ -222,8 +224,8 @@ export function ExecutiveReportView({
           <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
           <p className="muted">
             {teacherProfile?.fullName ? `Docente: ${teacherProfile.fullName}` : 'Registro docente'}
-            {teacherProfile?.subject ? `. Asignatura: ${teacherProfile.subject}` : ''}
-            {teacherProfile?.educationLevel ? `. ${teacherProfile.educationLevel}` : ''}
+            {heading.subject ? `. Asignatura: ${heading.subject}` : ''}
+            {heading.level ? `. ${heading.level}` : ''}
             {teacherProfile?.schoolYear ? `. Año escolar ${teacherProfile.schoolYear}` : ''}
           </p>
         </div>

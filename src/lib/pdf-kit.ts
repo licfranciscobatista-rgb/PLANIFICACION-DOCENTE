@@ -130,14 +130,12 @@ export function drawHeader(
     page.drawText(fitted, { x: width - M - w, y: ry, size: 8.2, font: regular, color: C_MUTED });
     ry -= 11;
   }
+  // Una asignatura larga pasa a la segunda línea; la columna derecha ya deja ese espacio.
   y -= 13;
-  page.drawText(fitText(subtitle, regular, 8.5, contentWidth * 0.66), {
-    x: M,
-    y,
-    size: 8.5,
-    font: regular,
-    color: C_MUTED,
-  });
+  for (const [index, line] of wrapText(subtitle, regular, 8.5, contentWidth * 0.62, 2).entries()) {
+    y -= index * 11;
+    page.drawText(line, { x: M, y, size: 8.5, font: regular, color: C_MUTED });
+  }
   const lineY = Math.min(y - 10, ry - 2);
   page.drawLine({
     start: { x: M, y: lineY },

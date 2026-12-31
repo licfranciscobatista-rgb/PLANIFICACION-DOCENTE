@@ -6,12 +6,26 @@ import {
   type ActivityScheduleLogEntry,
   type CompetencyKey,
   COMPETENCY_GROUPS,
+  type CourseHeading,
   type EvaluationPlan,
   type RubricCriterion,
   type Student,
 } from '../model';
 import { round } from '../engine';
+import { educationLevelKeySchema } from '../minerd';
 import { json, parse as parseInput, str, type Row } from '../values';
+
+/** Una fila de `requireCourse`, como la usan los encabezados de los documentos. */
+export function courseHeading(row: Row): CourseHeading {
+  const level = educationLevelKeySchema.safeParse(row.education_level);
+  return {
+    id: str(row.id),
+    code: str(row.code),
+    name: str(row.name),
+    subject: str(row.subject),
+    educationLevel: level.success ? level.data : null,
+  };
+}
 
 export const uid = z.string().uuid();
 export const text = z.string().max(4000);

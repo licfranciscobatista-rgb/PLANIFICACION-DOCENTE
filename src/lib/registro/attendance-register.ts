@@ -11,6 +11,7 @@ import {
 import { round, sessionStatus } from '../engine';
 import classCalendar from '../data/class-schedule-2026-27.json';
 import { num, str } from '../values';
+import { courseHeading } from './shared';
 import type { RegistroService } from '../service';
 
 const monthNames = [
@@ -441,7 +442,7 @@ export async function registerSummary(
         }),
     }));
   return {
-    course: { id: str(c.id), code: str(c.code), name: str(c.name) },
+    course: courseHeading(c),
     calendarThrough: str(calendarThrough.rows[0]?.date) || classCalendar.through,
     totals: {
       sessions: sessionRows.length,

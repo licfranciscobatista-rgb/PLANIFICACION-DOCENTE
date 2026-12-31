@@ -99,6 +99,8 @@ export interface Course {
   isInactive?: boolean;
   students: Student[];
 }
+/** El curso tal como encabeza sus documentos. */
+export type CourseHeading = Pick<Course, 'id' | 'code' | 'name' | 'subject' | 'educationLevel'>;
 export interface RecyclableCourse {
   id: string;
   code: string;
@@ -390,7 +392,7 @@ export interface AttendanceView {
   unverified?: true;
 }
 export interface CourseRegisterSummary {
-  course: Pick<Course, 'id' | 'code' | 'name'>;
+  course: CourseHeading;
   calendarThrough: string;
   totals: {
     sessions: number;
@@ -961,7 +963,7 @@ export interface StudentCourseBenchmark {
 export type StudentRiskLevel = 'en_ruta' | 'atencion' | 'apoyo_prioritario';
 /** Datos de los boletines para las familias, de un curso completo o de un estudiante. */
 export interface CourseFamilyReports {
-  course: { id: string; code: string; name: string };
+  course: CourseHeading;
   period: string;
   teacherProfile: TeacherProfile;
   useProfileGrade: boolean;
@@ -1057,7 +1059,7 @@ export interface StudentAcrossCourses {
   }[];
 }
 export interface CourseExecutiveReport {
-  course: { id: string; code: string; name: string };
+  course: CourseHeading;
   period: string;
   availablePeriods: string[];
   passingScore: number;

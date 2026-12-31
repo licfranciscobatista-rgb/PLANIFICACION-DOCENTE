@@ -28,7 +28,7 @@ import { otherEnrolments } from '../student-identity';
 import { computeReteachingAnalytics } from '../classroom-analytics';
 import type { EvidenceBooklet } from '../evidence-booklet';
 import { json, num, str, type Row } from '../values';
-import { student, activityFields } from './shared';
+import { activityFields, courseHeading, student } from './shared';
 import type { RegistroService } from '../service';
 
 export async function courseExecutiveReport(
@@ -300,7 +300,7 @@ export async function courseExecutiveReport(
   });
 
   return {
-    course: { id: str(course.id), code: str(course.code), name: str(course.name) },
+    course: courseHeading(course),
     period: selectedPeriod,
     availablePeriods,
     passingScore,
@@ -381,7 +381,7 @@ export async function familyReports(
     });
   }
   return {
-    course: { id: str(course.id), code: str(course.code), name: str(course.name) },
+    course: courseHeading(course),
     period,
     teacherProfile,
     useProfileGrade,
