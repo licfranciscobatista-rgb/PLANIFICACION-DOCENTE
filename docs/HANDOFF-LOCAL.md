@@ -182,44 +182,64 @@ npm run test:ui:actualizar -- --project=pantallas -g informe-estudiante
 
 ## 8. Revisión completa del 30 de diciembre de 2026
 
-El docente pidió revisar el programa entero con tres estudiantes por curso, hasta el informe para padres. **Hay fallos. Ninguno está corregido:** aquí quedan los pasos para reproducirlos.
+El docente pidió revisar el programa entero con tres estudiantes por curso, hasta el informe para padres. Aparecieron cinco fallos graves, seis medianos y varios menores. **Los cinco graves quedaron corregidos el 31 de diciembre** (8.1); los demás siguen pendientes, con los pasos para reproducirlos. Al corregirlos apareció otro, el 12.
 
 **Cómo se hizo.** Ocho cursos ficticios (uno por nivel y modalidad, y uno sin nivel), P1 a P4, 280 actividades y 320 clases; después, recuperaciones, completivos, extraordinarios, decisión del docente y 40 cierres. Las cifras se compararon con un cálculo aparte. Además, un recorrido a mano en el navegador desde una cuenta vacía. Se repitió en la versión publicada, `d563fea`.
 
 **Lo que está bien.** Las notas, la asistencia, la recuperación, el completivo, el extraordinario y el libro de Excel dan las cifras correctas en más de 3.700 comprobaciones. Cerrar no cambia ninguna nota. Las notas privadas y las de Dirección no aparecen en ninguno de los 96 informes para padres. Las pantallas abren sin errores a 1366 y a 375 px.
 
-### 8.1 Graves: afectan a documentos que se entregan
+### 8.1 Graves, corregidos en esta rama
 
-Los cinco están también en la versión publicada.
+Afectaban a documentos que se entregan, y los cinco siguen en la versión publicada hasta que se una esta rama. Cada uno tiene pruebas que fallan con el código anterior.
+
+| Fallo | Arreglo | Commit | Pruebas |
+| --- | --- | --- | --- |
+| 1 | Los porcentajes se calculan sobre lo evaluado. Sin ninguna valoración no hay porcentaje, y una actividad sin calificar a nadie ya no se le reclama al estudiante. | `9a5e298` | `family-report` |
+| 2 | El período se informa recuperado, con la nota de antes. Con el año terminado, el informe encabeza con la situación final. | `41d75d1`, `9f425bd` | `family-report`, `ui/flujos/familia` |
+| 3 | El acta guarda la CF aparte (`cf`) y la muestra en su columna, igual que la sábana. | `cea26aa` | `closing-record-columns` |
+| 4 | Los documentos toman la asignatura y el nivel del curso; el perfil solo suple lo que falte. | `2c5358a` | `document-headings` |
+| 5 | En Inicial, 1.º y 2.º de Primaria el año termina en «Promovido», y la familia lee Logrado, En proceso o Iniciado en lugar de cifras. | `ff6b4fb`, `41d75d1`, `10b767e` | `no-retention`, `family-report` |
+
+**Comprobación.** El mismo año ficticio, repetido con el código nuevo: 3.816 comparaciones con el cálculo aparte, incluidos los 192 informes para padres antes y después de recuperar, sin ninguna diferencia. Las pruebas: 398 de 398 con `npm test`, también con Node.js 24.22.1 y variables falsas como las de Render; 142 de 142 con `test:ui` sin comparar capturas, y 29 de 29 con `test:flujos`. Las capturas de Windows siguen en 20 de 21, por la misma `informe-estudiante` de 7.4.
+
+**Decisiones que conviene conocer:**
+
+- Si la nota final quedó a un paso del mínimo y el docente no ha decidido, el informe para padres no anuncia ninguna situación final. Si la elevó, dice cuál era la exacta, como el acta y la sábana.
+- Las actas ya emitidas no cambian. Para corregir la columna CF de una, hay que reabrir el año y volver a cerrarlo.
+- En los grados sin repitencia, quien no llegó a lo esperado sigue marcado para acompañarlo. Con asistencia bajo el 80 % se mantiene el aviso «Asistencia < 80%» en lugar de «Promovido»: falta confirmar si ahí también se promueve.
+- El reporte a Dirección de un período compara las notas anteriores a la recuperación, como antes. Es parte del punto 6.
+
+**Cómo se reproducían:**
 
 1. **Lo que no se ha evaluado cuenta como cero en el informe para padres.**
    - Pasos: curso de Secundaria con el plan que trae la cuenta, tres clases con asistencia y cuatro actividades con 95, 92, 98 y 90. En una sola clase, marca «Destacado» en participación y en comportamiento.
    - Sale «Desarrollo personal y espiritual 33.33 %», o 0 % sin ninguna valoración, y «lógico-matemática 86.79 %», que es 92. Si además hay actividades creadas y sin calificar, «comunicativa» baja de 95 a 47.5 %, el estado pasa a «En seguimiento» y se le pide a la familia «Completar actividades pendientes».
    - En la prueba, 83 de los 96 informes muestran un 0 % y 69 recomiendan reforzarlo.
-   - Causa: `student-report.ts:691` divide entre todo lo posible. El valor correcto, `observedPercentage`, solo lo usan los gráficos de la pantalla. Afecta a `student-reports-pdf.ts:247`, `student-profile.ts:449` y `:515`, y `course-reports.ts:283`. `dailyDimensionPercentages`, en `student-profile.ts:238`, hace lo mismo con la participación y la conducta.
 2. **El informe para padres no refleja la recuperación ni la situación final.**
    - Pasos: un estudiante con 63 en P2 recupera con 50 y queda en 78. Su informe sigue diciendo 63, «Requiere apoyo conjunto» y «Alcanzar el mínimo aprobatorio de 70 puntos». Pasa igual con el año cerrado y el estudiante promovido con 88.37.
-   - No hay informe anual: al pedir los boletines con `period=ANUAL` llegan los de P4.
+   - Al pedir los boletines con `period=ANUAL` llegan los de P4. Sigue siendo así, pero con el año terminado ya llevan la situación final.
 3. **La columna CF del acta trae la nota final vigente, no la CF.**
    - Pasos: Secundaria con completivo y extraordinario; CF 63.68, completivo 61.84 y extraordinario 71.6. El acta dice CF 71.6. La «Sábana anual para firmar» dice 63.68, que es lo correcto.
-   - Causa: `course-documents.ts:260`, `final: r.finalLabel`.
 4. **La asignatura y el nivel salen del perfil del docente, no del curso.**
    - Pasos: perfil «Matemática, Secundaria» y un curso de Inicial. El registro de asistencia en PDF dice «Matemática · Secundaria · CURSO INI-A».
-   - Dónde: `attendance-pdf.ts:208` y `:350`, `student-reports-pdf.ts:77` y `:501`, `student-profile.tsx:489` y `executive-report.tsx:225`. El acta, la sábana y el cuadernillo sí usan el curso.
 5. **Inicial y 2.º de Primaria salen «En recuperación / Aplazado».**
-   - Contradice `FLUJO-ACTUAL.md`, 4.1: promoción automática en Inicial y sin repitencia en 1.º y 2.º. Llega al acta. El texto de la Ordenanza 04-2023 no se pudo consultar; hay que confirmar la regla antes de tocar `recovery.ts`.
-   - El informe para padres de esos niveles muestra notas numéricas y una línea de aprobación, aunque su escala es cualitativa.
+   - Contradice `FLUJO-ACTUAL.md`, 4.1: promoción automática en Inicial y sin repitencia en 1.º y 2.º. Llegaba al acta. El texto de la Ordenanza 04-2023 no se pudo consultar: se aplicó la regla escrita en el proyecto, con el visto bueno del docente.
+   - El informe para padres de esos niveles mostraba notas numéricas y una línea de aprobación, aunque su escala es cualitativa.
 
 ### 8.2 Medianos
 
 El 7, el 9, el 10 y el 11 se reprodujeron también en la versión publicada; el 8 está en su código.
 
-6. **Reporte final a Dirección:** P1 a P4 salen sin la recuperación y la nota final sí la incluye: 60.45, 60.78, 66.35 y 67.88 con final 77.02, sin explicación. En la versión publicada, la final tampoco la incluye. `course-reports.ts:121`.
+6. **Reporte final a Dirección:** P1 a P4 salen sin la recuperación y la nota final sí la incluye: 60.45, 60.78, 66.35 y 67.88 con final 77.02, sin explicación. En la versión publicada, la final tampoco la incluye. `course-reports.ts:125`.
 7. **Un examen creado en Mis actividades no queda listo para calificar,** aunque el botón dice «Crear actividad lista para calificar». Hay que entrar en «Configurar valoración» y elegir «Puntaje directo». `activity-workspace.tsx:1041` guarda otro instrumento y `evaluation-readiness.ts` solo acepta «Puntaje directo».
 8. **«Revisión diaria de libreta» no se puede crear con el valor que propone la ventana.** Propone 10, el plan que trae la cuenta admite 2, y el aviso no dice cuánto. `activities.ts:344`.
 9. **Se aceptan dos períodos con las mismas fechas, sin aviso.** P1 se propone con las de P2; si se guarda tal cual, las clases cuentan en los dos. `plans.ts:138`.
-10. **«Imprimir», en la vista para padres, no saca la nota ni la asistencia.** El botón de tema tapa el nombre, aparece un cuadro vacío de «Comparar períodos» y en modo oscuro los títulos salen en gris muy claro. El PDF no tiene este problema. `student-profile.tsx:510` y falta ocultar `.theme-toggle` al imprimir.
+10. **«Imprimir», en la vista para padres, no saca la nota ni la asistencia.** El botón de tema tapa el nombre, aparece un cuadro vacío de «Comparar períodos» y en modo oscuro los títulos salen en gris muy claro. El PDF no tiene este problema. `student-profile.tsx:526` y falta ocultar `.theme-toggle` al imprimir.
 11. **Los nombres largos se cortan en el informe para padres,** y es el único sitio donde aparece el nombre.
+12. **Si en un mismo período se mezclan actividades con el cuadro directo o con las cuatro partes, en un curso con nivel, no todos usan la misma nota.** Encontrado al corregir los graves y anterior a ellos.
+   - Con un cuadro directo sin categoría, el libro y la sábana usan el cuadro (55) y la ficha usa las actividades (90). La pantalla actual ya no crea columnas sin categoría: solo puede pasar con datos antiguos.
+   - Con las cuatro partes de la captura directa, el libro y la ficha usan las partes, y la sábana y el acta usan las actividades.
+   - Dónde: `annual.ts` (`row.profileGrade?.score ?? row.weightedTotal`) y `numericPeriodScore`, en `student-profile.ts`. Hay que decidir primero cuál manda.
 
 ### 8.3 Menores
 
