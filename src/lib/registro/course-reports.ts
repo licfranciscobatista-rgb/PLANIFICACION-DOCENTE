@@ -300,8 +300,9 @@ export async function courseExecutiveReport(
       compStats.set(comp.key, entry);
     }
   }
+  // Una competencia que nadie ha evaluado todavía no es un logro de cero: no se incluye.
   const competencyAverages: CourseExecutiveReport['competencyAverages'] = COMPETENCY_GROUPS.filter(
-    (group) => compStats.has(group.key),
+    (group) => compStats.get(group.key)?.values.length,
   ).map((group) => {
     const item = compStats.get(group.key)!;
     return {

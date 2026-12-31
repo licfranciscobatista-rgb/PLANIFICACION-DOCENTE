@@ -36,7 +36,7 @@ const studentWithdrawal = perStudent(
   3,
 );
 const studentGrades = perStudent(
-  `SELECT a.id AS activity_id,a.title,a.activity_date::text AS date,a.block,a.category,a.max_points,a.scoring_mode,a.rubric,a.indicator_points,a.competency,a.specific_competency_id,a.indicator,a.sequence_code,a.sequence_activity_id,a.sequence_planned_period,a.evidence,a.instrument,a.activity_purpose,a.quick_capture,g.score,g.criterion_levels,g.comment FROM activities a LEFT JOIN grades g ON g.activity_id=a.id AND g.student_id=$3 AND g.owner_id=a.owner_id WHERE a.owner_id=$1 AND a.course_id=$2 AND a.period=$4 AND a.active_for_grading=true ORDER BY a.activity_date,a.title`,
+  `SELECT a.id AS activity_id,a.title,a.activity_date::text AS date,a.block,a.category,a.max_points,a.scoring_mode,a.rubric,a.indicator_points,a.competency,a.specific_competency_id,a.indicator,a.sequence_code,a.sequence_activity_id,a.sequence_planned_period,a.evidence,a.instrument,a.activity_purpose,a.quick_capture,g.score,g.criterion_levels,g.comment,EXISTS(SELECT 1 FROM grades done WHERE done.activity_id=a.id AND done.owner_id=a.owner_id AND done.score IS NOT NULL) AS graded_in_course FROM activities a LEFT JOIN grades g ON g.activity_id=a.id AND g.student_id=$3 AND g.owner_id=a.owner_id WHERE a.owner_id=$1 AND a.course_id=$2 AND a.period=$4 AND a.active_for_grading=true ORDER BY a.activity_date,a.title`,
   3,
 );
 
@@ -153,6 +153,7 @@ export async function report(
       !(quickNotebookDirect && r.category === 'notebook' && !r.quick_capture) &&
       !directCategories.has(r.category as Activity['category']) &&
       !(r.category === 'participation' && directParticipation.length > 0),
+    gradedInCourse: Boolean(r.graded_in_course),
     quickCapture: Boolean(r.quick_capture),
     rubric: json(r.rubric, []),
     indicatorPoints: json(r.indicator_points, []),
@@ -249,7 +250,7 @@ export async function report(
           // Un aspecto que no se evaluó en esa clase no cuenta ni a favor ni en contra.
           if (((session.skipped_dimensions as string[] | null) ?? []).includes(key)) return [];
           if (absenceIsZero && (status === 'A' || status === 'E'))
-            return [{ score: 0, max: num(session.participation_max) ?? maximum }];
+            return [{ score: 0, max: num(session.participation_max) ?? maximum, absent: true }];
           if (status !== null && !eligible(status)) return [];
           const score = num(session[key]),
             max =
@@ -262,7 +263,7 @@ export async function report(
                       : 'discipline_max'
                 ],
               ) ?? maximum;
-          return [{ score, max }];
+          return [{ score, max, absent: false }];
         });
         return {
           earned: round(entries.reduce((sum, entry) => sum + (entry.score ?? 0), 0)),
@@ -272,6 +273,8 @@ export async function report(
           ),
           graded: entries.filter((entry) => entry.score !== null).length,
           pending: entries.filter((entry) => entry.score === null).length,
+          // Lo que valoró el docente: el cero de una ausencia no es una valoración.
+          assessed: entries.filter((entry) => entry.score !== null && !entry.absent).length,
         };
       };
       let participation = rated(
@@ -295,6 +298,7 @@ export async function report(
           observed: round(gradedColumns.reduce((sum, column) => sum + column.maxPoints, 0)),
           graded: gradedColumns.length,
           pending: columns.length - gradedColumns.length,
+          assessed: gradedColumns.length,
         };
       };
       if (directParticipation.length) participation = dimensionResult(directParticipation);
@@ -313,6 +317,7 @@ export async function report(
           activities.reduce((sum, grade) => sum + (grade.score === null ? 0 : grade.maxPoints), 0),
       );
       participation.graded += activities.filter((grade) => grade.score !== null).length;
+      participation.assessed += activities.filter((grade) => grade.score !== null).length;
       participation.pending += activities.filter((grade) => grade.score === null).length;
       const shares = cat.dailyWeights;
       const sharePoints = {
@@ -321,11 +326,15 @@ export async function report(
         discipline: (cat.weight * shares.discipline) / 100,
       };
       const conduct = directDiscipline.length
-        ? { earned: discipline.earned, possible: discipline.possible }
+        ? discipline
         : {
             earned: round(behavior.earned + discipline.earned),
             possible: round(behavior.possible + discipline.possible),
+            observed: round(behavior.observed + discipline.observed),
+            assessed: behavior.assessed + discipline.assessed,
           };
+      const observedShare = (item: Pick<typeof conduct, 'earned' | 'observed' | 'assessed'>) =>
+        item.assessed && item.observed ? round((item.earned / item.observed) * 100) : null;
       const pointFor = (earned: number, possible: number, share: number) =>
         possible ? round((share * earned) / possible) : 0;
       const dailyBreakdown = {
@@ -385,6 +394,10 @@ export async function report(
         planIncomplete: !rawPossible,
         provisional: p.status !== 'confirmed' || !rawPossible || pending > 0 || periodOpen,
         dailyBreakdown,
+        dailyObserved: {
+          participation: observedShare(participation),
+          behavior: observedShare(conduct),
+        },
       };
     }
     if (cat.key === 'participation' || cat.key === 'notebook') {
@@ -687,9 +700,7 @@ export async function report(
       label: group.label,
       points: round(value.points),
       possible: round(value.possible),
-      observedPossible: round(value.observedPossible),
-      percentage: value.possible ? round((value.points / value.possible) * 100) : null,
-      observedPercentage: value.observedPossible
+      percentage: value.observedPossible
         ? round((value.points / value.observedPossible) * 100)
         : null,
       graded: value.graded,

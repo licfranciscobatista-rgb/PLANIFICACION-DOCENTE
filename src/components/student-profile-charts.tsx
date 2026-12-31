@@ -48,12 +48,10 @@ export default function StudentProfileCharts({
     (report.courseBenchmark?.competencies ?? []).map((item) => [item.key, item.averagePercentage]),
   );
   const competencyBars = report.competencies
-    .filter(
-      (comp) => comp.graded > 0 && typeof (comp.observedPercentage ?? comp.percentage) === 'number',
-    )
+    .filter((comp) => comp.percentage !== null)
     .map((comp) => ({
       name: comp.label.replace(/^Competencia\s+/i, ''),
-      estudiante: comp.observedPercentage ?? comp.percentage ?? 0,
+      estudiante: comp.percentage ?? 0,
       curso: showBenchmark ? (benchCompMap.get(comp.key) ?? null) : null,
     }));
 
@@ -102,7 +100,7 @@ export default function StudentProfileCharts({
       const entry = periodReport?.competencies.find((item) => item.key === selectedCompetency);
       return {
         period: point.period,
-        logro: entry && entry.graded > 0 ? (entry.observedPercentage ?? entry.percentage) : null,
+        logro: entry?.percentage ?? null,
         label: current?.label ?? entry?.label ?? selectedCompetency,
       };
     });

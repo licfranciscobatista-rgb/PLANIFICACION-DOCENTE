@@ -254,8 +254,10 @@ export async function buildStudentFamilyPdf(input: {
     borderColor: C_LINE,
     borderWidth: 0.7,
   });
-  const barItems = report.competencies.length
-    ? report.competencies.slice(0, 6).map((c) => ({
+  // Como en la pantalla: solo las competencias que ya tienen algo evaluado.
+  const assessed = report.competencies.filter((c) => c.percentage !== null);
+  const barItems = assessed.length
+    ? assessed.slice(0, 6).map((c) => ({
         label: c.label.replace(/^Competencia\s+/i, ''),
         pct: c.percentage,
       }))
@@ -263,10 +265,13 @@ export async function buildStudentFamilyPdf(input: {
         label: c.label,
         pct: c.points !== null && c.weight > 0 ? Math.round((c.points / c.weight) * 100) : null,
       }));
-  page.drawText(
-    report.competencies.length ? 'Dominio por competencia (%)' : 'Avance por categoría (%)',
-    { x: rightX + 10, y: y - 15, size: 9, font: bold, color: C_INK },
-  );
+  page.drawText(assessed.length ? 'Dominio por competencia (%)' : 'Avance por categoría (%)', {
+    x: rightX + 10,
+    y: y - 15,
+    size: 9,
+    font: bold,
+    color: C_INK,
+  });
   if (barItems.length > 0) {
     let by = y - 34;
     const labelW = 92;

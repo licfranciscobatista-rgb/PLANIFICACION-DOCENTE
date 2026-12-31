@@ -753,15 +753,16 @@ export interface CategoryReport {
     behavior: DailyComponentReport;
     discipline: DailyComponentReport;
   };
+  /** Porcentaje logrado en las clases que el docente valoró; `null` si no valoró ninguna. */
+  dailyObserved?: { participation: number | null; behavior: number | null };
 }
 export interface CompetencyScore {
   key: CompetencyKey;
   label: string;
   points: number;
   possible: number;
-  observedPossible?: number;
+  /** Logro sobre lo ya evaluado; `null` si no se ha evaluado nada. Lo pendiente no es un cero. */
   percentage: number | null;
-  observedPercentage?: number | null;
   graded: number;
   pending: number;
 }
@@ -854,6 +855,8 @@ export interface StudentReport {
     maxPoints: number;
     included: boolean;
     countedInPeriod?: boolean;
+    /** Si algún estudiante del curso ya tiene nota. Si no, lo pendiente es calificarla. */
+    gradedInCourse?: boolean;
     quickCapture?: boolean;
     rubric: RubricCriterion[];
     indicatorPoints: ActivityIndicatorPoint[];

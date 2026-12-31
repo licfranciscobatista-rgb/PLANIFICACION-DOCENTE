@@ -202,10 +202,13 @@ export function gradedActivities(grades: StudentReport['grades']): GradedActivit
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
 }
 
-/** Actividades sin nota registrada, las más recientes primero. */
+/**
+ * Actividades que le faltan al estudiante, las más recientes primero. Las que el docente todavía no
+ * ha calificado a nadie no son un pendiente suyo.
+ */
 export function pendingActivities(grades: StudentReport['grades']): GradedActivity[] {
   return grades
-    .filter((grade) => grade.score === null && grade.included)
+    .filter((grade) => grade.score === null && grade.included && grade.gradedInCourse !== false)
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
 }
 
@@ -234,39 +237,30 @@ export function completionPercent(report: StudentReport): number | null {
   return round2((done / included.length) * 100);
 }
 
-/** Porcentajes 0–100 de participación, comportamiento y disciplina para un reporte. */
+/**
+ * Porcentajes 0–100 de participación, comportamiento y disciplina, sobre las clases valoradas. Sin
+ * ninguna valoración el resultado es `null`: no evaluar no es un cero.
+ */
 export function dailyDimensionPercentages(report: StudentReport): {
   participation: number | null;
   behavior: number | null;
   discipline: number | null;
 } {
-  const dailyCat = report.categories.find((cat) => cat.key === 'participation');
+  const observed = report.categories.find((cat) => cat.key === 'participation')?.dailyObserved;
+  // Comportamiento y disciplina son un solo aspecto cuando el plan reparte la valoración diaria.
+  if (observed) return { ...observed, discipline: null };
   const max = report.plan.categories.find((cat) => cat.key === 'participation')?.dailyMax ?? 10;
-  if (dailyCat?.dailyBreakdown) {
-    const pct = (earned: number, possible: number) =>
-      possible > 0 ? round2((earned / possible) * 100) : null;
-    return {
-      participation: pct(
-        dailyCat.dailyBreakdown.participation.rawEarned,
-        dailyCat.dailyBreakdown.participation.rawPossible,
-      ),
-      behavior: pct(
-        dailyCat.dailyBreakdown.behavior.rawEarned,
-        dailyCat.dailyBreakdown.behavior.rawPossible,
-      ),
-      discipline: pct(
-        dailyCat.dailyBreakdown.discipline.rawEarned,
-        dailyCat.dailyBreakdown.discipline.rawPossible,
-      ),
-    };
-  }
-  const taught = report.timeline.filter((entry) => entry.sessionStatus === 'impartida');
   const avgPct = (key: 'participation' | 'behavior' | 'discipline') => {
-    const vals = taught
-      .map((entry) => entry[key])
-      .filter((value): value is number => value !== null);
-    if (!vals.length || max <= 0) return null;
-    return round2((vals.reduce((sum, item) => sum + item, 0) / vals.length / max) * 100);
+    const counted = report.timeline.filter(
+      (entry) =>
+        entry.sessionStatus === 'impartida' && entry[key] !== null && !entry.skipped?.includes(key),
+    );
+    // El cero de una ausencia solo cuenta junto a alguna valoración del docente.
+    const assessed = counted.some((entry) => entry.status !== 'A' && entry.status !== 'E');
+    if (!assessed || max <= 0) return null;
+    return round2(
+      (counted.reduce((sum, entry) => sum + entry[key]!, 0) / counted.length / max) * 100,
+    );
   };
   return {
     participation: avgPct('participation'),
@@ -432,8 +426,9 @@ export function studentRiskAssessment(
     );
   }
 
-  const includedCount = report.grades.filter((item) => item.included).length;
-  if (pending.length >= 3 || (includedCount >= 4 && pending.length / includedCount >= 0.35)) {
+  const evaluatedCount =
+    pending.length + report.grades.filter((item) => item.included && item.score !== null).length;
+  if (pending.length >= 3 || (evaluatedCount >= 4 && pending.length / evaluatedCount >= 0.35)) {
     elevate('atencion');
     reasons.push(`${pending.length} actividades pendientes de calificación o entrega.`);
     const titles = pending
@@ -441,7 +436,7 @@ export function studentRiskAssessment(
       .map((item) => item.title)
       .join(', ');
     focusAreas.push(`Completar actividades pendientes: ${titles}.`);
-  } else if (includedCount >= 3 && pending.length === 0) {
+  } else if (evaluatedCount >= 3 && pending.length === 0) {
     strengths.push('Cumplimiento completo de las actividades del período.');
   }
 
