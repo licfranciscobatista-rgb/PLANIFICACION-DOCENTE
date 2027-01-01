@@ -21,7 +21,12 @@ import {
   ZAxis,
 } from 'recharts';
 import { useRemote } from '@/lib/client';
-import type { Course, CourseExecutiveReport, TeacherProfile } from '@/lib/model';
+import {
+  shortCompetency,
+  type Course,
+  type CourseExecutiveReport,
+  type TeacherProfile,
+} from '@/lib/model';
 import { RISK_LEVEL_META, riskStatus } from '@/lib/student-profile';
 import { documentHeading } from '@/lib/teacher-config';
 import CourseDownloads from './course-downloads';
@@ -418,7 +423,7 @@ export function ExecutiveReportView({
               >
                 <BarChart
                   data={report.competencyAverages.map((item) => ({
-                    name: item.label.replace(/^Competencia\s+/i, ''),
+                    name: shortCompetency(item.label),
                     promedio: item.averagePercentage ?? 0,
                   }))}
                   layout="vertical"

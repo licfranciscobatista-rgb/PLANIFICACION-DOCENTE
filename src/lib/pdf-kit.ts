@@ -124,10 +124,12 @@ export function drawHeader(
     color: C_INK,
   });
   let ry = y + 3;
-  for (const line of rightLines) {
-    const fitted = fitText(line, regular, 8.2, contentWidth * 0.36);
-    const w = regular.widthOfTextAtSize(fitted, 8.2);
-    page.drawText(fitted, { x: width - M - w, y: ry, size: 8.2, font: regular, color: C_MUTED });
+  // Un nombre largo pasa a otra línea: en algún documento es el único sitio donde aparece.
+  for (const line of rightLines.flatMap((text) =>
+    wrapText(text, regular, 8.2, contentWidth * 0.36, 2),
+  )) {
+    const w = regular.widthOfTextAtSize(line, 8.2);
+    page.drawText(line, { x: width - M - w, y: ry, size: 8.2, font: regular, color: C_MUTED });
     ry -= 11;
   }
   // Una asignatura larga pasa a la segunda línea; la columna derecha ya deja ese espacio.

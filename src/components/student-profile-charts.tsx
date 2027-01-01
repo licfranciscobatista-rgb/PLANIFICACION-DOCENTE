@@ -13,7 +13,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { CompetencyKey, StudentReport } from '@/lib/model';
+import { shortCompetency, type CompetencyKey, type StudentReport } from '@/lib/model';
+import { plural } from '@/lib/plural';
 import { LEVEL_NAMES, levelCode } from '@/lib/profile-grade';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
@@ -55,7 +56,7 @@ export default function StudentProfileCharts({
   const competencyBars = report.competencies
     .filter((comp) => comp.percentage !== null)
     .map((comp) => ({
-      name: comp.label.replace(/^Competencia\s+/i, ''),
+      name: shortCompetency(comp.label),
       estudiante: comp.percentage ?? 0,
       curso: showBenchmark ? (benchCompMap.get(comp.key) ?? null) : null,
     }));
@@ -137,7 +138,7 @@ export default function StudentProfileCharts({
             </div>
             {barData.length > 0 && (
               <span className="student-domain-count">
-                {barData.length} {competencyBars.length > 0 ? 'competencias' : 'categorías'}
+                {plural(barData.length, competencyBars.length > 0 ? 'competencia' : 'categoría')}
               </span>
             )}
           </div>
@@ -212,7 +213,7 @@ export default function StudentProfileCharts({
 
         {availablePeriods.length > 1 && (
           <section
-            className="panel student-chart-card student-period-compare"
+            className={`panel student-chart-card student-period-compare${hasPeriodEvolution ? '' : ' no-print'}`}
             aria-labelledby="profile-evolution-title"
           >
             <div className="student-chart-header">

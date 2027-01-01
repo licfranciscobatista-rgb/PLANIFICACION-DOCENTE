@@ -1,11 +1,12 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import type {
-  Course,
-  CourseExecutiveReport,
-  PeriodEvolution,
-  StudentFollowup,
-  StudentReport,
-  TeacherProfile,
+import {
+  shortCompetency,
+  type Course,
+  type CourseExecutiveReport,
+  type PeriodEvolution,
+  type StudentFollowup,
+  type StudentReport,
+  type TeacherProfile,
 } from './model';
 import {
   FOLLOWUP_KIND_LABELS,
@@ -293,7 +294,7 @@ export async function buildStudentFamilyPdf(input: {
   const assessed = report.competencies.filter((c) => c.percentage !== null);
   const barItems = assessed.length
     ? assessed.slice(0, 6).map((c) => ({
-        label: c.label.replace(/^Competencia\s+/i, ''),
+        label: shortCompetency(c.label),
         pct: c.percentage,
       }))
     : (words ? [] : report.categories.slice(0, 6)).map((c) => ({
@@ -689,7 +690,7 @@ export async function buildCourseFinalPdf(input: {
     const labelW = 92;
     const barMaxW = halfW - labelW - 44;
     for (const item of executive.competencyAverages.slice(0, 6)) {
-      p1.drawText(fitText(item.label.replace(/^Competencia\s+/i, ''), regular, 7.1, labelW - 4), {
+      p1.drawText(fitText(shortCompetency(item.label), regular, 7.1, labelW - 4), {
         x: rightX + 10,
         y: cy,
         size: 7.1,

@@ -522,11 +522,8 @@ function StudentProfileContent({
       )}
 
       {report && grade && !loading && (
-        <section
-          className="panel student-profile-summary no-print"
-          aria-label="Resumen del estudiante"
-        >
-          <div className="student-profile-summary-heading">
+        <section className="panel student-profile-summary" aria-label="Resumen del estudiante">
+          <div className="student-profile-summary-heading no-print">
             <div>
               <p className="eyebrow">RESUMEN · {report.plan.period}</p>
               <strong>{course.name}</strong>

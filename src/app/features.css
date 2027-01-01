@@ -627,6 +627,16 @@ dialog.popup {
   .near-passing {
     display: none;
   }
+  /* Los navegadores no imprimen los fondos si no se les pide, y las barras son fondos. */
+  .student-domain-track,
+  .student-domain-track *,
+  .student-domain-legend i {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .student-profile-summary {
+    margin-bottom: 4mm;
+  }
 }
 .near-passing-choice .button[aria-pressed='true'] {
   border-color: var(--teal);

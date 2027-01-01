@@ -14,6 +14,11 @@ export const COMPETENCY_GROUPS = [
   { key: 'desarrollo_personal', label: 'Desarrollo personal y espiritual' },
 ] as const;
 export type CompetencyKey = (typeof COMPETENCY_GROUPS)[number]['key'];
+/** «Competencia comunicativa» → «Comunicativa», donde el título ya dice que son competencias. */
+export function shortCompetency(label: string) {
+  const name = label.replace(/^Competencia\s+/i, '');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 export type AttendanceMark = 'P' | 'A' | 'T' | 'E' | 'R' | null;
 export type LessonType =
   'teoria' | 'practica' | 'ejercicios' | 'repaso' | 'correcciones' | 'actividad_escolar';

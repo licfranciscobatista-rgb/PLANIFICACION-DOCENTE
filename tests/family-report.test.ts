@@ -290,6 +290,16 @@ test('el informe dice cómo quedó el período después de recuperar', async () 
   }
 });
 
+test('un nombre largo sale completo: en el informe no aparece en ningún otro sitio', async () => {
+  const owner = 'familia-nombre';
+  today.value = '2026-11-20';
+  const course = await yearCourse(db, service, owner, { grades: { Ana: [80, null, null, null] } });
+  const name = 'María de los Ángeles Altagracia Encarnación de la Rosa Santana';
+  await db.query('UPDATE students SET name=$2 WHERE id=$1', [course.student('Ana'), name]);
+  const text = await booklet(owner, course.id, course.student('Ana'), 'P1');
+  assert.match(text.replace(/\s+/g, ' '), new RegExp(`Estudiante: ${name}`));
+});
+
 test('la nota recuperada de la ficha es la misma de la sábana anual', async () => {
   const owner = 'familia-sabana';
   today.value = '2026-11-20';
