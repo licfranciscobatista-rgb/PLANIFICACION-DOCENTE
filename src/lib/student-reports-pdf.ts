@@ -158,15 +158,20 @@ export async function buildStudentFamilyPdf(input: {
     },
     {
       label: 'Asistencia',
+      // Sin porcentaje puede haber clases: falta marcar alguna.
       value:
-        report.attendance.percent === null ? 'Sin clases' : `${fmt(report.attendance.percent)} %`,
+        report.attendance.percent !== null
+          ? `${fmt(report.attendance.percent)} %`
+          : report.attendance.sessions
+            ? 'Por completar'
+            : 'Sin clases',
       note: `${plural(report.attendance.present, 'presente')} de ${plural(report.attendance.sessions, 'clase')}`,
       accent: C_BLUE,
     },
     {
       label: 'Ausencias / Tardanzas',
       value: `${report.attendance.absent} / ${report.attendance.late}`,
-      note: `${report.attendance.excused} excusa(s)`,
+      note: plural(report.attendance.excused, 'excusa'),
       accent: C_AMBER,
     },
     {
@@ -263,8 +268,18 @@ export async function buildStudentFamilyPdf(input: {
         color: code ? LEVEL_COLORS[code] : item.score >= passingScore ? C_TEAL : C_RED,
       });
       const label = `${code ?? fmt(item.score)}${item.recovered ? '*' : ''}`;
+      const labelWidth = bold.widthOfTextAtSize(label, 6.8);
+      const labelX = bx + (bw - labelWidth) / 2;
+      // Con fondo: la línea del mínimo pasaba por encima de las notas que quedan cerca de él.
+      page.drawRectangle({
+        x: labelX - 1.5,
+        y: plotY + bh + 1.5,
+        width: labelWidth + 3,
+        height: 7.5,
+        color: C_WHITE,
+      });
       page.drawText(label, {
-        x: bx + (bw - bold.widthOfTextAtSize(label, 6.8)) / 2,
+        x: labelX,
         y: plotY + bh + 3,
         size: 6.8,
         font: bold,

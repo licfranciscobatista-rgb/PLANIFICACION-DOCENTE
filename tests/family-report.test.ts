@@ -396,7 +396,8 @@ test('un nivel sin nota numérica se informa a la familia solo con palabras', as
     subject: 'Lengua Española',
     grades: { Ana: [90, 90, 92, 95], Luis: [60, 45, 60, 85], Eva: [40, 40, 40, 40] },
   });
-  await recover(owner, course.id, course.student('Luis'), { rp1: 60 });
+  // En estos niveles la recuperación se marca con una letra: P vale 65 e I, 35.
+  await recover(owner, course.id, course.student('Luis'), { rp1: 65 });
   const numeric = /\d+(\.\d+)? ?\/ ?100|[Mm]ínimo|\b(40|45|60|84|85|90|92|95)(%| %|\b)/;
   const read = (name: string, period: string) =>
     booklet(owner, course.id, course.student(name), period);
@@ -410,7 +411,7 @@ test('un nivel sin nota numérica se informa a la familia solo con palabras', as
   assert.match(luis, /Antes de recuperar, P · En proceso/);
   assert.match(luis, /pasó de «P · En proceso» a «L · Logrado»/);
   // Si recuperó sin cambiar de nivel, no se repite el mismo como si fuera otro.
-  await recover(owner, course.id, course.student('Luis'), { rp1: 60, rp3: 20 });
+  await recover(owner, course.id, course.student('Luis'), { rp1: 65, rp3: 35 });
   const same = await read('Luis', 'P3');
   assert.match(same, /^Valoración P3\nP · En proceso\nCon recuperación$/m);
   assert.doesNotMatch(same, /pasó de|Antes de recuperar/);
@@ -426,4 +427,28 @@ test('un nivel sin nota numérica se informa a la familia solo con palabras', as
     /Estado general: Promovido\nNivel final del año: I · Iniciado\. Necesita acompañamiento\./,
   );
   assert.match(await read('Ana', 'P4'), /Nivel final del año: L · Logrado\.$/m);
+});
+
+test('un promedio bajo de lo evaluado no se informa como «en ruta», aunque falten evaluaciones', async () => {
+  const owner = 'familia-en-curso';
+  today.value = '2026-11-20';
+  const course = await yearCourse(db, service, owner, {
+    grades: { Ana: [90, null, null, null], Luis: [50, null, null, null] },
+  });
+  // Queda una competencia sin terminar de planificar: el período sigue abierto.
+  await db.query(
+    "UPDATE activities SET max_points=90 WHERE owner_id=$1 AND period='P1' AND id=(SELECT id FROM activities WHERE owner_id=$1 AND period='P1' ORDER BY title LIMIT 1)",
+    [owner],
+  );
+  const status = async (name: string) => {
+    const report = await service.report(owner, course.id, course.student(name), 'P1');
+    assert.equal(report.profileGrade!.provisional, true);
+    return studentRiskAssessment(report, { passingScore: 70, useProfileGrade: true });
+  };
+  assert.equal((await status('Ana')).level, 'en_ruta');
+  const luis = await status('Luis');
+  assert.equal(luis.level, 'atencion');
+  assert.match(luis.reasons.join(' '), /Lo evaluado hasta ahora promedia 5\d(\.\d+)? \/ 100/);
+  // Un período abierto todavía no reprueba a nadie.
+  assert.doesNotMatch(luis.reasons.join(' '), /por debajo del mínimo/);
 });

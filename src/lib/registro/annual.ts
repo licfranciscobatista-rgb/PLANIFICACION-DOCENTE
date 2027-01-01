@@ -7,6 +7,7 @@ import {
   RECOVERY_PERIODS,
   computeAnnualStudentRow,
   emptyRecoveryRecord,
+  isLpiRecovery,
   nearPassingStudents,
   sameRecovery,
   saveRecoveriesSchema,
@@ -285,7 +286,9 @@ export async function saveRecoveries(
     throw new AppError(400, 'Un estudiante aparece más de una vez en la hoja de recuperación.');
   await service.db.transaction(async (tx) => {
     // También cubre a quien todavía no tiene fila de recuperación, que no se podría bloquear.
-    await lockCourse(tx, ownerId, value.courseId);
+    const course = await lockCourse(tx, ownerId, value.courseId);
+    const level = educationLevelKeySchema.safeParse(course.education_level);
+    const spec = level.success ? getEducationLevelSpec(level.data) : null;
     await service.assertCourseEditable(tx, ownerId, value.courseId);
     const enrolled = (
       await tx.query<{ id: string; name: string }>(
@@ -314,6 +317,25 @@ export async function saveRecoveries(
         `La recuperación de ${enrolled.find((item) => str(item.id) === changed.studentId)!.name} cambió en otra ventana. No se guardó nada: recarga la hoja para ver lo último antes de corregirla.`,
         'REVISION_CONFLICT',
       );
+    // En un nivel sin nota numérica no hay exámenes y la RP es una letra; el cierre lo exige. Solo se
+    // mira lo que cambia: lo que guardó una versión anterior se puede corregir poco a poco.
+    if (spec?.qualitativeOnly)
+      for (const row of value.rows) {
+        const saved = stored.get(row.studentId) ?? emptyRecoveryRecord(row.studentId);
+        const name = enrolled.find((item) => str(item.id) === row.studentId)!.name;
+        const exams = ['completivoExam', 'extraordinarioExam'] as const;
+        if (exams.some((field) => row[field] !== null && row[field] !== saved[field]))
+          throw new AppError(
+            400,
+            `${spec.label} no tiene Completivo ni Extraordinario. Quita esa nota de ${name}.`,
+          );
+        const periods = ['rp1', 'rp2', 'rp3', 'rp4'] as const;
+        if (periods.some((field) => row[field] !== saved[field] && !isLpiRecovery(row[field])))
+          throw new AppError(
+            400,
+            `En ${spec.label} la recuperación se registra con L, P o I, no con números. Revisa la de ${name}.`,
+          );
+      }
     const rows = value.rows.map(({ before: _seen, ...row }) => ({
       ...row,
       notes: row.notes.trim(),

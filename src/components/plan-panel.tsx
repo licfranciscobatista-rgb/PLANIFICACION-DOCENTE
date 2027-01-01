@@ -225,7 +225,12 @@ export default function PlanPanel({
           </div>
           {planMode === 'advanced' && (
             <>
-              <div className="table-wrap plan-edit-scroll">
+              <div
+                className="table-wrap plan-edit-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Pesos del plan"
+              >
                 <table className="data-table plan-edit-table">
                   <thead>
                     <tr>
@@ -490,7 +495,7 @@ export default function PlanPanel({
             </button>
           </div>
           <section className="panel">
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Categorías del plan">
               <table className="data-table">
                 <thead>
                   <tr>

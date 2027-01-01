@@ -27,6 +27,7 @@ export interface ClosingArchivePdfInput {
     | 'subject'
     | 'shift'
     | 'schoolYear'
+    | 'closedPeriods'
   > | null;
   teacherProfile: TeacherProfile;
   schoolYear?: string;
@@ -271,6 +272,16 @@ function drawCellText(
   page.drawText(fitted, { x: drawX, y, size, font, color });
 }
 
+/** En qué va el curso cuando se imprime la sábana, que no es un acta. */
+function closedLabel(closed: string[]) {
+  if (closed.includes('ANUAL')) return 'con el año cerrado';
+  const periods = [...closed].sort();
+  if (!periods.length) return 'sin cerrar';
+  return periods.length === 1
+    ? `con ${periods[0]} cerrado`
+    : `con ${periods.slice(0, -1).join(', ')} y ${periods.at(-1)} cerrados`;
+}
+
 export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Promise<{
   bytes: Uint8Array;
   pageCount: number;
@@ -330,7 +341,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
         : archive.period === 'ANUAL' || archive.archiveType === 'annual'
           ? `Cierre anual · versión ${archive.version}`
           : `Cierre del período ${archive.period} · versión ${archive.version}`
-    : 'Sábana de calificaciones y recuperación, sin cerrar';
+    : `Sábana de calificaciones y recuperación, ${closedLabel(course?.closedPeriods ?? [])}`;
 
   const computedSha256 = archive
     ? createHash('sha256').update(archive.markdownContent, 'utf8').digest('hex')

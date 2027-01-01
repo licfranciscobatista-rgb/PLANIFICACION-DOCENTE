@@ -1378,7 +1378,12 @@ function AttendanceCapture({
                   <Check size={16} /> Todos presentes
                 </button>
               </div>
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Asistencia de la clase"
+              >
                 <table className="data-table attendance-table">
                   <thead>
                     <tr>
@@ -1675,7 +1680,12 @@ function AttendanceCapture({
                   </p>
                 )}
               </div>
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Valoración de la clase"
+              >
                 <table className="data-table attendance-table">
                   <thead>
                     <tr>
@@ -2715,7 +2725,12 @@ function GradeCapture({
               );
             })()
           ) : (
-            <div className="table-wrap">
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Notas de la actividad"
+            >
               <table className="data-table grade-capture-table">
                 <thead>
                   <tr>

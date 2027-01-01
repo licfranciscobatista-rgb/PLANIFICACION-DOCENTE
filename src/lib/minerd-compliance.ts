@@ -1,10 +1,11 @@
 import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import type { Activity, Course, GradeRow, SpecificCompetency } from './model';
 import {
-  isNearPassing,
-  recoveredScore,
   type AnnualStudentRow,
   type CourseAnnualRecoverySummary,
+  isLpiRecovery,
+  isNearPassing,
+  recoveredScore,
 } from './recovery';
 
 export type ComplianceSeverity = 'error' | 'warning' | 'info';
@@ -153,14 +154,9 @@ function auditStudentRow(
   // 1. Reglas para Inicial y Primaria 1.er Ciclo (estrictamente cualitativo)
   if (isQualitativeLevel) {
     const rec = row.recovery;
-    if (
-      rec.rp1 !== null ||
-      rec.rp2 !== null ||
-      rec.rp3 !== null ||
-      rec.rp4 !== null ||
-      rec.completivoExam !== null ||
-      rec.extraordinarioExam !== null
-    ) {
+    // La recuperación de estos niveles se registra con L, P o I, como en la hoja de recuperación.
+    const numeric = [rec.rp1, rec.rp2, rec.rp3, rec.rp4].some((value) => !isLpiRecovery(value));
+    if (numeric || rec.completivoExam !== null || rec.extraordinarioExam !== null) {
       issues.push({
         code: 'QUALITATIVE_HAS_RECOVERY_OR_EXAM',
         severity: 'error',

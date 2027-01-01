@@ -356,6 +356,10 @@ export function ledgerGrade(row: GradeRow): { score: number | null; complete: bo
     : { score: row.weightedTotal, complete: row.finalized };
 }
 
+/** Por competencias, la nota promedia lo evaluado; las demás suman puntos hasta completarse. */
+export const averagesEvaluated = (method: ProfileGradeMethod) =>
+  method === 'specific_competencies' || method === 'by_competency';
+
 /**
  * The period grade to compare with the passing score, or null while it is only a partial sum.
  * Category and point totals grow as activities are graded, so before the period is complete a
@@ -365,8 +369,7 @@ export function ledgerGrade(row: GradeRow): { score: number | null; complete: bo
 export function comparablePeriodScore(row: GradeRow): number | null {
   const grade = ledgerProfileGrade(row);
   if (grade) {
-    if (grade.method === 'specific_competencies' || grade.method === 'by_competency')
-      return grade.score;
+    if (averagesEvaluated(grade.method)) return grade.score;
     return grade.provisional ? null : grade.score;
   }
   return row.finalized ? row.weightedTotal : null;

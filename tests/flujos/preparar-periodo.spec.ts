@@ -1,5 +1,5 @@
 import type { Bootstrap } from '../../src/lib/model';
-import { abrir, accesible, api, curso, expect, ir, test } from './apoyo';
+import { abrir, accesible, api, curso, expect, ir, pasarLista, test } from './apoyo';
 
 test('un examen creado en Mis actividades se califica enseguida', async ({ page }) => {
   await abrir(page);
@@ -42,5 +42,25 @@ test('un período nuevo no se propone encima de otro, y si se cruzan se avisa', 
   await expect(cruce).toHaveCount(0);
   await inicio.fill('2026-11-15');
   await expect(cruce).toBeVisible();
+  await accesible(page);
+});
+
+test('con el período cerrado, sus tablas se recorren con el teclado en el teléfono', async ({
+  page,
+}) => {
+  await abrir(page);
+  const course = await curso(page, 'CERRADO', ['Ana Uno', 'Luis Dos']);
+  await pasarLista(page, course, '2026-11-11', () => 'P');
+  const cierre = { courseId: course.id, period: 'P2', freeClose: true };
+  const { previewHash } = await api<{ previewHash: string }>(page, 'preview-closing', cierre);
+  await api(page, 'generate-closing-archive', { ...cierre, previewHash });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await abrir(page);
+  await ir(page, 'Asistencia', 'Registro diario');
+  await page.getByLabel('Fecha', { exact: true }).fill('2026-11-11');
+  const tabla = page.getByRole('region', { name: 'Asistencia de la clase' });
+  await expect(tabla).toBeVisible();
+  await tabla.focus();
+  await expect(tabla).toBeFocused();
   await accesible(page);
 });

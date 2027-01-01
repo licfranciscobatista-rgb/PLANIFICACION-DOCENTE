@@ -408,15 +408,17 @@ export async function buildGradebookWorkbook(
               c.key === comp.id ||
               c.label.toLowerCase() === comp.label.toLowerCase(),
           ) ?? pCell?.competencies[idx];
-        if (!match || match.effective === null) return { value: '—' };
+        // Antes de recuperar, como la «Nota» que promedia; con la RP, la «Efectiva».
+        const score = match?.original ?? null;
+        if (score === null) return { value: '—' };
         if (qualitativeOnly) {
           return {
             value: course.evaluationProfile
-              ? scaleLabel(course.evaluationProfile.scale, match.effective).label
-              : String(match.effective),
+              ? scaleLabel(course.evaluationProfile.scale, score).label
+              : String(score),
           };
         }
-        return { value: match.effective, style: 'number' };
+        return { value: score, style: 'number' };
       });
 
       const belowMin =

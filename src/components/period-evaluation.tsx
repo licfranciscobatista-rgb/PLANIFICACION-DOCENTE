@@ -633,7 +633,7 @@ function SheetEditor({
             </div>
           )}
           <fieldset disabled={busy} className="bare-fieldset">
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Qué evaluarás">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -808,7 +808,12 @@ function SheetEditor({
               Pega desde Excel un bloque tabulado en la primera celda. Se valida todo antes de
               modificar la lista.
             </p>
-            <div className="table-wrap period-sheet-table-wrap">
+            <div
+              className="table-wrap period-sheet-table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Notas directas del período"
+            >
               <table className="data-table period-sheet-table">
                 <thead>
                   <tr>

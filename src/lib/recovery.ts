@@ -1,6 +1,7 @@
 import { csvCell } from './csv';
 import { z } from 'zod';
 import type { EvaluationProfileConfig } from './evaluation-profile';
+import { lpiScoreFor } from './grade-capture-helpers';
 import { getEducationLevelSpec, hasNoRetention, type EducationLevelKey } from './minerd';
 import { scaleLabel } from './profile-grade';
 import { round2 } from './rounding';
@@ -264,6 +265,10 @@ export const saveRecoveriesSchema = z.object({
     )
     .max(200),
 });
+
+/** En los niveles sin nota numérica la RP se guarda con el valor de su letra: L, P o I. */
+export const isLpiRecovery = (value: number | null) =>
+  value === null || (['L', 'P', 'I'] as const).some((code) => lpiScoreFor(code, 100) === value);
 
 type RecoveryValues = Omit<StudentRecoveryRecord, 'studentId' | 'decision'>;
 export function sameRecovery(a: RecoveryValues, b: RecoveryValues) {

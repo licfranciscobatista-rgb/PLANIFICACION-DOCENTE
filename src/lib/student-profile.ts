@@ -8,7 +8,7 @@ import type {
   StudentReport,
   StudentRiskLevel,
 } from './model';
-import { gradeSource, LEVEL_NAMES, levelCode } from './profile-grade';
+import { averagesEvaluated, gradeSource, LEVEL_NAMES, levelCode } from './profile-grade';
 import type { YearOutcome } from './recovery';
 import { hasOwnNumber } from './student-identity';
 
@@ -463,6 +463,23 @@ export function studentRiskAssessment(
       elevate('atencion');
       reasons.push(
         `Rendimiento en zona límite (${formatNumber(score)} / 100, cerca del mínimo ${formatNumber(passingScore)}).`,
+      );
+    }
+
+    // Falta evaluar, pero un promedio bajo de lo que ya se evaluó no es ir «en ruta».
+    const soFar =
+      score === null &&
+      accumulatedScore !== null &&
+      gradeSource(report, useProfileGrade) === 'profile' &&
+      averagesEvaluated(report.profileGrade!.method)
+        ? accumulatedScore
+        : null;
+    if (soFar !== null && (words ? levelCode(soFar) !== 'L' : soFar < passingScore)) {
+      elevate('atencion');
+      reasons.push(
+        words
+          ? `En lo evaluado hasta ahora va en «${LEVEL_NAMES[levelCode(soFar)]}».`
+          : `Lo evaluado hasta ahora promedia ${formatNumber(soFar)} / 100.`,
       );
     }
 
