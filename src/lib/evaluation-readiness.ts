@@ -1,5 +1,13 @@
 import type { Activity } from './model';
 
+/** Con estos instrumentos la nota se escribe directamente: no queda nada por configurar. */
+export const DIRECT_INSTRUMENT = {
+  points: 'Puntaje directo',
+  exam: 'Prueba escrita (calificación directa)',
+} as const;
+export const isDirectInstrument = (instrument: string) =>
+  Object.values<string>(DIRECT_INSTRUMENT).includes(instrument.trim());
+
 /**
  * Direct-point activities created through the quick workflow are ready at once;
  * other point activities only once their evaluation method was saved (changing
@@ -18,9 +26,7 @@ export function isActivityEvaluationReady(
   }
 
   if (activity.scoringMode === 'points')
-    return (
-      activity.instrument.trim() === 'Puntaje directo' || activity.evaluationConfigured === true
-    );
+    return isDirectInstrument(activity.instrument) || activity.evaluationConfigured === true;
 
   return activity.rubric.length > 0 && activity.evaluationConfigured === true;
 }

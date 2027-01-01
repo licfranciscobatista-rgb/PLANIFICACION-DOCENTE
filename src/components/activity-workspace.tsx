@@ -50,7 +50,11 @@ import {
   usesPreset,
   type ScalePreset,
 } from '@/lib/scale-presets';
-import { isActivityEvaluationReady } from '@/lib/evaluation-readiness';
+import {
+  DIRECT_INSTRUMENT,
+  isActivityEvaluationReady,
+  isDirectInstrument,
+} from '@/lib/evaluation-readiness';
 import {
   allowedMethod,
   isMethodAllowed,
@@ -770,6 +774,11 @@ export function ActivityWorkspace({
   const [activityEvidence, setActivityEvidence] = useState('');
   const [category, setCategory] = useState<ActivityCategoryKey>('sequence');
   const [maxPoints, setMaxPoints] = useState(10);
+  // Cada revisión de libreta vale lo que dice el plan; con otro valor el servidor no la acepta.
+  const activityMax =
+    category === 'notebook'
+      ? (periodPlan?.categories.find((item) => item.key === 'notebook')?.dailyMax ?? 2)
+      : maxPoints;
   const profile = useEvaluationProfile();
   const [activityScoringMode, setActivityScoringMode] = useState<ScoringMethod>(
     profile.grading.defaultMethod,
@@ -1025,7 +1034,7 @@ export function ActivityWorkspace({
         title: title.trim(),
         date: activityDate,
         period: period as EvaluationPeriodKey,
-        maxPoints,
+        maxPoints: activityMax,
         evidence: activityEvidence.trim(),
         description: sourceActivity?.description ?? '',
         sequenceCode: finalSequenceCode,
@@ -1038,8 +1047,8 @@ export function ActivityWorkspace({
         instrument:
           evaluation.scoringMode === 'points'
             ? category === 'exam'
-              ? 'Prueba escrita (calificación directa)'
-              : 'Puntaje directo'
+              ? DIRECT_INSTRUMENT.exam
+              : DIRECT_INSTRUMENT.points
             : '',
         scoringMode: evaluation.scoringMode,
         competency: evaluation.competency ?? null,
@@ -1910,7 +1919,7 @@ export function ActivityWorkspace({
           setCode={selectSequenceCode}
           category={category}
           setCategory={setCategory}
-          max={maxPoints}
+          max={activityMax}
           setMax={setMaxPoints}
           scoringMode={allowedMethod(profile, activityScoringMode)}
           setScoringMode={setActivityScoringMode}
@@ -3848,11 +3857,14 @@ function ActivityDrawer({
                     max={10000}
                     step={0.01}
                     value={max}
-                    disabled={alreadyCreated}
+                    disabled={alreadyCreated || category === 'notebook'}
                     required
                     onChange={(event) => setMax(Number(event.target.value))}
                   />
-                  {!alreadyCreated && (
+                  {category === 'notebook' && (
+                    <small>Cada revisión vale lo que dice el plan de {period}.</small>
+                  )}
+                  {!alreadyCreated && category !== 'notebook' && (
                     <div className="activity-point-chips" role="group" aria-label="Valores rápidos">
                       {[10, 15, 20, 25, 100].map((preset) => (
                         <button
@@ -5053,7 +5065,7 @@ function EvaluationDrawer({
     : [];
   const directReady =
     activity.scoringMode === 'points' &&
-    activity.instrument === 'Puntaje directo' &&
+    isDirectInstrument(activity.instrument) &&
     activity.revision === 0;
   const modeWasSaved =
     Boolean(activity.evaluationConfigured) ||

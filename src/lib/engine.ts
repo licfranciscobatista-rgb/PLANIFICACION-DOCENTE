@@ -106,7 +106,7 @@ export function plan(): EvaluationPlan {
         competency: 'logico_matematica',
       },
     ],
-    note: 'P2 · configuración del libro de Matemática: 35 puntos en exámenes (15 + 20), 15 en participación, comportamiento y disciplina, 40 en libretas y tareas (20 por revisión diaria + 20 por actividades de secuencia con rúbrica; máximo bruto de esas rúbricas: 85), y 10 en prácticas para casa. Las dos partes de libretas se resumen juntas. Define el reparto interno de los 15 puntos antes de confirmar el plan. P3 y P4 requieren sus propios planes antes de usarse como reglas reales.',
+    note: 'Plan inicial: 35 puntos en exámenes, 15 en participación, comportamiento y disciplina, 40 en libretas y tareas (20 por la revisión diaria y 20 por las actividades de secuencia) y 10 en prácticas para casa. Revisa las fechas y los valores, y reparte los 15 puntos de cada día antes de confirmarlo.',
   };
 }
 export function rubricMaximum(criteria: RubricCriterion[]) {

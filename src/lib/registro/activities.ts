@@ -9,6 +9,7 @@ import {
   type ActivityScheduleLogEntry,
   AppError,
   type EvaluationCriterion,
+  type EvaluationPlan,
   type RubricCriterion,
   type ScoringMethod,
   type SharedActivityInput,
@@ -17,6 +18,7 @@ import {
 } from '../model';
 import { requireDate, round, rubricMaximum } from '../engine';
 import { isActivityEvaluationReady } from '../evaluation-readiness';
+import { plural } from '../plural';
 import { str, type Row } from '../values';
 import { METHOD_LABELS, isMethodAllowed } from '../evaluation-profile';
 import {
@@ -152,6 +154,15 @@ function rejectUnscoredDiagnostic(source: SequenceActivity | undefined) {
       'DIAGNOSTIC_NOT_GRADED',
     );
   }
+}
+/** Cada revisión de libreta vale lo mismo que en el plan: el cálculo del período cuenta con eso. */
+function assertNotebookMaximum(target: EvaluationPlan, maxPoints: number) {
+  const expected = target.categories.find((item) => item.key === 'notebook')?.dailyMax ?? 2;
+  if (maxPoints !== expected)
+    throw new AppError(
+      400,
+      `Cada revisión de libreta vale ${plural(expected, 'punto')} en el plan de ${target.period}. Usa ese valor o cámbialo en Configurar períodos.`,
+    );
 }
 function validateInstrumentCriteria(
   mode: ScoringMethod,
@@ -335,14 +346,7 @@ export async function createActivity(
       ).rows.length
     )
       throw new AppError(409, 'Ya existe una revisión diaria de libreta para esta fecha y bloque.');
-    if (
-      v.category === 'notebook' &&
-      v.maxPoints !== (targetPlan.categories.find((c) => c.key === 'notebook')?.dailyMax ?? 2)
-    )
-      throw new AppError(
-        400,
-        'El máximo de la revisión diaria debe coincidir con su escala en el plan.',
-      );
+    if (v.category === 'notebook') assertNotebookMaximum(targetPlan, v.maxPoints);
     let coursePlan: Row | undefined;
     if (v.coursePlanId) {
       coursePlan = (
@@ -524,14 +528,7 @@ export async function createSharedActivity(
         validateInstrumentCriteria(mode, preparedCriteria, first.maxPoints);
       if (mode === 'points' && !activityCompetency)
         throw new AppError(400, 'Asigna una competencia a esta actividad de puntos directos.');
-      if (
-        first.category === 'notebook' &&
-        first.maxPoints !== (current.categories.find((c) => c.key === 'notebook')?.dailyMax ?? 2)
-      )
-        throw new AppError(
-          400,
-          'El máximo de la revisión diaria debe coincidir con su escala en el plan.',
-        );
+      if (first.category === 'notebook') assertNotebookMaximum(current, first.maxPoints);
       for (const courseId of v.courseIds) {
         if (
           first.category === 'notebook' &&

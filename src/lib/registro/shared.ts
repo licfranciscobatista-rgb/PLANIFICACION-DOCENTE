@@ -11,7 +11,7 @@ import {
   type RubricCriterion,
   type Student,
 } from '../model';
-import { round } from '../engine';
+import { plan, round } from '../engine';
 import { educationLevelKeySchema } from '../minerd';
 import { json, parse as parseInput, str, type Row } from '../values';
 
@@ -168,9 +168,12 @@ export const defaultCompetency: Record<ActivityCategoryKey, CompetencyKey> = {
 export function defaultForCategory(key: ActivityCategoryKey): CompetencyKey {
   return defaultCompetency[key] ?? 'logico_matematica';
 }
+/** Nota con que nacían las cuentas: hablaba del libro de Matemática del que salió el programa. */
+const FORMER_NOTE = /^P2 · configuración del libro de Matemática: .+ reglas reales\.$/;
 export function normalizedPlan(value: EvaluationPlan): EvaluationPlan {
   return {
     ...value,
+    ...(FORMER_NOTE.test(value.note ?? '') ? { note: plan().note } : {}),
     categories: value.categories.map((c) => ({
       ...c,
       competency: c.competency ?? defaultForCategory(c.key),
