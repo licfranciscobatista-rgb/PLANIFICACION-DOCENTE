@@ -16,6 +16,7 @@ import { studentPeriodSheet } from '../period-sheet';
 import { readCoursePeriodParts } from '../course-period-parts';
 import {
   gradedCompetencies,
+  gradeSource,
   profileChangesGrade,
   profileGrade,
   scaleLabel,
@@ -60,7 +61,8 @@ async function periodRecovery(
   profile: EvaluationProfileConfig,
 ): Promise<StudentReport['recovery']> {
   const column = RECOVERY_PERIODS.findIndex((period) => period === report.plan.period) + 1;
-  const score = numericPeriodScore(report, profileChangesGrade(profile));
+  const useProfileGrade = profileChangesGrade(profile);
+  const score = numericPeriodScore(report, useProfileGrade);
   if (!column || score === null) return undefined;
   const { rows } = await service.db.query(studentRecovery, [
     ownerId,
@@ -72,7 +74,9 @@ async function periodRecovery(
   const { scale } = profile;
   // Con el cuadro directo o las cuatro partes, la nota no sale de las competencias.
   const competencies =
-    score === report.profileGrade?.score ? gradedCompetencies(report.profileGrade) : [];
+    gradeSource(report, useProfileGrade) === 'profile'
+      ? gradedCompetencies(report.profileGrade)
+      : [];
   const { effective } = recoverPeriod(score, competencies, rp, scale.passingScore);
   return effective === null || effective === score
     ? undefined

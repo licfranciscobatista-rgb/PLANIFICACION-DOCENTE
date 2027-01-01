@@ -7,7 +7,7 @@ import type { DBAdapter } from '../db';
 import { defaultProfileForLevel, educationLevelKeySchema } from '../minerd';
 import { AppError, type TeacherProfile } from '../model';
 import { round } from '../engine';
-import { profileGrade } from '../profile-grade';
+import { gradeSource, profileGrade } from '../profile-grade';
 import { json, str } from '../values';
 import type { EvaluationProfileConfig } from '../evaluation-profile';
 import {
@@ -256,7 +256,10 @@ export async function saveEvaluationProfile(
   return service.evaluationProfile(ownerId);
 }
 
-/** Compares the current profile with a proposed one over the current period, without saving anything. */
+/**
+ * Compara el perfil de la cuenta con uno propuesto sobre el período actual, sin guardar nada. Solo
+ * cuenta los cursos que lo siguen: los que tienen su propio nivel o perfil no cambian.
+ */
 export async function evaluationProfilePreview(
   service: RegistroService,
   ownerId: string,
@@ -281,6 +284,8 @@ export async function evaluationProfilePreview(
   }[] = [];
   let students = 0;
   for (const course of courses) {
+    const { source } = await service.resolveEvaluationProfile(ownerId, str(course.id));
+    if (source === 'course') continue;
     const courseCompetencies = await service.specificCompetencies(
       ownerId,
       service.db,
@@ -291,6 +296,9 @@ export async function evaluationProfilePreview(
     for (const person of active) {
       const report = await reader.report(ownerId, str(course.id), person.id, period);
       students++;
+      // Un período cerrado, las cuatro partes y el cuadro directo no dependen del perfil.
+      const fixed = report.profileApplies !== undefined || gradeSource(report, true) !== 'profile';
+      if (fixed) continue;
       const before = report.profileGrade!;
       const after = profileGrade(proposed, report, courseCompetencies);
       if (before.score === after.score && before.label === after.label) continue;

@@ -325,17 +325,45 @@ export function profileChangesGrade(config: EvaluationProfileConfig): boolean {
 }
 
 /**
+ * De dónde sale la nota del período. Manda la primera que exista: las cuatro partes del libro
+ * oficial, el cuadro directo del período, el perfil del curso y, por último, el plan por categorías.
+ * Con las partes o el cuadro, lo que diga el perfil sobre las actividades solo explica.
+ */
+export type GradeSource = 'parts' | 'direct' | 'profile' | 'plan';
+export function gradeSource(
+  report: Pick<StudentReport, 'parts' | 'directEvaluationMode' | 'profileApplies' | 'profileGrade'>,
+  useProfileGrade: boolean,
+): GradeSource {
+  if (report.parts?.length) return 'parts';
+  if (report.directEvaluationMode === 'exclusive') return 'direct';
+  return (report.profileApplies ?? useProfileGrade) && report.profileGrade ? 'profile' : 'plan';
+}
+
+interface GradeRow {
+  weightedTotal: number | null;
+  finalized: boolean;
+  parts?: unknown[];
+  profileGrade?: Pick<ProfileGrade, 'method' | 'score' | 'provisional'> | null;
+}
+/** La misma regla en una fila del libro. Las del cuadro directo llegan sin perfil. */
+export const ledgerProfileGrade = <Row extends GradeRow>(row: Row): Row['profileGrade'] =>
+  row.parts?.length ? undefined : row.profileGrade;
+/** La nota del período de esa fila y si ya no falta nada por calificar. */
+export function ledgerGrade(row: GradeRow): { score: number | null; complete: boolean } {
+  const grade = ledgerProfileGrade(row);
+  return grade
+    ? { score: grade.score, complete: grade.score !== null && !grade.provisional }
+    : { score: row.weightedTotal, complete: row.finalized };
+}
+
+/**
  * The period grade to compare with the passing score, or null while it is only a partial sum.
  * Category and point totals grow as activities are graded, so before the period is complete a
  * low total means "not graded yet", not "failing". Competency grades average what was already
  * assessed, so they can be compared at any time.
  */
-export function comparablePeriodScore(row: {
-  weightedTotal: number | null;
-  finalized: boolean;
-  profileGrade?: Pick<ProfileGrade, 'method' | 'score' | 'provisional'> | null;
-}): number | null {
-  const grade = row.profileGrade;
+export function comparablePeriodScore(row: GradeRow): number | null {
+  const grade = ledgerProfileGrade(row);
   if (grade) {
     if (grade.method === 'specific_competencies' || grade.method === 'by_competency')
       return grade.score;

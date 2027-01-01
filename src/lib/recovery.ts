@@ -418,7 +418,7 @@ export function computeAnnualStudentRow(input: {
     const scoredCompetencies = competencies.filter((item) => item.effective !== null);
     const formatted = scaleLabel(profile.scale, effective);
     // Una RP ya es una evaluación terminada; sin ella, una suma parcial aún no es una nota baja.
-    const partial = Boolean(input.periodsInProgress?.[period]) && original !== null;
+    const partial = Boolean(input.periodsInProgress?.[period]);
     const inProgress = partial && rec === null;
     const below = scoredCompetencies.length
       ? scoredCompetencies.some((item) => item.original! < passingScore)

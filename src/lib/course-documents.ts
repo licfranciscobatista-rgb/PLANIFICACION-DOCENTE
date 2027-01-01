@@ -384,7 +384,7 @@ export async function assemble(
           ' ' +
           p.label +
           // Quien recibe el curso necesita saber cuánto llevaba cada uno en el período abierto.
-          (handover && p.inProgress ? ', acumulado ' + p.original : '') +
+          (handover && p.inProgress && p.original !== null ? ', acumulado ' + p.original : '') +
           (p.recovery === null ? '' : ' (RP ' + p.recovery + ')'),
       )
       .join(' · ');

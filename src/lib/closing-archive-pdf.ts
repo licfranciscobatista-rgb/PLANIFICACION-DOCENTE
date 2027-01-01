@@ -140,7 +140,9 @@ export function closingPdfRows(
         if (!p) return '—';
         // Una suma parcial no es la nota del período; solo el acta de entrega dice cuánto llevaba.
         const partial =
-          archive!.archiveType === 'handover' ? `${p.original} (en curso)` : 'En curso';
+          archive!.archiveType === 'handover' && typeof p.original === 'number'
+            ? `${p.original} (en curso)`
+            : 'En curso';
         return formatPeriodCell(p.inProgress ? partial : p.label, p.recovery ?? null);
       };
       const attNum = typeof r.attendance === 'number' ? r.attendance : null;

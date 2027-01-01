@@ -276,10 +276,18 @@ test('el informe dice cómo quedó el período después de recuperar', async () 
   );
   assert.doesNotMatch(await booklet(owner, course.id, course.student('Ana'), 'P1'), /recuper/i);
 
-  // El reporte del curso a Dirección compara los períodos como se calificaron.
-  const { students } = await service.courseExecutiveReport(owner, course.id, 'P2');
-  const row = students.find((item) => item.student.id === luis)!;
-  assert.deepEqual([row.periodGrades.P2, row.riskLevel], [63, 'apoyo_prioritario']);
+  // El reporte a Dirección dice lo mismo, en el corte del período y en el del año.
+  for (const period of ['P2', 'ANUAL']) {
+    const { students, periodTrends } = await service.courseExecutiveReport(
+      owner,
+      course.id,
+      period,
+    );
+    const row = students.find((item) => item.student.id === luis)!;
+    assert.deepEqual([row.periodGrades.P2, row.beforeRecovery], [81.5, { P2: 63 }], period);
+    assert.equal(periodTrends.find((item) => item.period === 'P2')!.averageGrade, 81.5);
+    if (period === 'P2') assert.deepEqual([row.selectedGrade, row.riskLevel], [81.5, 'en_ruta']);
+  }
 });
 
 test('la nota recuperada de la ficha es la misma de la sábana anual', async () => {
@@ -309,8 +317,7 @@ test('la nota recuperada de la ficha es la misma de la sábana anual', async () 
         assert.equal(report.recovery.rp, cell.recovery, name);
         assert.ok(report.recovery.score > before!, `${name}: recuperar nunca baja la nota`);
       }
-      // El cuadro directo y las cuatro partes no usan todavía la misma nota en los dos sitios.
-      if (before !== cell.original) continue;
+      assert.equal(before, cell.original, name);
       assert.equal(report.recovery?.score ?? before, cell.effective, name);
       compared += Number(Boolean(report.recovery));
     }

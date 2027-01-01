@@ -872,7 +872,9 @@ export async function buildCourseFinalPdf(input: {
       const values = [
         String(row.student.number).padStart(2, '0'),
         `${row.student.name}${row.student.active ? '' : ' (Inact.)'}`,
-        ...periodsCols.map((p) => fmt(row.periodGrades[p])),
+        ...periodsCols.map(
+          (p) => `${fmt(row.periodGrades[p])}${row.beforeRecovery[p] === undefined ? '' : '†'}`,
+        ),
         `${fmt(row.finalAverage)}${row.raisedFrom === null ? '' : '*'}`,
         row.attendancePercent === null ? '—' : `${fmt(row.attendancePercent)}%`,
         `${row.absences}/${row.tardies}`,
@@ -908,16 +910,16 @@ export async function buildCourseFinalPdf(input: {
     });
 
     const raised = slice.filter((row) => row.raisedFrom !== null);
-    if (raised.length)
-      for (const line of wrapText(
+    const notes = [
+      slice.some((row) => periodsCols.some((p) => row.beforeRecovery[p] !== undefined)) &&
+        '† Con recuperación. La nota de antes está en la sábana anual y en la ficha del estudiante.',
+      raised.length > 0 &&
         `* Nota final elevada por decisión del docente. Notas exactas: ${raised.map((row) => `N.º ${row.student.number}, ${fmt(row.raisedFrom)}`).join('; ')}.`,
-        regular,
-        7.2,
-        CONTENT_W,
-      )) {
-        ty -= 11;
-        page.drawText(line, { x: M, y: ty, size: 7.2, font: regular, color: C_INK });
-      }
+    ].filter((note) => note !== false);
+    for (const line of notes.flatMap((note) => wrapText(note, regular, 7.2, CONTENT_W))) {
+      ty -= 11;
+      page.drawText(line, { x: M, y: ty, size: 7.2, font: regular, color: C_INK });
+    }
 
     if (pageIdx === totalPages - 1) {
       drawSignatures(page, regular, bold, 42, [

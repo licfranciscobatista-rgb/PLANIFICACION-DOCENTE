@@ -3,10 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, Download, Link2, LoaderCircle, Pencil, Search, Table2 } from 'lucide-react';
 import { apiPost, downloadJson, useRemote } from '@/lib/client';
+import type { EvaluationProfileConfig } from '@/lib/evaluation-profile';
 import type { TeacherLedgerColumn, TeacherLedgerSummary } from '@/lib/model';
 import {
   PERIOD_GRADE_LABELS,
   comparablePeriodScore,
+  ledgerGrade,
+  ledgerProfileGrade,
   profileChangesGrade,
 } from '@/lib/profile-grade';
 import { buildLedgerCsv } from '@/lib/grade-capture-helpers';
@@ -798,46 +801,18 @@ export default function TeacherLedgerPanel({
                               )}
                               <small>/ 100 + extra</small>
                             </td>
-                            {showProfile && (
-                              <td className="ledger-score">
-                                {!row.profileGrade || row.profileGrade.score === null ? (
-                                  <span className="pending-label">—</span>
-                                ) : (
-                                  <strong>{row.profileGrade.label}</strong>
-                                )}
-                                {row.profileGrade && row.profileGrade.score !== null && (
-                                  <small>
-                                    {profile.scale.type === 'number_100'
-                                      ? '/ 100'
-                                      : fmt.format(row.profileGrade.score)}
-                                    {row.profileGrade.provisional ? ', provisional' : ''}
-                                  </small>
-                                )}
-                                {row.profileGrade?.specificCompetencies &&
-                                  row.profileGrade.specificCompetencies.length > 0 && (
-                                    <small className="ledger-ce-breakdown">
-                                      {row.profileGrade.specificCompetencies
-                                        .map(
-                                          (item) =>
-                                            `${item.code} ${item.score === null ? '—' : fmt.format(item.score)}`,
-                                        )
-                                        .join(', ')}
-                                    </small>
-                                  )}
-                              </td>
-                            )}
+                            {showProfile && <ProfileGradeCell row={row} profile={profile} />}
                             <td>
                               {(() => {
                                 // A partial sum while the period runs is not a low grade.
                                 const comparable = comparablePeriodScore(row);
+                                const { complete } = ledgerGrade(row);
                                 const belowMin =
                                   comparable !== null && comparable < profile.scale.passingScore;
                                 return (
                                   <div className="grade-result-cell">
-                                    <span
-                                      className={'pill ' + (row.finalized ? '' : 'provisional')}
-                                    >
-                                      {row.finalized ? 'Completo' : 'En proceso'}
+                                    <span className={'pill ' + (complete ? '' : 'provisional')}>
+                                      {complete ? 'Completo' : 'En proceso'}
                                     </span>
                                     {belowMin && (
                                       <span className="pill grade-risk-pill">
@@ -1234,5 +1209,38 @@ function PartDetailTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Lo que dice el perfil del curso. Con las cuatro partes la nota no sale de él, así que va vacía. */
+function ProfileGradeCell({
+  row,
+  profile,
+}: {
+  row: TeacherLedgerSummary['rows'][number];
+  profile: EvaluationProfileConfig;
+}) {
+  const grade = ledgerProfileGrade(row);
+  if (!grade || grade.score === null)
+    return (
+      <td className="ledger-score">
+        <span className="pending-label">—</span>
+      </td>
+    );
+  return (
+    <td className="ledger-score">
+      <strong>{grade.label}</strong>
+      <small>
+        {profile.scale.type === 'number_100' ? '/ 100' : fmt.format(grade.score)}
+        {grade.provisional ? ', provisional' : ''}
+      </small>
+      {grade.specificCompetencies && grade.specificCompetencies.length > 0 && (
+        <small className="ledger-ce-breakdown">
+          {grade.specificCompetencies
+            .map((item) => `${item.code} ${item.score === null ? '—' : fmt.format(item.score)}`)
+            .join(', ')}
+        </small>
+      )}
+    </td>
   );
 }

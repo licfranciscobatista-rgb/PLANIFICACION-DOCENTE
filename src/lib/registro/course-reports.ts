@@ -21,7 +21,6 @@ import {
   hasEvidence,
   riskStatus,
   numericPeriodScore,
-  periodGrade,
   settledGrade,
   studentRiskAssessment,
 } from '../student-profile';
@@ -90,12 +89,13 @@ export async function courseExecutiveReport(
   const avgNumbers = (values: number[]) =>
     values.length ? round(values.reduce((sum, item) => sum + item, 0) / values.length) : null;
 
+  // Solo notas cerradas: los puntos acumulados de un período abierto no son una nota. Una
+  // recuperación ya es una evaluación terminada, y así la cuentan la ficha, la sábana y el acta.
+  const settledScore = (item: StudentReport) =>
+    item.recovery?.score ?? closedPeriodScore(item, useProfileGrade);
   const periodTrends: CourseExecutiveReport['periodTrends'] = plans.map((p) => {
     const list = (reportsByPeriod.get(p.period) ?? []).filter((item) => item.student.active);
-    // Solo notas cerradas: los puntos acumulados de un período abierto no son una nota.
-    const scores = list
-      .map((item) => closedPeriodScore(item, useProfileGrade))
-      .filter((value): value is number => value !== null);
+    const scores = list.map(settledScore).filter((value): value is number => value !== null);
     const att = list
       .map((item) => item.attendance.percent)
       .filter((value): value is number => value !== null);
@@ -114,6 +114,7 @@ export async function courseExecutiveReport(
 
   const studentRows: CourseExecutiveReport['students'] = students.map((student) => {
     const periodGrades: Record<string, number | null> = {};
+    const beforeRecovery: Record<string, number> = {};
     const closedGrades: Record<string, number | null> = {};
     const studentPeriodReports: StudentReport[] = [];
     for (const p of plans) {
@@ -122,8 +123,10 @@ export async function courseExecutiveReport(
       );
       if (rep) {
         studentPeriodReports.push(rep);
-        periodGrades[p.period] = numericPeriodScore(rep, useProfileGrade);
-        closedGrades[p.period] = closedPeriodScore(rep, useProfileGrade);
+        const score = numericPeriodScore(rep, useProfileGrade);
+        periodGrades[p.period] = rep.recovery?.score ?? score;
+        if (rep.recovery && score !== null) beforeRecovery[p.period] = score;
+        closedGrades[p.period] = settledScore(rep);
       } else {
         periodGrades[p.period] = null;
         closedGrades[p.period] = null;
@@ -190,6 +193,7 @@ export async function courseExecutiveReport(
       return {
         student,
         periodGrades,
+        beforeRecovery,
         selectedGrade: finalAverage,
         selectedGradeLabel: finalAverage === null ? 'Pendiente' : `${finalAverage} / 100`,
         finalAverage,
@@ -209,20 +213,19 @@ export async function courseExecutiveReport(
       (item) => item.student.id === student.id,
     );
     const prevScore = previousPeriodKey ? (closedGrades[previousPeriodKey] ?? null) : null;
-    const gradeSummary = activeRep ? periodGrade(activeRep, useProfileGrade) : null;
+    const gradeSummary = activeRep ? settledGrade(activeRep, useProfileGrade) : null;
     const risk = activeRep
       ? studentRiskAssessment(activeRep, {
           passingScore,
           useProfileGrade,
           previousPeriodScore: prevScore,
-          // El corte de un período muestra sus notas como quedaron antes de recuperar.
-          beforeRecovery: true,
         })
       : { level: 'en_ruta' as StudentRiskLevel, reasons: [] as string[] };
     return {
       student,
       periodGrades,
-      selectedGrade: activeRep ? closedPeriodScore(activeRep, useProfileGrade) : null,
+      beforeRecovery,
+      selectedGrade: activeRep ? settledScore(activeRep) : null,
       selectedGradeLabel: !gradeSummary
         ? 'Pendiente'
         : gradeSummary.inProgress && gradeSummary.value !== 'Pendiente'

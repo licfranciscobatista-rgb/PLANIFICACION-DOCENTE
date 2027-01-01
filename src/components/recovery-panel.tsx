@@ -388,12 +388,14 @@ export default function RecoveryPanel({
                                   }
                                   title={
                                     cell.inProgress
-                                      ? `${cell.period} sigue en curso: suma parcial, todavía no es la nota del período`
+                                      ? `${cell.period} sigue en curso: todavía no tiene la nota del período`
                                       : `Nota original de ${cell.period}`
                                   }
                                 >
                                   {cell.original === null
-                                    ? '—'
+                                    ? cell.inProgress
+                                      ? 'En curso'
+                                      : '—'
                                     : cell.inProgress
                                       ? `${fmt.format(cell.original)}, en curso`
                                       : liveSummary.qualitativeOnly

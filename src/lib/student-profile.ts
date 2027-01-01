@@ -8,7 +8,7 @@ import type {
   StudentReport,
   StudentRiskLevel,
 } from './model';
-import { LEVEL_NAMES, levelCode } from './profile-grade';
+import { gradeSource, LEVEL_NAMES, levelCode } from './profile-grade';
 import type { YearOutcome } from './recovery';
 import { hasOwnNumber } from './student-identity';
 
@@ -78,25 +78,31 @@ export interface PeriodGradeSummary {
 }
 
 /**
- * Resume la nota del período con la misma regla que muestra el informe por estudiante:
- * libro oficial en cuatro partes, perfil de evaluación (si cambia la nota), captura
- * directa exclusiva o, por defecto, el acumulado del plan con puntos extra.
+ * Resume la nota del período para mostrarla. De dónde sale lo decide `gradeSource`.
  */
 export function periodGrade(report: StudentReport, useProfileGrade: boolean): PeriodGradeSummary {
-  useProfileGrade = report.profileApplies ?? useProfileGrade;
-  if (report.parts?.length) {
+  const source = gradeSource(report, useProfileGrade);
+  if (source === 'parts')
     return accumulated(
       report.provisionalTotal,
       report.total === null,
       'Libro oficial en cuatro partes',
     );
-  }
-  const profile = report.profileGrade;
-  if (useProfileGrade && profile) {
+  if (source === 'direct')
+    return accumulated(
+      report.directEvaluation?.accumulated ?? null,
+      (report.directEvaluation?.total ?? null) === null,
+      'Captura directa del período',
+    );
+  if (source === 'profile') {
+    const profile = report.profileGrade!;
     if (profile.score === null)
       return {
         value: 'Pendiente',
-        detail: 'Todavía no hay notas en este período.',
+        detail:
+          report.provisionalTotal === null
+            ? 'Todavía no hay notas en este período.'
+            : 'Hay notas registradas; la del período todavía no está.',
         inProgress: true,
       };
     return {
@@ -105,37 +111,23 @@ export function periodGrade(report: StudentReport, useProfileGrade: boolean): Pe
       inProgress: profile.provisional,
     };
   }
-  if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
-    return accumulated(
-      report.directEvaluation.accumulated,
-      report.directEvaluation.total === null,
-      'Captura directa del período',
-    );
-  }
   return accumulated(report.provisionalTotal, report.total === null, 'Plan del período con extra');
 }
 
 /** Devuelve el valor numérico 0–100 coherente con `periodGrade`, o null si está pendiente. */
 export function numericPeriodScore(report: StudentReport, useProfileGrade: boolean): number | null {
-  useProfileGrade = report.profileApplies ?? useProfileGrade;
-  if (report.parts?.length) return report.provisionalTotal;
-  if (useProfileGrade && report.profileGrade) return report.profileGrade.score;
-  if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
-    return report.directEvaluation.accumulated;
-  }
+  const source = gradeSource(report, useProfileGrade);
+  if (source === 'profile') return report.profileGrade!.score;
+  if (source === 'direct') return report.directEvaluation?.accumulated ?? null;
   return report.provisionalTotal;
 }
 
 /**
  * En los niveles sin nota numérica, el resultado se dice con palabras: Logrado, En proceso, Iniciado.
- * Las cuatro partes del libro oficial son puntos, así que conservan sus cifras.
+ * Las cuatro partes y el cuadro directo son puntos, así que conservan sus cifras.
  */
 export const gradedInWords = (report: StudentReport, useProfileGrade: boolean) =>
-  Boolean(
-    report.profileGrade?.qualitative &&
-    (report.profileApplies ?? useProfileGrade) &&
-    !report.parts?.length,
-  );
+  Boolean(report.profileGrade?.qualitative) && gradeSource(report, useProfileGrade) === 'profile';
 
 /**
  * La nota del período como quedó: con la recuperación si la hubo, y diciendo cuál era antes. Con
@@ -151,7 +143,7 @@ export function settledGrade(
   const { recovery, profileGrade: profile } = report;
   if (recovery) {
     const before = numericPeriodScore(report, useProfileGrade)!;
-    const applies = (report.profileApplies ?? useProfileGrade) && profile;
+    const applies = gradeSource(report, useProfileGrade) === 'profile';
     return {
       value: applies ? recovery.label : `${formatNumber(recovery.score)} / 100`,
       detail: onlyWords
@@ -399,14 +391,12 @@ export function studentRiskAssessment(
     useProfileGrade: boolean;
     previousPeriodScore?: number | null;
     outcome?: YearOutcome | null;
-    /** Para comparar los períodos tal como se calificaron, sin su recuperación. */
-    beforeRecovery?: boolean;
   },
 ): StudentRiskAssessment {
   const { useProfileGrade, outcome, previousPeriodScore = null } = options;
   const passingScore = options.passingScore ?? 70;
   const words = gradedInWords(report, useProfileGrade);
-  const recovery = options.beforeRecovery ? undefined : report.recovery;
+  const { recovery } = report;
   // Con el período en curso los puntos acumulados no son la nota: no se comparan con el mínimo.
   const score = recovery?.score ?? closedPeriodScore(report, useProfileGrade);
   const accumulatedScore = numericPeriodScore(report, useProfileGrade);

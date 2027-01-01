@@ -1108,7 +1108,10 @@ export interface CourseExecutiveReport {
   }[];
   students: {
     student: Student;
+    /** Cada período como quedó: con la recuperación, si la hubo. */
     periodGrades: Record<string, number | null>;
+    /** La nota de antes, solo en los períodos que se recuperaron. */
+    beforeRecovery: Record<string, number>;
     selectedGrade: number | null;
     selectedGradeLabel: string;
     /** Nota final del año según la sábana anual; mientras falten períodos, lo que lleva. */

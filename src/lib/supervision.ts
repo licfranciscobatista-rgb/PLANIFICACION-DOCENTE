@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DBAdapter } from './db';
 import { AppError } from './model';
+import { ledgerGrade } from './profile-grade';
 import { RegistroService } from './service';
 
 const uuid = z.string().uuid();
@@ -183,8 +184,8 @@ export async function readSupervision(db: DBAdapter, actorId: string, input: unk
           name: row.student.name,
           values: [
             ...columns.map((column) => scores.get(column.key) ?? null),
-            row.weightedTotal,
-            row.finalized ? 'Completo' : 'Provisional',
+            ledgerGrade(row).score,
+            ledgerGrade(row).complete ? 'Completo' : 'Provisional',
           ],
         };
       }),
