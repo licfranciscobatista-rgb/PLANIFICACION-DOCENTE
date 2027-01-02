@@ -7,7 +7,8 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 ## 1. Estado del repositorio
 
 - **`main`:** `fd1c6ea`. Ya tiene unidos el pull request [#6](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/6) (este trabajo), el de Windows y la restauración con la reimportación.
-- **Rama `claude/wonderful-bardeen-bjw608`:** parte de ese `main` y corrige lo que encontró la revisión posterior (sección 1.4). Sin pull request todavía.
+- **Pull request [#7](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/7)**, abierto: la rama `claude/inspiring-bohr-fsxqpd` corrige la publicación, los informes para padres y el acta. Incluye lo que esta rama tenía hasta `efb0f77` (sección 1.4).
+- **Rama `claude/wonderful-bardeen-bjw608`:** sigue encima de ese pull request, desde `322d077`, con lo de la sección 1.5. Sin pull request propio. Último commit con código: `b2e0965`. Como contiene todo el #7, un solo pull request de esta rama a `main` bastaría para publicar las dos.
 - **En producción sigue `d563fea`**, la versión anterior a #6: el despliegue de `fd1c6ea` falló. No se tocaron ni la base ni el servicio publicado. Causa y arreglo, en la sección 1.4.
 - **Dependencias:** ninguna nueva.
 
@@ -17,7 +18,7 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 
 | Archivo | Propósito |
 | --- | --- |
-| `src/lib/registro/*.ts` (21) | Los dominios que antes vivían en `service.ts`. |
+| `src/lib/registro/*.ts` (24) | Los dominios que antes vivían en `service.ts`. |
 | `src/lib/values.ts` | Conversión de filas (`str`, `num`, `json`) y validación de solicitudes (`parse`). |
 | `src/lib/request-context.ts` | Sesión, año escolar, base y servicio de cada ruta. |
 | `src/lib/api-response.ts` | Origen permitido, descargas y errores con código; ningún detalle interno llega al docente. |
@@ -40,6 +41,10 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 | Archivo | Propósito |
 | --- | --- |
 | `src/lib/outbox.ts`, `capture-queue.ts` | Cola de guardado sin conexión y su unión con las pantallas. |
+| `public/sw.js`, `src/lib/offline-copy.ts` | Abren la página sin internet con lo último consultado. |
+| `src/lib/score-cells.ts`, `src/components/use-cell-draft.ts` | Notas de una tabla guardadas una por una, y su borrador. |
+| `src/components/screen-boundary.tsx`, `src/app/error.tsx` | Una pantalla que falla no tumba la página. |
+| `src/components/use-school-day.ts` | La fecha de hoy en una pestaña abierta desde ayer. |
 | `src/lib/session-status.ts`, `daily-ratings.ts` | Reglas que comparten servidor y pantalla. |
 | `src/components/app-views.ts`, `sidebar.tsx`, `topbar.tsx`, `quick-jump.tsx`, `course-tabs.tsx` | Vistas, menú, barra superior, salto rápido y selector de curso. |
 | `src/components/home.tsx`, `overdue-activities.tsx`, `onboarding-checklist.tsx`, `school-clock-pill.tsx`, `student-directory.tsx`, `plan-panel.tsx`, `history.tsx` | Pantallas que estaban dentro de `registro-app.tsx`. |
@@ -49,7 +54,7 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 | `src/components/course-handover.tsx`, `document-verifier.tsx`, `student-other-courses.tsx`, `sync-status.tsx`, `course-downloads.tsx`, `course-insights.tsx`, `lock-notice.tsx` | Interfaz de cada función nueva. |
 | `src/app/features.css` | Estilos de lo nuevo. Las reglas de pantallas existentes siguen en sus archivos. |
 
-**Pruebas:** `tests/{backup,closed-rules,concurrency,course-exports,course-handover,course-lock,document-verifier,early-warning,evidence-booklet,limits,near-passing,outbox,report-batching,schema-migrations,security-hardening,student-identity,tenant-isolation,write-locks}.test.ts`, `tests/support/*`, `tests/fixtures/schema/*.sql` (esquemas de tres versiones anteriores), `tests/flujos/*` y `playwright.flujos.config.ts` (recorridos en navegador).
+**Pruebas:** `tests/{activity-ready,minor-rules,offline-page,period-dates,period-grade-agreement,score-cells,backup,closed-rules,concurrency,course-exports,course-handover,course-lock,document-verifier,early-warning,evidence-booklet,limits,near-passing,outbox,report-batching,schema-migrations,security-hardening,student-identity,tenant-isolation,write-locks}.test.ts`, `tests/support/*`, `tests/fixtures/schema/*.sql` (esquemas de tres versiones anteriores), `tests/flujos/*` y `playwright.flujos.config.ts` (recorridos en navegador).
 
 ### 1.2 Archivos modificados con cambio de fondo
 
@@ -82,6 +87,27 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 | Restaurar pasaba del límite de la cuenta gratuita y podía ocupar el año siguiente. | Faltaban esas dos comprobaciones. | `PLAN_LIMIT` y `FUTURE_SCHOOL_YEAR`. |
 | «1 estudiantes», «1 clases» en pantallas y PDF. | Texto fijo. | `src/lib/plural.ts` (antes en `src/components`) en todos los conteos de personas, clases y días. |
 
+### 1.5 Segunda revisión (1 y 2 de enero de 2027)
+
+Son los fallos de la [sección 8 de HANDOFF-LOCAL](HANDOFF-LOCAL.md) que quedaban pendientes, lo que apareció al corregirlos y los puntos 4 a 6 de la lista anterior de pendientes. Cada arreglo tiene su prueba.
+
+| Qué pasaba | Arreglo | Commit |
+| --- | --- | --- |
+| **La nota final del año dejaba fuera períodos.** En un curso por competencias, la CF no contaba un período calificado con las cuatro partes o con el cuadro directo. En un curso al azar daba 46.44 y los períodos promediaban 74.32. También está en la versión publicada. | `computeAnnualStudentRow`: si algún período no separa competencias, la CF promedia los períodos. | `54a37be` |
+| **La ficha, el libro, la sábana y los reportes podían dar notas distintas** del mismo período cuando se mezclaban formas de captura. | Una sola regla, `gradeSource` y `ledgerGrade` en `profile-grade.ts`. | `5436015` |
+| **Lo escrito en la captura directa se perdía** al cambiar de pantalla; y guardar el cuadro del período en un curso descartaba en silencio el borrador de otro. | Borrador por celda y guardado de lo que cambió, `dfaf6ca`. | `dfaf6ca` |
+| Sin internet no se podía volver a abrir la página, ni guardar la captura directa o el cuadro del período. | *Service worker*, copia por cuenta y las dos tablas dentro de la cola. | `3322281`, `dfaf6ca` |
+| Con el servidor de Render dormido había que esperar cerca de un minuto sin poder hacer nada. | A los cuatro segundos se muestra lo último que se vio y se puede pasar lista. | `c74d465` |
+| Al publicar una versión nueva, una pestaña abierta se quedaba en blanco al entrar en Estadísticas o en los informes. | `screen-boundary.tsx`. | `3322281` |
+| Un examen recién creado no quedaba listo para calificar; la libreta proponía un valor que el plan no admite; P1 se proponía con las fechas de P2. | Instrumento directo, máximo del plan y fechas que no se cruzan, con aviso. | `c5a99c8` |
+| La impresión de la ficha salía sin nota, en gris claro o con el nombre cortado. | Impresión siempre en claro y nombres en dos líneas. | `399ec77` |
+| El reporte a Dirección mezclaba períodos sin recuperar con una final recuperada, daba una nota provisional distinta de la sábana y promediaba la asistencia por período: alguien con tres ausencias y cuatro excusas salía con 100 %. | Las tres cifras salen de la sábana y del registro oficial. Los períodos recuperados llevan `†`, también en el cuadernillo; los que faltan dicen «En curso». | `5436015`, `40fe5b7`, `9ca5982` |
+| En modo oscuro no se leían los campos del encabezado de la captura directa. | `features.css`. | `dfaf6ca` |
+| Las clases posteriores al retiro dejaban libretas pendientes en el resumen por competencias. | `period-competencies.ts`. | `d80e818` |
+| Textos, plurales, la sábana «sin cerrar» y las tablas que el teclado no alcanzaba. | Varios. | `cf256d9` |
+
+`report()` pasó de 790 líneas en una función a cuatro módulos. El resultado se comparó con el anterior en 1 600 informes al azar, con todas las formas de calificar: idéntico.
+
 ---
 
 ## 2. Mapa actualizado
@@ -90,7 +116,7 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 
 `RegistroService` conserva `ensureOwner`, `requireCourse`, `roster`, `log`, `operation`, `within(tx)` y `forStudents(lista)`. Cada dominio es una función `(service, ownerId, …)`:
 
-`bootstrap` · `student-report` · `ledger` · `attendance` · `attendance-register` · `attendance-import` · `course-reports` · `annual` · `activities` · `grades` · `criteria` · `courses` · `course-closing` · `timetable` · `sequences` · `plans` · `profiles` · `roster` · `followups` · `accounts` · `shared`
+`bootstrap` · `student-report` (con `period-evidence`, `period-categories` y `period-competencies`) · `ledger` · `attendance` · `attendance-register` · `attendance-import` · `course-reports` · `annual` · `activities` · `grades` · `criteria` · `courses` · `course-closing` · `timetable` · `sequences` · `plans` · `profiles` · `roster` · `followups` · `accounts` · `shared`
 
 Los métodos marcados `@internal` los usan los módulos, no las rutas.
 
@@ -121,13 +147,14 @@ Todo es aditivo y repetible: la versión anterior de la aplicación sigue funcio
 | POST | `register-intervention` | Citación o acuerdo; idempotente. |
 | POST | `decide-final-grade` | Eleva una nota final al mínimo o la deja como está (`raised`, `kept`). |
 | POST | `create-handover`, `preview-handover`, `accept-handover`, `cancel-handover`, `use-own-rules` | Entrega de un curso. |
+| POST | `quick-grade-cells`, `period-sheet-cells` | Notas sueltas de la captura directa y del cuadro del período; idempotentes. `quick-grade-save` y `period-sheet-grades` siguen para las pestañas que ya estaban abiertas. |
 | POST | `verify-document` | Si un acta es auténtica y qué líneas cambiaron. También en `/api/supervision`. |
 | GET | `/api/registro/{gradebook-workbook,closing-pdf,backup-bundle}` | Excel, PDF y respaldo. |
 | POST | `/api/registro/{backup-restore,gradebook-import}` | Restaurar un respaldo y volver a subir el Excel. |
 
 ### 2.4 Tipos nuevos en `model.ts`
 
-`DocumentVerification`, `CourseFamilyReports`, `CourseEvidence`, `CourseAttendance`, `HandoverCreated`, `HandoverPreview`, `CourseHandovers`, `StudentAcrossCourses`; y los campos `Course.closedRanges`, `StudentReport.profileApplies` y `archiveType: 'handover'`. En `recovery.ts`: `NearPassing`, `NearPassingStudent` y `FinalDecision`.
+`DocumentVerification`, `CourseFamilyReports`, `CourseEvidence`, `CourseAttendance`, `HandoverCreated`, `HandoverPreview`, `CourseHandovers`, `StudentAcrossCourses`, `QuickGradeSheet`; y los campos `Course.closedRanges`, `StudentReport.profileApplies`, `StudentReport.recovery`, `beforeRecovery` en el reporte a Dirección y `archiveType: 'handover'`. En `recovery.ts`: `NearPassing`, `NearPassingStudent` y `FinalDecision`.
 
 ---
 
@@ -144,6 +171,9 @@ createHandover(db, service, owner, me, { courseId, email, reason, sharePrivate }
 acceptHandover(db, service, me, { code, courseCode? })
 verifyDocument(db, account, content)     // authentic | altered | restored | unknown | damaged | unverifiable
 saveCapture(action, input, { target, label })   // guarda o encola en el navegador
+service.saveQuickGradeCells(ownerId, { requestId, courseId, period, batchId, cells }) // cells: { studentId, columnId, before, score }
+service.savePeriodSheetCells(ownerId, { requestId, courseId, period, cells })
+gradeSource(report, useProfileGrade)     // de dónde sale la nota del período: parts | direct | profile | plan
 lockedPeriod(course, { date } | { period })     // período cerrado que lo protege, o null
 service.decideFinalGrade(ownerId, { courseId, studentId, stage, exact, choice })  // 409 si la nota ya es otra
 raisedFrom(row)                          // nota exacta de quien fue elevado al mínimo, o null
@@ -153,7 +183,7 @@ raisedFrom(row)                          // nota exacta de quien fue elevado al 
 
 | Código | Significado |
 | --- | --- |
-| `REVISION_CONFLICT`, `ASSESSMENT_REVISION_CONFLICT` | Otra pestaña guardó la misma clase o actividad. |
+| `REVISION_CONFLICT`, `ASSESSMENT_REVISION_CONFLICT` | Otra pestaña guardó la misma clase, actividad o nota. |
 | `STALE_PLAN` | El plan del período cambió desde que se abrió. **Nuevo.** |
 | `FINAL_GRADE_CHANGED` | La nota final cambió desde que el docente la vio; debe revisarla antes de decidir. **Nuevo.** |
 | `IDEMPOTENCY_CONFLICT` | El mismo `requestId` con otros datos. |
@@ -187,10 +217,10 @@ Resultados de la rama de la sección 1, en Linux con Chromium.
 | `npm run typecheck` | 0 errores |
 | `npm run lint` | 0 errores y 4 avisos de dependencias de *hooks* que ya existían |
 | `npm test` con las variables de Render y Node.js 24.22.1 | 381 de 381, en 5 min 43 s |
-| `npm test` con `TEST_DATABASE_URL` (suma concurrencia en PostgreSQL 16) | 407 de 407 |
-| La suite completa con PostgreSQL 16 en lugar de la base embebida | 376 de 381. Las cinco restantes reabren una base en disco, algo que solo existe en la embebida: `workflow.test.ts` (reapertura y la exportación que depende de ella) y las tres de `schema-migrations.test.ts` |
-| `npm run test:flujos` | 29 de 29 |
-| `npm run test:ui` | 94 de 94 en accesibilidad, recorridos y errores de consola, **sin comparar capturas** (`--ignore-snapshots`): las de referencia son de Windows con Edge |
+| `npm test` con `TEST_DATABASE_URL` (suma concurrencia en PostgreSQL 16) | 469 de 469 |
+| La suite completa con PostgreSQL 16 en lugar de la base embebida | 435 de 440. Las cinco restantes reabren una base en disco, algo que solo existe en la embebida: `workflow.test.ts` (reapertura y la exportación que depende de ella) y las tres de `schema-migrations.test.ts` |
+| `npm run test:flujos` | 42 de 42 |
+| `npm run test:ui` | 142 de 142 en accesibilidad, recorridos y errores de consola, **sin comparar capturas** (`--ignore-snapshots`): las de referencia son de Windows con Edge |
 | `npm run build` | Correcto, también con las variables de Render |
 | Arranque como en Render (`db:migrate` dos veces y `npm start`) | Responde 200 en `/api/health`; sin sesión no entrega datos |
 | `npm audit --omit=dev` | 0 vulnerabilidades |
@@ -216,9 +246,11 @@ Resultados de la rama de la sección 1, en Linux con Chromium.
 
 Restaurar un respaldo de 10 cursos de 40 estudiantes (95 000 filas): 38 consultas, 4,4 s y unos 140 MB de memoria; descargarlo, 14 s y 160 MB.
 
+Cola de guardado: 69 jornadas al azar con una red que falla de todas las formas, cerrando y abriendo la página, en asistencia, valoración, notas, captura directa y cuadro del período. Nada se perdió ni se guardó dos veces.
+
 Otras medidas: aviso de notas a un paso del mínimo, 1 consulta mientras dura el año y unos 250 ms por curso de 40 cuando termina; alerta temprana, 14 consultas y 62 ms con 12 600 marcas; entregar un curso de 3 150 marcas, 515 ms, y recibirlo, 481 ms, en una base con 1,26 millones; cuadernillo anual de 90 estudiantes, 48 consultas y 1,4 s.
 
-**Sin comprobar:** correo y sesión reales de Neon Auth, el despliegue real en Render (se ensayó su comando, sus variables y su versión de Node), Excel y una impresora reales, un teléfono físico, y la interfaz de quien recibe un curso con dos cuentas de verdad (el servidor sí tiene sus pruebas; la ventana se revisó con una respuesta simulada).
+**Sin comprobar:** correo y sesión reales de Neon Auth (que la copia sin internet se borra al vencer la sesión se probó con un intermediario que imita la redirección), el despliegue real en Render (se ensayó su comando, sus variables y su versión de Node), Excel y una impresora reales, un teléfono físico, y la interfaz de quien recibe un curso con dos cuentas de verdad (el servidor sí tiene sus pruebas; la ventana se revisó con una respuesta simulada).
 
 ---
 
@@ -227,16 +259,15 @@ Otras medidas: aviso de notas a un paso del mínimo, 1 consulta mientras dura el
 ### 5.1 Decisiones del centro
 1. **Plantilla de SIGERD.** La hoja `Carga` del libro de Excel trae enteros y nombres claros, pero no pude comprobar las columnas de la plantilla vigente. Hace falta un archivo de muestra; el orden está en `src/lib/gradebook-workbook.ts`.
 2. **Clave de firma de las actas.** Sin `COURSE_ARCHIVE_SIGNING_KEY` las actas llevan solo su huella. Conviene decidirlo antes de emitir actas reales y guardar una copia de la clave.
+3. **Cuatro reglas que nadie ha confirmado,** en [HANDOFF-LOCAL](HANDOFF-LOCAL.md), sección 8.4. La más urgente: el programa no admite fechas anteriores al 1 de octubre de 2026, así que P1 no cabe delante de P2.
 
 ### 5.2 Por hacer, en orden
-1. **Publicar la corrección.** Hasta que esta rama llegue a `main` y Render la despliegue, conviene no usar las dos rutas nuevas: restaurar un respaldo y volver a subir el Excel.
+1. **Publicar las correcciones.** El pull request [#7](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/7) y esta rama, que ya lo contiene. Antes de unir, descargar un respaldo; después, poner `ADMIN_USER_IDS` en Render. Mientras tanto conviene no usar las dos rutas nuevas (restaurar un respaldo y volver a subir el Excel) ni emitir actas del año en cursos que mezclen formas de calificar.
 2. **Capturas de referencia.** Hay que regenerarlas en Windows, mirando cada diferencia (`npm run test:ui:actualizar`): cambiaron textos de Inicio, Asistencia e Importación.
 3. **Comprobaciones con equipos reales:** sección 6.
-4. **Abrir la aplicación sin internet.** La cola guarda lo escrito mientras la página siga abierta. Para abrirla sin red hace falta un *service worker*; la cola (`src/lib/capture-queue.ts`) no cambiaría.
-5. **Captura directa y cuadro del período sin conexión.** Hoy necesitan red (`src/lib/quick-grades.ts`, `src/lib/period-sheet.ts`): no llevan `requestId`.
-6. **Partir `report()`** (`src/lib/registro/student-report.ts:43`, unas 800 líneas) en asistencia, categorías y competencias. `tests/report-batching.test.ts` compara resultados.
-7. **Dos piezas para lo mismo:** `use-dialog-focus.ts` y `Popup` de `modal.tsx` encierran el foco, y `tests/ui/flujos/` repite parte de `tests/flujos/`. Conviene quedarse con una de cada.
-8. **Retirar `attendance-alerts`** si no se va a usar: `src/app/api/registro/route.ts` y `service.attendanceAlerts`.
+4. **Rediseño visual.** Lo lleva la otra sesión, en un pull request posterior al #7. Esta rama no tocó `globals.css`, `dark-theme.css`, `components-theme.css` ni `screens-theme.css`.
+5. **Dos piezas para lo mismo:** `use-dialog-focus.ts` y `Popup` de `modal.tsx` encierran el foco, y `tests/ui/flujos/` repite parte de `tests/flujos/`. Conviene quedarse con una de cada cuando termine el rediseño: las tres ventanas que usan la primera (`activity-workspace.tsx`) tienen su propio estilo.
+6. **Quitar las formas antiguas de guardar tablas** (`quick-grade-save` y `period-sheet-grades`) cuando nadie tenga abierta una pestaña anterior a esta versión. `attendance-alerts` tampoco se usa en pantalla.
 
 ### 5.3 Riesgos conocidos
 - `npm test` corre en cada despliegue de Render (`render.yaml`). Si el plan gratuito se queda corto de minutos, conviene moverlo a GitHub Actions.

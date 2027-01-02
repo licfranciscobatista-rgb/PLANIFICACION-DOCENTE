@@ -128,7 +128,7 @@ Un mismo docente puede tener cursos de distintos niveles en la misma cuenta. Cad
 2. **Tipo de actividad siempre visible:** el selector (*Secuencia, Tarea, Examen, Puntos extra*) siempre está visible en *Nueva actividad*, tanto en perfiles por categorías como por competencias.
 3. **Exámenes (`category === 'exam'`):**
    - Siempre se califican por **Calificación directa (`points`)**, ocultando rúbricas, listas de cotejo y escalas.
-   - Se guardan con instrumento `Prueba escrita (calificación directa)`.
+   - Se guardan con instrumento `Prueba escrita (calificación directa)` y quedan listos para calificar al crearlos, igual que las actividades de puntaje directo (`src/lib/evaluation-readiness.ts`).
    - Cuando el curso evalúa por competencias (`specific_competencies` o `by_competency`), el motor (`profile-grade.ts`) convierte automáticamente la calificación directa (`0–100 %`) al avance de la competencia seleccionada del período.
 4. **Indicadores de logro en 1 clic:** el catálogo maestro vive en *Planificación por período → Indicadores de logro* y aparece en *Nueva actividad* como botones opcionales de 1 clic.
 5. **Secuencia didáctica explícita:** toggle *¿Pertenece a la secuencia didáctica?* (`Sí` exige el número de actividad de la secuencia; `No` la deja libre).
@@ -165,7 +165,21 @@ Dos señales a la vez piden prioridad. Con una citación o un acuerdo de menos d
 - Una nota elevada se muestra con su exacta en la sábana, el acta, los PDF, el Excel y el reporte a Dirección. Haber dejado una nota como está no se comenta en ningún documento.
 - Al cerrar P1, P2, P3 o P4, la revisión avisa quién terminó ese período a un paso del mínimo. Ahí basta con el aviso, por decisión del docente: la nota se corrige en el período, con la recuperación o en la actividad.
 
-### 4.7 Lo que vuelve de un archivo
+### 4.7 Una sola nota por período (`src/lib/profile-grade.ts`)
+La ficha, el libro, la sábana, las actas, el Excel y los reportes toman la nota del mismo lugar. Si un curso tiene varias formas de captura en un período, manda la primera de esta lista que exista:
+
+1. Las cuatro partes de 25 puntos de la captura directa.
+2. El cuadro directo sobre 100.
+3. Las competencias del perfil del curso.
+4. Las categorías del plan.
+
+- Mientras esa fuente no esté completa, el período aparece «En curso», sin número. Nunca se rellena con otra.
+- `gradeSource` decide y `ledgerGrade` la lee; `tests/period-grade-agreement.test.ts` compara todas las salidas.
+- **Nota final del año (CF):** cada competencia promedia sus períodos y la CF promedia las competencias. Si algún período se calificó con las cuatro partes o con el cuadro directo, que no las separan, la CF promedia los períodos: ninguno queda fuera.
+- La recuperación no borra la nota: los documentos muestran la recuperada y dicen cuál era la de antes. En los niveles sin nota numérica, la recuperación solo admite `L`, `P` o `I`.
+- Dos períodos con fechas cruzadas se pueden guardar, con un aviso: las clases de esos días contarían en los dos (`src/lib/period-dates.ts`).
+
+### 4.8 Lo que vuelve de un archivo
 Reglas completas en [HANDOFF-RESTAURACION-Y-REIMPORTACION.md](HANDOFF-RESTAURACION-Y-REIMPORTACION.md).
 
 - **Respaldo `.zip`:** entra completo o no entra, y solo en un año escolar sin cursos. Un acta que no se pueda demostrar que emitió el sistema vuelve como «sin certificar».
@@ -180,11 +194,12 @@ Reglas completas en [HANDOFF-RESTAURACION-Y-REIMPORTACION.md](HANDOFF-RESTAURACI
 | Rutas | `src/app/api/registro/route.ts` y subrutas, `src/app/api/supervision` | Solo traducen la solicitud. El dueño sale de la sesión y del año escolar (`src/lib/request-context.ts`), nunca de un dato del navegador. Errores y descargas: `src/lib/api-response.ts`. |
 | Servicio | `src/lib/service.ts` | Lo que comparten los dominios: dueño, matrícula, bitácora, guardado idempotente (`operation`) y transacciones (`within`). Cada método público delega en su dominio. |
 | Dominios | `src/lib/registro/*.ts` | Una función por operación, con el servicio como primer argumento. Un archivo por dominio: asistencia, su importación, registro oficial, actividades, notas, criterios, cursos, cierre, horario, secuencias, planes, perfiles, matrícula, seguimiento, informes, cierre anual y cuentas. |
+| Informe de un estudiante | `registro/student-report.ts` y `registro/period-*.ts` | `period-evidence` lee lo registrado; `period-categories` y `period-competencies` calculan sin tocar la base; `student-report` arma el resultado. |
 | Módulos propios | `src/lib/*.ts` | Piezas con reglas propias: `course-handover`, `early-warning`, `interventions`, `course-documents`, `document-verifier`, `quick-grades`, `period-sheet`, `recovery`, `backup`. |
 | Lecturas masivas | `src/lib/batch-reader.ts` | Reúne en una consulta lo que un informe pide por cada estudiante. Las consultas que se agrupan se declaran con `perStudent`. |
 | Documentos | `src/lib/pdf-kit.ts`, `*-pdf.ts`, `evidence-booklet.ts`, `gradebook-workbook.ts`, `workbook-*.ts` | Todos los PDF comparten texto y dibujo; todo Excel o `.zip` que llega se abre con límites de tamaño. |
-| Navegador | `src/lib/client.ts`, `outbox.ts`, `capture-queue.ts` | Consultas con cancelación y actualización silenciosa, y cola de guardado sin conexión. |
-| Pantallas | `src/components/*.tsx` | `registro-app.tsx` decide qué pantalla se ve; menú, barra superior y salto rápido son módulos aparte. Las ventanas usan `modal.tsx`, que encierra y devuelve el foco. |
+| Navegador | `src/lib/client.ts`, `outbox.ts`, `capture-queue.ts`, `offline-copy.ts`, `public/sw.js` | Consultas con cancelación y actualización silenciosa, cola de guardado sin conexión y copia para abrir la página sin internet. |
+| Pantallas | `src/components/*.tsx` | `registro-app.tsx` decide qué pantalla se ve; menú, barra superior y salto rápido son módulos aparte. Las ventanas usan `modal.tsx`, que encierra y devuelve el foco. Si una pantalla falla o no llega a cargar, `screen-boundary.tsx` la contiene y el resto sigue funcionando. |
 | Esquema | `src/lib/schema.sql` | Tablas, disparadores y migraciones. Se aplica completo en cada despliegue y debe poder repetirse. |
 
 ### 5.1 Al agregar algo
@@ -196,8 +211,15 @@ Reglas completas en [HANDOFF-RESTAURACION-Y-REIMPORTACION.md](HANDOFF-RESTAURACI
 
 ### 5.2 Guardado
 - Cada guardado lleva un `requestId`. Repetirlo devuelve el mismo comprobante; usarlo con otros datos da `IDEMPOTENCY_CONFLICT`.
-- Asistencia, valoración, notas, horario y plan comparan la versión que el docente tenía a la vista. Si cambió, responden 409 en lugar de borrar el otro cambio.
-- **Sin conexión**, asistencia, valoración y notas quedan en el navegador con su `requestId` y se envían solas al volver. Si otro equipo guardó lo mismo, el docente compara y elige. Requiere que la página siga abierta: no hay aplicación instalable. La captura directa y el cuadro del período necesitan conexión.
+- Asistencia, valoración, notas de una actividad, horario y plan comparan la versión que el docente tenía a la vista. Si cambió, responden 409 en lugar de borrar el otro cambio.
+- La captura directa y el cuadro del período envían solo las notas que cambiaron, cada una con el valor que el docente vio (`src/lib/score-cells.ts`). Dos sesiones chocan solo si cambian la misma nota.
+
+### 5.3 Sin internet
+- **Guardar:** asistencia, valoración, notas de actividades, captura directa y cuadro del período quedan en el navegador con su `requestId` y se envían solos al volver la conexión. Si otro equipo cambió lo mismo, el docente compara y elige.
+- **Abrir:** `public/sw.js` guarda la página de la cuenta y los archivos que usa. Siempre pide primero la del servidor; entrega la copia si no hay red, si el servidor falla o si tarda más de cinco segundos.
+- **Ver:** lo último consultado de Inicio, asistencia, notas, captura directa, cuadro y horario se conserva en este equipo (`offline-copy.ts`), con lo que se acaba de guardar ya incluido. Si el servidor no responde en cuatro segundos (el plan gratuito de Render tarda cerca de un minuto en despertar), se muestra y se puede trabajar; al llegar la respuesta, la pantalla se pone al día sola. Siempre dice de cuándo es. Informes, estadísticas y descargas necesitan conexión.
+- **Privacidad:** la copia es de una sola cuenta, dura siete días y se borra al cerrar sesión o cuando la sesión vence. Configuración dice si el equipo está listo.
+- **Una consulta nueva que haga falta en el aula** se añade a `TO_TEACH`, en `client.ts`.
 
 ---
 

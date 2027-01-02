@@ -182,7 +182,7 @@ npm run test:ui:actualizar -- --project=pantallas -g informe-estudiante
 
 ## 8. Revisión completa del 30 de diciembre de 2026
 
-El docente pidió revisar el programa entero con tres estudiantes por curso, hasta el informe para padres. Aparecieron cinco fallos graves, seis medianos y varios menores. **Los cinco graves quedaron corregidos el 31 de diciembre** (8.1); los demás siguen pendientes, con los pasos para reproducirlos. Al corregirlos apareció otro, el 12.
+El docente pidió revisar el programa entero con tres estudiantes por curso, hasta el informe para padres. Aparecieron cinco fallos graves, seis medianos y varios menores. **Los cinco graves quedaron corregidos el 31 de diciembre** (8.1). Al corregirlos apareció otro, el 12. **Los medianos y los menores quedaron corregidos el 1 y el 2 de enero de 2027** en la rama `claude/wonderful-bardeen-bjw608`, que sigue encima de esta (8.2 y 8.3). Solo falta lo que hay que decidir (8.4).
 
 **Cómo se hizo.** Ocho cursos ficticios (uno por nivel y modalidad, y uno sin nivel), P1 a P4, 280 actividades y 320 clases; después, recuperaciones, completivos, extraordinarios, decisión del docente y 40 cierres. Las cifras se compararon con un cálculo aparte. Además, un recorrido a mano en el navegador desde una cuenta vacía. Se repitió en la versión publicada, `d563fea`.
 
@@ -226,9 +226,21 @@ Afectaban a documentos que se entregan, y los cinco siguen en la versión public
    - Contradice `FLUJO-ACTUAL.md`, 4.1: promoción automática en Inicial y sin repitencia en 1.º y 2.º. Llegaba al acta. El texto de la Ordenanza 04-2023 no se pudo consultar: se aplicó la regla escrita en el proyecto, con el visto bueno del docente.
    - El informe para padres de esos niveles mostraba notas numéricas y una línea de aprobación, aunque su escala es cualitativa.
 
-### 8.2 Medianos
+### 8.2 Medianos, corregidos en `claude/wonderful-bardeen-bjw608`
 
-El 7, el 9, el 10 y el 11 se reprodujeron también en la versión publicada; el 8 está en su código.
+El 7, el 9, el 10 y el 11 se reprodujeron también en la versión publicada; el 8 está en su código. Las líneas citadas son las de antes del arreglo.
+
+| Fallo | Arreglo | Commit | Pruebas |
+| --- | --- | --- | --- |
+| 6 | Los períodos salen recuperados y marcados; la final y la asistencia del año son las de la sábana. | `5436015`, `40fe5b7`, `9ca5982` | `period-grade-agreement`, `family-report` |
+| 7 | Las actividades de puntaje directo y los exámenes quedan listos al crearlos. | `c5a99c8` | `activity-ready`, `flujos/preparar-periodo` |
+| 8 | La ventana propone el máximo del plan, y el aviso dice cuánto admite. | `c5a99c8` | `activity-ready`, `flujos/preparar-periodo` |
+| 9 | Se proponen fechas que no se cruzan. Si se guardan cruzadas hay un aviso, no un bloqueo: decide el docente. | `c5a99c8` | `period-dates`, `flujos/preparar-periodo` |
+| 10 | Se imprime en claro, con la nota y la asistencia, sin el botón de tema ni cuadros vacíos. | `399ec77` | `flujos/imprimir` |
+| 11 | El nombre pasa a dos líneas antes de cortarse. | `399ec77` | `family-report` |
+| 12 | Manda una sola regla: cuatro partes, cuadro directo, competencias, categorías. `FLUJO-ACTUAL.md`, 4.7. | `5436015` | `period-grade-agreement` |
+
+Al comprobar el 12 con documentos impresos apareció uno más grave, **el 13: la nota final del año dejaba fuera los períodos calificados sin competencias.** Corregido en `54a37be`; está también en la versión publicada. Las actas ya emitidas no cambian: si un curso mezcló formas de calificar, hay que reabrir el año y volver a cerrarlo.
 
 6. **Reporte final a Dirección:** P1 a P4 salen sin la recuperación y la nota final sí la incluye: 60.45, 60.78, 66.35 y 67.88 con final 77.02, sin explicación. En la versión publicada, la final tampoco la incluye. `course-reports.ts:125`.
 7. **Un examen creado en Mis actividades no queda listo para calificar,** aunque el botón dice «Crear actividad lista para calificar». Hay que entrar en «Configurar valoración» y elegir «Puntaje directo». `activity-workspace.tsx:1041` guarda otro instrumento y `evaluation-readiness.ts` solo acepta «Puntaje directo».
@@ -241,7 +253,9 @@ El 7, el 9, el 10 y el 11 se reprodujeron también en la versión publicada; el 
    - Con las cuatro partes de la captura directa, el libro y la ficha usan las partes, y la sábana y el acta usan las actividades.
    - Dónde: `annual.ts` (`row.profileGrade?.score ?? row.weightedTotal`) y `numericPeriodScore`, en `student-profile.ts`. Hay que decidir primero cuál manda.
 
-### 8.3 Menores
+### 8.3 Menores, corregidos en la misma rama
+
+Commits `cf256d9` y `c5a99c8`; pruebas en `minor-rules`, `family-report` y `flujos/preparar-periodo`.
 
 - Textos del libro original en cuentas nuevas: «Config_evaluacion distribuye…» en P1 y «configuración del libro de Matemática» en cursos de otras asignaturas. `plan-panel.tsx:115` y `engine.ts:109`.
 - La sábana anual dice «sin cerrar» aunque el año esté cerrado.
