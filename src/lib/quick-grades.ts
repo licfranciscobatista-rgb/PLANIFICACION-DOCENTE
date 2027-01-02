@@ -1,8 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { assertCourseOpen } from './closed-rules';
 import type { DBAdapter } from './db';
-import { AppError, COMPETENCY_GROUPS, type ActivityCategoryKey, type CompetencyKey } from './model';
+import {
+  AppError,
+  COMPETENCY_GROUPS,
+  type ActivityCategoryKey,
+  type CompetencyKey,
+  type QuickGradeBatch,
+  type QuickGradeSheet,
+} from './model';
 import { requireDate } from './engine';
+import {
+  cellId,
+  changedElsewhere,
+  realChanges,
+  sameScore,
+  scoreAt,
+  type ScoreCell,
+  type Scores,
+} from './score-cells';
 import { json, num, parse as parsed, str } from './values';
 
 const periodSchema = z.enum(['P1', 'P2', 'P3', 'P4']);
@@ -50,6 +67,24 @@ const scoresSchema = z.object({
       }),
     )
     .max(1000),
+});
+/** Celdas de una captura, con el identificador que evita guardarlas dos veces. */
+export const quickCellsSchema = z.object({
+  requestId: z.string().uuid(),
+  courseId: z.string().uuid(),
+  period: periodSchema,
+  batchId: z.string().uuid(),
+  cells: z
+    .array(
+      z.object({
+        studentId: z.string().uuid(),
+        columnId: z.string().uuid(),
+        before: numberSchema.nullable(),
+        score: numberSchema.nullable(),
+      }),
+    )
+    .min(1)
+    .max(20_000),
 });
 const studentCellsSchema = z.object({
   courseId: z.string().uuid(),
@@ -112,7 +147,7 @@ export async function getQuickGradeSheet(
   owner: string,
   courseId: string,
   period: string,
-) {
+): Promise<QuickGradeSheet> {
   if (!periodSchema.safeParse(period).success)
     throw new AppError(400, 'Selecciona un período válido.');
   const course = (
@@ -174,7 +209,7 @@ export async function getQuickGradeSheet(
   const linkedPartCount = new Set(
     linkedColumns.map((row) => Number(row.part_number)).filter(Number.isFinite),
   ).size;
-  const batches = [];
+  const batches: QuickGradeBatch[] = [];
   for (const batch of batchRows) {
     const columns = (
       await db.query(
@@ -226,7 +261,6 @@ export async function getQuickGradeSheet(
         maxPoints: Number(column.max_points),
         activityId: str(column.activity_id) || null,
         activityTitle: column.activity_id ? str(column.activity_title) || null : null,
-        /** Una actividad de puntos directos incluida en las calificaciones se corrige también aquí. */
         activityEditable:
           Boolean(column.activity_id) &&
           str(column.activity_mode) === 'points' &&
@@ -412,6 +446,10 @@ export async function addQuickGradeColumn(db: DBAdapter, owner: string, input: u
   });
 }
 
+/**
+ * Guarda la matriz completa. La pantalla envía solo las notas que cambiaron (`saveQuickGradeCells`);
+ * esta forma atiende a las pestañas que se abrieron antes de ese cambio.
+ */
 export async function saveQuickGradeScores(db: DBAdapter, owner: string, input: unknown) {
   const value = parsed(scoresSchema, input);
   return db.transaction(async (tx) => {
@@ -498,159 +536,242 @@ export async function saveQuickGradeScores(db: DBAdapter, owner: string, input: 
   });
 }
 
-const sameScore = (a: number | null, b: number | null) =>
-  a === null || b === null ? a === b : Math.abs(a - b) < 1e-9;
-
 /**
- * Guarda las notas de un solo estudiante en algunas columnas de la captura directa, como las de
- * una parte del período. A diferencia de la matriz completa, no reescribe a los demás
- * estudiantes: cada celda trae el valor que la persona vio (`before`) y, si otra sesión lo cambió
- * mientras tanto, no se guarda nada.
+ * Guarda notas sueltas de la captura directa, de uno o de varios estudiantes, sin reescribir las
+ * demás. Si otra sesión cambió alguna desde que la persona la vio, no se guarda ninguna.
  */
-export async function saveQuickGradeStudentScores(db: DBAdapter, owner: string, input: unknown) {
-  const value = parsed(studentCellsSchema, input);
-  const columnIds = value.cells.map((cell) => cell.columnId);
-  if (new Set(columnIds).size !== columnIds.length)
+async function writeCells(
+  tx: DBAdapter,
+  owner: string,
+  courseId: string,
+  period: string,
+  cells: readonly ScoreCell[],
+) {
+  if (new Set(cells.map(cellId)).size !== cells.length)
     throw new AppError(400, 'Una columna aparece dos veces en la corrección.');
+  const columnIds = [...new Set(cells.map((cell) => cell.columnId))];
+  const studentIds = [...new Set(cells.map((cell) => cell.studentId))];
+  const columns = (
+    await tx.query(
+      `SELECT c.id,c.batch_id,c.label,c.max_points,c.activity_id FROM quick_grade_columns c
+   JOIN quick_grade_batches b ON b.id=c.batch_id AND b.owner_id=c.owner_id
+   WHERE c.owner_id=$1 AND b.course_id=$2 AND b.period=$3 AND c.id=ANY($4::uuid[])
+   ORDER BY b.id,c.id FOR UPDATE OF b`,
+      [owner, courseId, period, columnIds],
+    )
+  ).rows;
+  if (columns.length !== columnIds.length)
+    throw new AppError(
+      404,
+      'Una columna de esta parte ya no existe en el curso. Recarga para verla como está.',
+    );
+  const byId = new Map(columns.map((column) => [str(column.id), column]));
+  // Una columna unida a una actividad guarda en la actividad: así el libro, la actividad y la
+  // parte muestran siempre la misma nota.
+  const activityIds = [
+    ...new Set(columns.filter((column) => column.activity_id).map((c) => str(c.activity_id))),
+  ];
+  const activities = new Map(
+    (activityIds.length
+      ? (
+          await tx.query(
+            'SELECT id,title,max_points,scoring_mode,active_for_grading,revision FROM activities WHERE owner_id=$1 AND course_id=$2 AND id=ANY($3::uuid[]) ORDER BY id FOR UPDATE',
+            [owner, courseId, activityIds],
+          )
+        ).rows
+      : []
+    ).map((row) => [str(row.id), row]),
+  );
+  const maximum = new Map<string, number>();
+  for (const column of columns) {
+    const activity = activities.get(str(column.activity_id));
+    if (column.activity_id) {
+      if (!activity || str(activity.scoring_mode) !== 'points')
+        throw new AppError(
+          409,
+          `${str(column.label)} se califica con rúbrica en su actividad; corrígela desde esa actividad.`,
+        );
+      if (activity.active_for_grading !== true)
+        throw new AppError(
+          409,
+          `La actividad «${str(activity.title)}» no está incluida en las calificaciones de este curso. Inclúyela en Actividades.`,
+        );
+    }
+    maximum.set(str(column.id), Number((activity ?? column).max_points));
+  }
+  for (const cell of cells)
+    if (cell.score !== null && cell.score > maximum.get(cell.columnId)!)
+      throw new AppError(
+        400,
+        `${str(byId.get(cell.columnId)!.label)} admite hasta ${maximum.get(cell.columnId)} puntos.`,
+      );
+  const current: Scores = {};
+  const remember = (studentId: unknown, columnId: unknown, score: unknown) =>
+    ((current[str(studentId)] ??= {})[str(columnId)] = num(score));
+  for (const row of (
+    await tx.query(
+      `SELECT student_id,column_id,score FROM quick_grade_scores
+       WHERE owner_id=$1 AND student_id=ANY($2::uuid[]) AND column_id=ANY($3::uuid[])`,
+      [owner, studentIds, columnIds],
+    )
+  ).rows)
+    remember(row.student_id, row.column_id, row.score);
+  if (activityIds.length) {
+    const grades = (
+      await tx.query(
+        'SELECT activity_id,student_id,score FROM grades WHERE owner_id=$1 AND student_id=ANY($2::uuid[]) AND activity_id=ANY($3::uuid[])',
+        [owner, studentIds, activityIds],
+      )
+    ).rows;
+    const linked = columns.filter((column) => column.activity_id);
+    for (const { id } of linked) for (const studentId of studentIds) remember(studentId, id, null);
+    for (const grade of grades)
+      for (const column of linked)
+        if (str(column.activity_id) === str(grade.activity_id))
+          remember(grade.student_id, column.id, grade.score);
+  }
+  const changes = realChanges(cells);
+  const stale = changes.filter((cell) => {
+    const now = scoreAt(current, cell);
+    return !sameScore(now, cell.before) && !sameScore(now, cell.score);
+  });
+  if (stale.length) {
+    const first = stale[0]!;
+    const student = await tx.query('SELECT name FROM students WHERE owner_id=$1 AND id=$2', [
+      owner,
+      first.studentId,
+    ]);
+    throw new AppError(
+      409,
+      changedElsewhere(
+        str(student.rows[0]?.name),
+        str(byId.get(first.columnId)!.label),
+        scoreAt(current, first),
+        stale.length,
+      ),
+      'REVISION_CONFLICT',
+    );
+  }
+  const pending = changes.filter((cell) => !sameScore(scoreAt(current, cell), cell.score));
+  const written = pending.map((cell) => {
+    const column = byId.get(cell.columnId)!;
+    return { ...cell, batchId: str(column.batch_id), activityId: str(column.activity_id) || null };
+  });
+  if (!written.length) return written;
+  await tx.query(
+    `INSERT INTO quick_grade_scores(owner_id,batch_id,column_id,course_id,student_id,score)
+     SELECT $1,r."batchId",r."columnId",$2::uuid,r."studentId",r.score
+     FROM jsonb_to_recordset($3::jsonb) AS r("batchId" uuid,"columnId" uuid,"studentId" uuid,score numeric)
+     ON CONFLICT(column_id,student_id) DO UPDATE SET score=EXCLUDED.score`,
+    [owner, courseId, JSON.stringify(written)],
+  );
+  const inActivities = written.filter((cell) => cell.activityId);
+  if (inActivities.length)
+    await tx.query(
+      `INSERT INTO grades(owner_id,course_id,activity_id,student_id,score,criterion_levels,comment)
+       SELECT $1,$2::uuid,r."activityId",r."studentId",r.score,NULL,''
+       FROM jsonb_to_recordset($3::jsonb) AS r("activityId" uuid,"studentId" uuid,score numeric)
+       ON CONFLICT(activity_id,student_id) DO UPDATE SET score=EXCLUDED.score,updated_at=now()`,
+      [owner, courseId, JSON.stringify(inActivities)],
+    );
+  await tx.query(
+    'UPDATE quick_grade_batches SET revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=ANY($2::uuid[])',
+    [owner, [...new Set(written.map((cell) => cell.batchId))]],
+  );
+  // Las pantallas abiertas de esa actividad deben recargarse, igual que al guardar desde ella.
+  await tx.query(
+    'UPDATE activities SET revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=ANY($2::uuid[])',
+    [owner, [...new Set(inActivities.map((cell) => cell.activityId))]],
+  );
+  return written;
+}
+
+/** Corrige desde el libro las notas de un solo estudiante, como las de una parte del período. */
+export async function saveQuickGradeStudentScores(db: DBAdapter, owner: string, input: unknown) {
+  const { courseId, period, studentId, cells } = parsed(studentCellsSchema, input);
   return db.transaction(async (tx) => {
     const student = (
       await tx.query(
         'SELECT id FROM students WHERE owner_id=$1 AND course_id=$2 AND id=$3 AND active=true',
-        [owner, value.courseId, value.studentId],
+        [owner, courseId, studentId],
       )
     ).rows[0];
     if (!student) throw new AppError(404, 'Ese estudiante no está activo en este curso.');
-    const columns = (
-      await tx.query(
-        `SELECT c.id,c.batch_id,c.label,c.max_points,c.activity_id FROM quick_grade_columns c
-   JOIN quick_grade_batches b ON b.id=c.batch_id AND b.owner_id=c.owner_id
-   WHERE c.owner_id=$1 AND b.course_id=$2 AND b.period=$3 AND c.id=ANY($4::uuid[])
-   FOR UPDATE OF b`,
-        [owner, value.courseId, value.period, columnIds],
-      )
-    ).rows;
-    if (columns.length !== columnIds.length)
-      throw new AppError(
-        404,
-        'Una columna de esta parte ya no existe en el curso. Recarga el libro para verla como está.',
-      );
-    const byId = new Map(columns.map((column) => [str(column.id), column]));
-    // Una columna unida a una actividad guarda en la actividad: así el libro, la actividad y la
-    // parte muestran siempre la misma nota.
-    const activityIds = [
-      ...new Set(columns.filter((column) => column.activity_id).map((c) => str(c.activity_id))),
-    ];
-    const activities = new Map(
-      (activityIds.length
-        ? (
-            await tx.query(
-              'SELECT id,title,max_points,scoring_mode,active_for_grading,revision FROM activities WHERE owner_id=$1 AND course_id=$2 AND id=ANY($3::uuid[]) FOR UPDATE',
-              [owner, value.courseId, activityIds],
-            )
-          ).rows
-        : []
-      ).map((row) => [str(row.id), row]),
+    await assertCourseOpen(tx, owner, courseId, period);
+    const written = await writeCells(
+      tx,
+      owner,
+      courseId,
+      period,
+      cells.map((cell) => ({ ...cell, studentId })),
     );
-    for (const cell of value.cells) {
-      const column = byId.get(cell.columnId)!;
-      let maxPoints = Number(column.max_points);
-      if (column.activity_id) {
-        const activity = activities.get(str(column.activity_id));
-        if (!activity || str(activity.scoring_mode) !== 'points')
-          throw new AppError(
-            409,
-            `${str(column.label)} se califica con rúbrica en su actividad; corrígela desde esa actividad.`,
-          );
-        if (activity.active_for_grading !== true)
-          throw new AppError(
-            409,
-            `La actividad «${str(activity.title)}» no está incluida en las calificaciones de este curso. Inclúyela en Actividades.`,
-          );
-        maxPoints = Number(activity.max_points);
-      }
-      if (cell.score !== null && cell.score > maxPoints)
-        throw new AppError(400, `${str(column.label)} admite hasta ${maxPoints} puntos.`);
-    }
-    const current = new Map(
-      (
-        await tx.query(
-          'SELECT column_id,score FROM quick_grade_scores WHERE owner_id=$1 AND student_id=$2 AND column_id=ANY($3::uuid[])',
-          [owner, value.studentId, columnIds],
-        )
-      ).rows.map((row) => [str(row.column_id), num(row.score)]),
+    if (written.length)
+      await log(
+        tx,
+        owner,
+        'quick-grade.student-saved',
+        studentId,
+        {
+          courseId,
+          period,
+          cells: written.map(({ columnId, before }) => ({ columnId, score: before })),
+        },
+        {
+          courseId,
+          period,
+          cells: written.map(({ columnId, score, activityId }) => ({
+            columnId,
+            score,
+            activityId,
+          })),
+        },
+      );
+    return { saved: written.length };
+  });
+}
+
+/** Guarda las notas que cambiaron en una captura. Devuelve la revisión en la que quedó. */
+export async function saveQuickGradeCells(
+  tx: DBAdapter,
+  owner: string,
+  { courseId, period, batchId, cells }: z.infer<typeof quickCellsSchema>,
+) {
+  const places = await tx.query(
+    `SELECT
+      (SELECT count(*) FROM students WHERE owner_id=$1 AND course_id=$2 AND id=ANY($3::uuid[]))::int AS students,
+      (SELECT count(*) FROM quick_grade_columns c JOIN quick_grade_batches b ON b.id=c.batch_id AND b.owner_id=c.owner_id
+        WHERE c.owner_id=$1 AND b.course_id=$2 AND b.id=$5 AND c.id=ANY($4::uuid[]))::int AS columns`,
+    [
+      owner,
+      courseId,
+      [...new Set(cells.map((cell) => cell.studentId))],
+      [...new Set(cells.map((cell) => cell.columnId))],
+      batchId,
+    ],
+  );
+  // Quien se retiró después de escribirse su nota la conserva; solo se rechaza a quien no es del curso.
+  if (Number(places.rows[0]!.students) !== new Set(cells.map((cell) => cell.studentId)).size)
+    throw new AppError(400, 'Hay un estudiante que no pertenece a este curso.', 'CROSS_COURSE');
+  if (Number(places.rows[0]!.columns) !== new Set(cells.map((cell) => cell.columnId)).size)
+    throw new AppError(
+      404,
+      'Un renglón de esta captura ya no existe. Recarga para ver la captura como está.',
     );
-    if (activityIds.length) {
-      const grades = new Map(
-        (
-          await tx.query(
-            'SELECT activity_id,score FROM grades WHERE owner_id=$1 AND student_id=$2 AND activity_id=ANY($3::uuid[])',
-            [owner, value.studentId, activityIds],
-          )
-        ).rows.map((row) => [str(row.activity_id), num(row.score)]),
-      );
-      for (const column of columns)
-        if (column.activity_id)
-          current.set(str(column.id), grades.get(str(column.activity_id)) ?? null);
-    }
-    for (const cell of value.cells)
-      if (!sameScore(current.get(cell.columnId) ?? null, cell.before))
-        throw new AppError(
-          409,
-          'Esta nota cambió en otra sesión. Vuelve a abrirla para ver la versión actual.',
-        );
-    const changed = value.cells.filter((cell) => !sameScore(cell.before, cell.score));
-    if (!changed.length) return { saved: 0 };
-    const batches = new Set<string>();
-    const touchedActivities = new Set<string>();
-    for (const cell of changed) {
-      const column = byId.get(cell.columnId)!;
-      const batchId = str(column.batch_id);
-      batches.add(batchId);
-      await tx.query(
-        'INSERT INTO quick_grade_scores(owner_id,batch_id,column_id,course_id,student_id,score) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(column_id,student_id) DO UPDATE SET score=EXCLUDED.score',
-        [owner, batchId, cell.columnId, value.courseId, value.studentId, cell.score],
-      );
-      if (column.activity_id) {
-        touchedActivities.add(str(column.activity_id));
-        await tx.query(
-          "INSERT INTO grades(owner_id,course_id,activity_id,student_id,score,criterion_levels,comment) VALUES($1,$2,$3,$4,$5,NULL,'') ON CONFLICT(activity_id,student_id) DO UPDATE SET score=EXCLUDED.score,updated_at=now()",
-          [owner, value.courseId, str(column.activity_id), value.studentId, cell.score],
-        );
-      }
-    }
-    for (const batchId of batches)
-      await tx.query(
-        'UPDATE quick_grade_batches SET revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=$2',
-        [owner, batchId],
-      );
-    // Las pantallas abiertas de esa actividad deben recargarse, igual que al guardar desde ella.
-    for (const activityId of touchedActivities)
-      await tx.query(
-        'UPDATE activities SET revision=revision+1,updated_at=now() WHERE owner_id=$1 AND id=$2',
-        [owner, activityId],
-      );
+  const written = await writeCells(tx, owner, courseId, period, cells);
+  if (written.length)
     await log(
       tx,
       owner,
-      'quick-grade.student-saved',
-      value.studentId,
-      {
-        courseId: value.courseId,
-        period: value.period,
-        cells: changed.map(({ columnId, before }) => ({ columnId, score: before })),
-      },
-      {
-        courseId: value.courseId,
-        period: value.period,
-        cells: changed.map(({ columnId, score }) => ({
-          columnId,
-          score,
-          activityId: str(byId.get(columnId)!.activity_id) || null,
-        })),
-      },
+      'quick-grade.saved',
+      batchId,
+      written.map(({ studentId, columnId, before }) => ({ studentId, columnId, score: before })),
+      written.map(({ studentId, columnId, score }) => ({ studentId, columnId, score })),
     );
-    return { saved: changed.length };
-  });
+  const batch = await tx.query(
+    'SELECT revision FROM quick_grade_batches WHERE owner_id=$1 AND id=$2',
+    [owner, batchId],
+  );
+  return { revision: Number(batch.rows[0]!.revision), savedRows: written.length };
 }
 
 export async function editQuickGradeColumn(db: DBAdapter, owner: string, input: unknown) {

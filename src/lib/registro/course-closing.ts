@@ -11,7 +11,6 @@ import {
 import { z } from 'zod';
 import { freezeRules, releaseRules } from '../closed-rules';
 import { assertNotInHandover } from '../course-handover';
-import type { DBAdapter } from '../db';
 import { AppError, type CourseClosingArchive } from '../model';
 import { payloadHash } from '../engine';
 import { str } from '../values';
@@ -136,36 +135,6 @@ export async function archiveCourse(
     );
     return { courseId: value.courseId, archived: value.archived };
   });
-}
-
-export async function assertCourseEditable(
-  service: RegistroService,
-  tx: DBAdapter,
-  ownerId: string,
-  courseId: string,
-  period?: string | null,
-) {
-  const row = (
-    await tx.query<{ archived: boolean; closed_periods: string[] }>(
-      'SELECT COALESCE(archived,false) AS archived, COALESCE(closed_periods, ARRAY[]::text[]) AS closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
-      [ownerId, courseId],
-    )
-  ).rows[0];
-  if (!row) return;
-  if (row.archived) {
-    throw new AppError(
-      409,
-      'Este curso está culminado/archivado en modo solo lectura (COURSE_LOCKED). Restáuralo desde Ajustes avanzados para editarlo.',
-      'COURSE_LOCKED',
-    );
-  }
-  if (period && (row.closed_periods.includes('ANUAL') || row.closed_periods.includes(period))) {
-    throw new AppError(
-      409,
-      `El período ${period} está cerrado en solo lectura (PERIOD_LOCKED). Reábrelo desde Ajustes avanzados si necesitas corregirlo.`,
-      'PERIOD_LOCKED',
-    );
-  }
 }
 
 export async function generateClosingArchive(

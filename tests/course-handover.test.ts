@@ -272,10 +272,18 @@ for (const [name, start] of Object.entries(engines))
           courseId: course.id,
           rows: [{ studentId: first!.id, scores: { [column!.id]: score } }],
         });
-      const { revision } = await save(12.5, sheet.plan.revision);
+      await save(11, sheet.plan.revision);
       await assert.rejects(save(1, sheet.plan.revision), /cambió en otra sesión/);
+      const shared = (await service.periodSheet(to.id, 'P3', '')).plan.revision;
+      const { revision } = await service.savePeriodSheetCells(to.id, {
+        requestId: randomUUID(),
+        courseId: course.id,
+        period: 'P3',
+        cells: [{ studentId: first!.id, columnId: column!.id, before: 11, score: 12.5 }],
+      });
       const again = await service.periodSheet(to.id, 'P3', course.id);
       assert.equal(again.plan.revision, revision);
+      assert.equal((await service.periodSheet(to.id, 'P3', '')).plan.revision, shared);
       const row = again.rows.find((item) => item.student.id === first!.id);
       assert.equal(row!.result.scores[column!.id], 12.5);
       // También puede cambiar esas columnas, sin tocar el cuadro de sus demás cursos.

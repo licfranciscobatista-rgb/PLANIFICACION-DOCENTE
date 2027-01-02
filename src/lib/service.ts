@@ -11,7 +11,7 @@ import {
 } from './classroom-extras';
 import { exportWorkspace } from './backup';
 import { batchReader, onceForReader } from './batch-reader';
-import { readClosedRules } from './closed-rules';
+import { assertCourseOpen, readClosedRules } from './closed-rules';
 import type { DBAdapter } from './db';
 import {
   type ActivityCategoryKey,
@@ -31,7 +31,10 @@ import {
   periodSheetResult,
   savePeriodSheetPlan,
   savePeriodSheetGrades,
+  savePeriodSheetCells,
+  sheetCellsSchema,
 } from './period-sheet';
+import { quickCellsSchema, saveQuickGradeCells } from './quick-grades';
 import { earlyWarnings, type EarlyWarning } from './early-warning';
 import { registerIntervention, type InterventionReceipt } from './interventions';
 import { json, num, str } from './values';
@@ -457,6 +460,45 @@ export class RegistroService {
     return savePeriodSheetGrades(this.db, ownerId, input);
   }
 
+  /** Notas que cambiaron en el cuadro de un curso. Repetir el envío no las guarda dos veces. */
+  async savePeriodSheetCells(ownerId: string, input: unknown) {
+    const value = parse(sheetCellsSchema, input);
+    await this.ensureOwner(ownerId);
+    return this.saveCells(ownerId, 'period-sheet-cells', value, value.courseId, (tx) =>
+      savePeriodSheetCells(tx, ownerId, value),
+    );
+  }
+
+  /** Notas que cambiaron en una captura directa. Repetir el envío no las guarda dos veces. */
+  async saveQuickGradeCells(ownerId: string, input: unknown) {
+    const value = parse(quickCellsSchema, input);
+    await this.ensureOwner(ownerId);
+    return this.saveCells(ownerId, 'quick-grade-cells', value, value.batchId, (tx) =>
+      saveQuickGradeCells(tx, ownerId, value),
+    );
+  }
+
+  private saveCells(
+    ownerId: string,
+    operation: string,
+    value: { requestId: string; courseId: string; period: string },
+    entityId: string,
+    save: (tx: DBAdapter) => Promise<{ revision: number; savedRows: number }>,
+  ): Promise<SaveReceipt> {
+    const { requestId, courseId, period } = value;
+    return this.operation(ownerId, requestId, { operation, ...value }, async (tx, operationId) => {
+      await this.assertCourseEditable(tx, ownerId, courseId, period);
+      return {
+        requestId,
+        operationId,
+        entityId,
+        ...(await save(tx)),
+        replayed: false,
+        savedAt: new Date().toISOString(),
+      };
+    });
+  }
+
   async audit(ownerId: string): Promise<AuditEntry[]> {
     await this.ensureOwner(ownerId);
     return (
@@ -776,8 +818,8 @@ export class RegistroService {
   }
 
   /** @internal */
-  assertCourseEditable(...args: Args<typeof closing.assertCourseEditable>) {
-    return closing.assertCourseEditable(this, ...args);
+  assertCourseEditable(...args: Parameters<typeof assertCourseOpen>) {
+    return assertCourseOpen(...args);
   }
 
   generateClosingArchive(...args: Args<typeof closing.generateClosingArchive>) {

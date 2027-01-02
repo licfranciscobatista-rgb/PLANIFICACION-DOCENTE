@@ -11,6 +11,14 @@ import {
   type PeriodSheetResult,
 } from './model';
 import { requireDate, round } from './engine';
+import {
+  cellId,
+  changedElsewhere,
+  realChanges,
+  sameScore,
+  scoreAt,
+  type Scores,
+} from './score-cells';
 import { parse } from './values';
 
 const periodSchema = z.enum(['P1', 'P2', 'P3', 'P4']);
@@ -64,6 +72,23 @@ const gradesSchema = z.object({
       }),
     )
     .max(1000),
+});
+/** Notas sueltas del cuadro de un curso, con el identificador que evita guardarlas dos veces. */
+export const sheetCellsSchema = z.object({
+  requestId: z.string().uuid(),
+  courseId: z.string().uuid(),
+  period: periodSchema,
+  cells: z
+    .array(
+      z.object({
+        studentId: z.string().uuid(),
+        columnId: z.string().uuid(),
+        before: points.nullable(),
+        score: points.nullable(),
+      }),
+    )
+    .min(1)
+    .max(20_000),
 });
 export async function readPeriodSheet(
   db: DBAdapter,
@@ -198,7 +223,8 @@ export async function studentPeriodSheet(
     categoryWeights,
   );
 }
-async function lockPlan(db: DBAdapter, owner: string, period: string, revision: number) {
+/** Reserva el cuadro del período. Con `revision`, exige que siga como lo vio la persona. */
+async function lockPlan(db: DBAdapter, owner: string, period: string, revision: number | null) {
   await db.query(
     'INSERT INTO period_score_plans(owner_id,period) VALUES($1,$2) ON CONFLICT DO NOTHING',
     [owner, period],
@@ -208,7 +234,7 @@ async function lockPlan(db: DBAdapter, owner: string, period: string, revision: 
     [owner, period],
   );
   const before = await readPeriodSheet(db, owner, period);
-  if (before.revision !== revision)
+  if (revision !== null && before.revision !== revision)
     throw new AppError(
       409,
       'El cuadro cambió en otra sesión. Recarga antes de guardar; tu borrador sigue visible.',
@@ -221,7 +247,7 @@ async function lockReceivedSheet(
   owner: string,
   courseId: string,
   period: string,
-  revision: number,
+  revision: number | null,
 ): Promise<PeriodSheetPlan | null> {
   const row = (
     await db.query<{ sheet: PeriodSheetPlan | string | null; locked: boolean }>(
@@ -235,7 +261,7 @@ async function lockReceivedSheet(
   if (row.locked)
     throw new AppError(409, `El período ${period} está cerrado en solo lectura.`, 'PERIOD_LOCKED');
   const sheet: PeriodSheetPlan = typeof row.sheet === 'string' ? JSON.parse(row.sheet) : row.sheet;
-  if (sheet.revision !== revision)
+  if (revision !== null && sheet.revision !== revision)
     throw new AppError(
       409,
       'El cuadro cambió en otra sesión. Recarga antes de guardar; tu borrador sigue visible.',
@@ -395,6 +421,105 @@ export async function savePeriodSheetPlan(
     return after;
   });
 }
+/**
+ * Guarda las notas que cambiaron en el cuadro de un curso. El cuadro lo comparten todos los cursos del
+ * período, así que su revisión no sirve para saber si otra sesión tocó estas notas: se compara cada una
+ * con el valor que la persona vio.
+ */
+export async function savePeriodSheetCells(
+  tx: DBAdapter,
+  owner: string,
+  { courseId, period, cells }: z.infer<typeof sheetCellsSchema>,
+) {
+  const received = await lockReceivedSheet(tx, owner, courseId, period, null);
+  const plan = received ?? (await lockPlan(tx, owner, period, null));
+  if (new Set(cells.map(cellId)).size !== cells.length)
+    throw new AppError(400, 'Una nota aparece dos veces en el guardado.');
+  const students = new Map(
+    (
+      await tx.query(
+        'SELECT id,name FROM students WHERE owner_id=$1 AND course_id=$2 AND id=ANY($3::uuid[])',
+        [owner, courseId, [...new Set(cells.map((cell) => cell.studentId))]],
+      )
+    ).rows.map((row) => [String(row.id), String(row.name)]),
+  );
+  const columns = new Map(plan.columns.map((column) => [column.id, column]));
+  for (const cell of cells) {
+    if (!students.has(cell.studentId))
+      throw new AppError(400, 'La lista contiene un estudiante ajeno.', 'CROSS_COURSE');
+    const column = columns.get(cell.columnId);
+    if (!column)
+      throw new AppError(404, 'Una columna de este cuadro ya no existe. Recarga para verlo.');
+    if (cell.score !== null && cell.score > column.maxPoints)
+      throw new AppError(400, `${column.label} admite hasta ${column.maxPoints} puntos.`);
+  }
+  const current: Scores = {};
+  for (const row of (
+    await tx.query(
+      'SELECT student_id,column_id,score FROM period_scores WHERE owner_id=$1 AND period=$2 AND course_id=$3',
+      [owner, period, courseId],
+    )
+  ).rows)
+    (current[String(row.student_id)] ??= {})[String(row.column_id)] =
+      row.score === null ? null : Number(row.score);
+  const pending = realChanges(cells).filter(
+    (cell) => !sameScore(scoreAt(current, cell), cell.score),
+  );
+  const stale = pending.filter((cell) => !sameScore(scoreAt(current, cell), cell.before));
+  if (stale.length) {
+    const first = stale[0]!;
+    throw new AppError(
+      409,
+      changedElsewhere(
+        students.get(first.studentId)!,
+        columns.get(first.columnId)!.label,
+        scoreAt(current, first),
+        stale.length,
+      ),
+      'REVISION_CONFLICT',
+    );
+  }
+  if (!pending.length) return { revision: plan.revision, savedRows: 0 };
+  await tx.query(
+    `INSERT INTO period_scores(owner_id,period,course_id,student_id,column_id,score)
+     SELECT $1,$2,$3::uuid,r."studentId",r."columnId",r.score
+     FROM jsonb_to_recordset($4::jsonb) AS r("studentId" uuid,"columnId" uuid,score numeric)
+     ON CONFLICT(owner_id,period,course_id,student_id,column_id) DO UPDATE SET score=EXCLUDED.score`,
+    [owner, period, courseId, JSON.stringify(pending)],
+  );
+  const revision = plan.revision + 1;
+  if (received) await saveReceivedSheet(tx, owner, courseId, { ...received, revision });
+  else
+    await tx.query('UPDATE period_score_plans SET revision=$3 WHERE owner_id=$1 AND period=$2', [
+      owner,
+      period,
+      revision,
+    ]);
+  await audit(
+    tx,
+    owner,
+    period,
+    'period-sheet.graded',
+    {
+      courseId,
+      cells: pending.map(({ studentId, columnId, before }) => ({
+        studentId,
+        columnId,
+        score: before,
+      })),
+    },
+    {
+      courseId,
+      cells: pending.map(({ studentId, columnId, score }) => ({ studentId, columnId, score })),
+    },
+  );
+  return { revision, savedRows: pending.length };
+}
+
+/**
+ * Guarda la lista completa de un curso. La pantalla envía solo las notas que cambiaron
+ * (`savePeriodSheetCells`); esta forma atiende a las pestañas que se abrieron antes de ese cambio.
+ */
 export async function savePeriodSheetGrades(db: DBAdapter, owner: string, input: unknown) {
   const value = parse(gradesSchema, input);
   return db.transaction(async (tx) => {

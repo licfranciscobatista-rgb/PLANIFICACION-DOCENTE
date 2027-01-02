@@ -12,17 +12,28 @@ import {
   startOutbox,
 } from '../src/lib/capture-queue';
 import { forgetSeen, keepUnchanged, readRemote } from '../src/lib/client';
-import type { AttendanceMark, AttendanceView, GradesView } from '../src/lib/model';
+import type {
+  AttendanceMark,
+  AttendanceView,
+  GradesView,
+  PeriodSheetView,
+  QuickGradeSheet,
+} from '../src/lib/model';
 import {
   Outbox,
   activityTarget,
   attendanceWithPending,
   blankAttendance,
   gradesWithPending,
+  quickTarget,
   sessionTarget,
+  sheetTarget,
+  sheetWithPending,
   type PendingSave,
 } from '../src/lib/outbox';
 import { startOfflineCopy } from '../src/lib/offline-copy';
+import { createQuickGradeBatch } from '../src/lib/quick-grades';
+import type { Scores } from '../src/lib/score-cells';
 import { RegistroService } from '../src/lib/service';
 import { fakeCaches } from './support/almacen';
 import { fakeBrowser, MemoryStorage, type Network } from './support/browser';
@@ -56,10 +67,10 @@ describe('guardados sin conexión', () => {
     stop = startOutbox(owner);
   });
 
-  async function classroom(size = 5) {
+  async function classroom(size = 5, code = `C${sequence}`) {
     const boot = await service.bootstrap(owner);
     const course = await service.createCourse(owner, {
-      code: `C${sequence}`,
+      code,
       name: `Curso ${sequence}`,
       educationLevel: 'secundaria_c2_academica',
       gradeLevel: '5.º',
@@ -572,6 +583,230 @@ describe('guardados sin conexión', () => {
       );
       assert.equal(await history('grades.saved'), final.activity.revision);
     });
+
+  /*
+   * Lo mismo con las tablas de notas: la captura directa y el cuadro del período de dos cursos, que es
+   * uno solo para la cuenta. Mientras tanto, otro equipo llena las notas del último de cada lista.
+   */
+  for (let seed = first!; seed <= last!; seed++)
+    test(`tablas con mala conexión, semilla ${seed}`, async () => {
+      const random = seeded(seed * 104_729);
+      const rooms = [await classroom(4), await classroom(3, `D${sequence}`)];
+      const sheetColumns = [60, 40].map((maxPoints, index) => ({
+        id: randomUUID(),
+        label: `Columna ${index + 1}`,
+        maxPoints,
+        date: null,
+      }));
+      await service.savePeriodSheetPlan(owner, {
+        period: 'P3',
+        revision: 0,
+        enabled: true,
+        columns: sheetColumns,
+      });
+      for (const title of ['Una', 'Otra'])
+        await createQuickGradeBatch(db, owner, {
+          courseId: rooms[0]!.id,
+          period: 'P2',
+          title,
+          columns: [
+            { label: 'Examen', maxPoints: 20 },
+            { label: 'Libreta', maxPoints: 5 },
+          ],
+        });
+      const open = async <T extends QuickGradeSheet | PeriodSheetView>(
+        action: string,
+        courseId: string,
+        period: string,
+        target: string,
+      ) =>
+        sheetWithPending(
+          (await readRemote<T>(action, { courseId, period })).data,
+          ownChanges(target),
+        );
+      const sheets = rooms.map((room) => {
+        const target = sheetTarget(room.id, 'P3');
+        return {
+          action: 'period-sheet-cells' as const,
+          input: { courseId: room.id, period: 'P3' },
+          target,
+          columns: sheetColumns,
+          room,
+          read: async (): Promise<Scores> =>
+            Object.fromEntries(
+              (await open<PeriodSheetView>('period-sheet', room.id, 'P3', target)).rows.map(
+                (row) => [row.student.id, row.result.scores],
+              ),
+            ),
+        };
+      });
+      const quick = async () =>
+        (
+          await open<QuickGradeSheet>(
+            'quick-grades',
+            rooms[0]!.id,
+            'P2',
+            quickTarget(rooms[0]!.id, 'P2'),
+          )
+        ).batches;
+      const captures = (await quick()).map((batch) => ({
+        action: 'quick-grade-cells' as const,
+        input: { courseId: rooms[0]!.id, period: 'P2', batchId: batch.id },
+        target: quickTarget(rooms[0]!.id, 'P2'),
+        columns: batch.columns,
+        room: rooms[0]!,
+        read: async () => (await quick()).find((item) => item.id === batch.id)!.scores,
+      }));
+      const tables = [...sheets, ...captures];
+      type Table = (typeof tables)[number];
+      const mine = ({ room }: Table) => room.students.slice(0, -1);
+      const seen = (table: Table, scores: Scores) =>
+        mine(table).map(({ id }) => table.columns.map((column) => scores[id]?.[column.id] ?? null));
+
+      const screens = new Map<Table, Scores>();
+      for (const table of tables) screens.set(table, await table.read());
+      const others = new Map<Table, Scores>(tables.map((table) => [table, {}]));
+      for (let step = 0; step < 45; step++) {
+        browser.online = !random.chance(0.35);
+        browser.network = random.pick(['bien', 'bien', 'no-llega', 'sin-respuesta'] as const);
+        const table = random.pick(tables);
+        const scores = screens.get(table)!;
+        const pickScore = (maximum: number) =>
+          random.chance(0.15) ? null : random.int(0, maximum * 100) / 100;
+        switch (random.int(0, 5)) {
+          case 0:
+          case 1:
+          case 2: {
+            const cells = mine(table).flatMap(({ id: studentId }) =>
+              table.columns.flatMap(({ id: columnId, maxPoints }) => {
+                if (!random.chance(0.4)) return [];
+                const before = scores[studentId]?.[columnId] ?? null;
+                return [{ studentId, columnId, before, score: pickScore(maxPoints) }];
+              }),
+            );
+            if (!cells.length) break;
+            await saveCapture(
+              table.action,
+              { ...table.input, requestId: randomUUID(), cells },
+              { target: table.target, label: 'Notas' },
+            );
+            for (const { studentId, columnId, score } of cells)
+              scores[studentId] = { ...scores[studentId], [columnId]: score };
+            break;
+          }
+          case 3: {
+            // Otro equipo, con buena conexión, guarda las del último estudiante de la lista.
+            const { id: studentId } = table.room.students.at(-1)!;
+            const columns: { id: string; maxPoints: number }[] = table.columns;
+            const { id: columnId, maxPoints } = random.pick(columns);
+            const theirs = others.get(table)!;
+            const before = theirs[studentId]?.[columnId] ?? null;
+            const score = pickScore(maxPoints);
+            const input = {
+              ...table.input,
+              requestId: randomUUID(),
+              cells: [{ studentId, columnId, before, score }],
+            };
+            if (table.action === 'quick-grade-cells')
+              await service.saveQuickGradeCells(owner, input);
+            else await service.savePeriodSheetCells(owner, input);
+            theirs[studentId] = { ...theirs[studentId], [columnId]: score };
+            break;
+          }
+          case 4: {
+            if (random.chance(0.5)) {
+              if (random.chance(0.5)) await settle();
+              stop();
+              forgetSeen();
+              stop = startOutbox(owner);
+            }
+            const again = structuredClone(await table.read());
+            assert.deepEqual(seen(table, again), seen(table, scores), `paso ${step}`);
+            screens.set(table, again);
+            break;
+          }
+          default:
+            browser.window.dispatchEvent(new Event('online'));
+            if (random.chance(0.5)) await settle();
+        }
+      }
+      await reconnect();
+      assert.deepEqual(pending(), [], 'no queda nada por enviar ni por revisar');
+      forgetSeen();
+      for (const table of tables) {
+        const final = await table.read();
+        assert.deepEqual(seen(table, final), seen(table, screens.get(table)!));
+        const last = table.room.students.at(-1)!.id;
+        for (const { id } of table.columns)
+          assert.equal(final[last]?.[id] ?? null, others.get(table)![last]?.[id] ?? null);
+      }
+    });
+
+  test('una nota que otro equipo cambió se detiene y pregunta, aunque haya varias en la tabla', async () => {
+    const room = await classroom(3);
+    const columnId = randomUUID();
+    await service.savePeriodSheetPlan(owner, {
+      period: 'P3',
+      revision: 0,
+      enabled: true,
+      columns: [{ id: columnId, label: 'Examen', maxPoints: 100, date: null }],
+    });
+    const target = sheetTarget(room.id, 'P3');
+    const [ana, luis] = room.students.map((student) => student.id) as [string, string];
+    const save = (studentId: string, before: number | null, score: number | null) => ({
+      requestId: randomUUID(),
+      courseId: room.id,
+      period: 'P3',
+      cells: [{ studentId, columnId, before, score }],
+    });
+    const write = (studentId: string, before: number | null, score: number | null) =>
+      saveCapture('period-sheet-cells', save(studentId, before, score), {
+        target,
+        label: 'Examen, P3',
+      });
+    const scores = async () =>
+      (await service.periodSheet(owner, 'P3', room.id)).rows.map(
+        (row) => row.result.scores[columnId],
+      );
+    browser.online = false;
+    await write(ana, null, 70);
+    await write(luis, null, 80);
+    assert.equal(pending().length, 1, 'lo escrito sin internet viaja en un solo envío');
+    await service.savePeriodSheetCells(owner, save(ana, null, 55));
+    await reconnect();
+    assert.equal(pending()[0]!.problem?.conflict, true);
+    assert.deepEqual(await scores(), [55, null, null], 'no se guarda la mitad');
+    assert.deepEqual(await compareWithServer(target), [
+      { name: 'Estudiante 1', field: 'Examen', mine: '70', server: '55' },
+      { name: 'Estudiante 2', field: 'Examen', mine: '80', server: 'Sin marcar' },
+    ]);
+    await resolvePending(target, 'mine');
+    await settle();
+    assert.deepEqual(pending(), []);
+    assert.deepEqual(await scores(), [70, 80, null]);
+
+    // Y si prefiere lo del servidor, queda lo del servidor.
+    browser.online = false;
+    await write(ana, 70, 71);
+    await service.savePeriodSheetCells(owner, save(ana, 70, 60));
+    await reconnect();
+    await resolvePending(target, 'server');
+    assert.deepEqual(pending(), []);
+    assert.deepEqual(await scores(), [60, 80, null]);
+
+    // Lo que este equipo ya envió no tapa un cambio posterior hecho desde otro.
+    const shown = async () => {
+      const params = { courseId: room.id, period: 'P3' };
+      const { data } = await readRemote<PeriodSheetView>('period-sheet', params);
+      return sheetWithPending(data, ownChanges(target)).rows.map(
+        (row) => row.result.scores[columnId],
+      );
+    };
+    await write(luis, 80, 81);
+    assert.deepEqual(await shown(), [60, 81, null]);
+    await service.savePeriodSheetCells(owner, save(luis, 81, 90));
+    assert.deepEqual(await shown(), [60, 90, null]);
+  });
 });
 
 describe('cola de guardados', () => {

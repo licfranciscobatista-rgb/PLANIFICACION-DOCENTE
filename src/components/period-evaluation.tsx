@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, LoaderCircle, Plus, Save, Settings2, Trash2 } from 'lucide-react';
-import { apiPost, errorText, useRemote } from '@/lib/client';
+import { latestRevision, saveCapture, useWithPending } from '@/lib/capture-queue';
+import { ApiError, apiPost, errorText, useRemote } from '@/lib/client';
 import type {
   ActivityCategoryKey,
   Course,
@@ -10,8 +11,10 @@ import type {
   PeriodSheetPlan,
   PeriodSheetView,
 } from '@/lib/model';
+import { sheetTarget, sheetWithPending } from '@/lib/outbox';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
 import { plural, pluralWord } from '@/lib/plural';
+import { useCellDraft } from './use-cell-draft';
 
 const fmt = (value: number | null | undefined) =>
   value == null ? '—' : new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 }).format(value);
@@ -68,10 +71,12 @@ export default function PeriodEvaluationPanel({
   const [courseId, setCourseId] = useState(courses[0]?.id ?? '');
   const [dirty, setDirty] = useState(false);
   const selected = courses.find((course) => course.id === courseId) ?? courses[0];
-  const remote = useRemote<PeriodSheetView>('period-sheet', {
+  const query = useRemote<PeriodSheetView>('period-sheet', {
     period,
     courseId: selected?.id ?? '',
   });
+  const data = useWithPending(query, sheetTarget(selected?.id ?? '', period), sheetWithPending);
+  const remote = { ...query, data };
   return (
     <section className="panel period-evaluation" aria-labelledby="period-evaluation-title">
       <div className="table-toolbar">
@@ -160,12 +165,13 @@ export default function PeriodEvaluationPanel({
       )}
       {remote.data && !remote.loading && (
         <SheetEditor
-          key={period + selected?.id + captureType + remote.data.plan.revision}
+          key={period + selected?.id + captureType}
           data={remote.data}
           courseCode={selected?.code ?? ''}
           captureType={captureType}
           onDirty={setDirty}
           onReload={remote.reload}
+          onRefresh={remote.refresh}
           onOpenPlan={onOpenPlan}
         />
       )}
@@ -179,6 +185,7 @@ function SheetEditor({
   captureType,
   onDirty,
   onReload,
+  onRefresh,
   onOpenPlan,
 }: {
   data: PeriodSheetView;
@@ -186,49 +193,34 @@ function SheetEditor({
   captureType: PeriodSheetCaptureKey;
   onDirty: (dirty: boolean) => void;
   onReload: () => void;
+  onRefresh: () => Promise<void>;
   onOpenPlan: () => void;
 }) {
-  const storageKey = `period-sheet-notes:${data.courseId}:${data.plan.period}`;
-  const [restored] = useState(() => {
-    try {
-      const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-      return value?.revision === data.plan.revision && value.scores
-        ? (value as { revision: number; scores: Record<string, Record<string, number | null>> })
-        : null;
-    } catch {
-      return null;
-    }
-  });
-  const [plan, setPlan] = useState(data.plan),
+  const [received, setReceived] = useState(data.plan),
+    [plan, setPlan] = useState(data.plan),
     [draft, setDraft] = useState(data.plan),
-    [configuring, setConfiguring] = useState(false),
-    [, setConfirmedRevision] = useState(data.plan.revision);
-  const initial = Object.fromEntries(data.rows.map((row) => [row.student.id, row.result.scores]));
-  const [scores, setScores] = useState<Record<string, Record<string, number | null>>>(() =>
-    Object.fromEntries(
-      data.rows.map((row) => [
-        row.student.id,
-        Object.fromEntries(
-          data.plan.columns.map((column) => {
-            const value = restored?.scores[row.student.id]?.[column.id];
-            return [
-              column.id,
-              value === null ||
-              (typeof value === 'number' &&
-                Number.isFinite(value) &&
-                value >= 0 &&
-                value <= column.maxPoints)
-                ? value
-                : row.result.scores[column.id],
-            ];
-          }),
-        ),
-      ]),
-    ),
+    [configuring, setConfiguring] = useState(false);
+  // Al ponerse al día sin recargar, no se interrumpe a quien está escribiendo una nota.
+  if (received !== data.plan) {
+    setReceived(data.plan);
+    setPlan(data.plan);
+    if (!configuring) setDraft(data.plan);
+  }
+  const saved = useMemo(
+    () => Object.fromEntries(data.rows.map((row) => [row.student.id, row.result.scores])),
+    [data.rows],
   );
-  const [savedScores, setSavedScores] = useState(initial),
-    [busy, setBusy] = useState(false),
+  const maximums = useMemo(
+    () => Object.fromEntries(plan.columns.map((column) => [column.id, column.maxPoints])),
+    [plan.columns],
+  );
+  const target = sheetTarget(data.courseId, data.plan.period);
+  const notes = useCellDraft(target, saved, maximums);
+  const { scores, dirty: scoreDirty } = notes;
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
+    /** Otra sesión cambió una de las notas que se estaban escribiendo. */
+    [conflict, setConflict] = useState(''),
     [message, setMessage] = useState(''),
     [sortBy, setSortBy] = useState<'manual' | 'date'>('manual');
   const categories = new Map(data.categories.map((item) => [item.key, item]));
@@ -239,8 +231,7 @@ function SheetEditor({
     : null;
   const visible = plan.columns.filter((column) => matches(column, captureType));
   const visibleDraft = draft.columns.filter((column) => matches(column, captureType));
-  const scoreDirty = JSON.stringify(scores) !== JSON.stringify(savedScores),
-    configDirty = JSON.stringify(plan) !== JSON.stringify(draft);
+  const configDirty = JSON.stringify(plan) !== JSON.stringify(draft);
   const legacyParticipation = plan.columns.some(
     (column) => column.category === 'participation' && !column.captureKey,
   );
@@ -273,18 +264,11 @@ function SheetEditor({
       directAssigned('participation') > (categories.get('participation')?.weight ?? 0) ||
       mixedParticipation);
   useEffect(() => {
-    try {
-      if (scoreDirty)
-        localStorage.setItem(storageKey, JSON.stringify({ revision: plan.revision, scores }));
-      else localStorage.removeItem(storageKey);
-    } catch {}
-  }, [storageKey, scoreDirty, scores, plan.revision]);
-  useEffect(() => {
-    if (!scoreDirty && !configDirty) return;
+    if (!configDirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [scoreDirty, configDirty]);
+  }, [configDirty]);
   useEffect(() => {
     onDirty(scoreDirty || configDirty || busy);
   }, [scoreDirty, configDirty, busy, onDirty]);
@@ -321,26 +305,13 @@ function SheetEditor({
     setError('');
     setMessage('');
     try {
-      const saved = await apiPost<PeriodSheetPlan>('period-sheet-plan', {
+      const next = await apiPost<PeriodSheetPlan>('period-sheet-plan', {
         ...value,
+        revision: latestRevision(target, value.revision),
         courseId: data.courseId || undefined,
       });
-      const next = Object.fromEntries(
-        data.rows.map((row) => [
-          row.student.id,
-          Object.fromEntries(
-            saved.columns.map((column) => [
-              column.id,
-              scores[row.student.id]?.[column.id] ?? row.result.scores[column.id] ?? null,
-            ]),
-          ),
-        ]),
-      );
-      setPlan(saved);
-      setDraft(saved);
-      setConfirmedRevision(saved.revision);
-      setScores(next);
-      setSavedScores(structuredClone(next));
+      setPlan(next);
+      setDraft(next);
       setConfiguring(false);
       setMessage('Configuración guardada. La captura está integrada al período.');
       onDirty(false);
@@ -383,24 +354,30 @@ function SheetEditor({
     setError('');
     setMessage('');
     try {
-      const receipt = await apiPost<{ revision: number }>('period-sheet-grades', {
-        period: plan.period,
-        courseId: data.courseId,
-        revision: plan.revision,
-        rows: data.rows.map((row) => ({
-          studentId: row.student.id,
-          scores: scores[row.student.id],
-        })),
-      });
-      const next = { ...plan, revision: receipt.revision };
-      setPlan(next);
-      setDraft(next);
-      setConfirmedRevision(next.revision);
-      setSavedScores(structuredClone(scores));
+      const receipt = await saveCapture(
+        'period-sheet-cells',
+        {
+          requestId: crypto.randomUUID(),
+          courseId: data.courseId,
+          period: plan.period,
+          cells: notes.cells,
+        },
+        { target, label: `${labels[captureType]}, ${courseCode} ${plan.period}` },
+      );
+      notes.accept(notes.cells);
+      setConflict('');
       onDirty(false);
-      setMessage(`${labels[captureType]} guardada. El libro del período ya refleja esta captura.`);
+      setMessage(
+        receipt.queued
+          ? `${labels[captureType]} guardada en este equipo. Se enviará sola cuando vuelva el internet.`
+          : `${labels[captureType]} guardada. El libro del período ya refleja esta captura.`,
+      );
     } catch (cause) {
-      setError(errorText(cause));
+      if (cause instanceof ApiError && cause.code === 'REVISION_CONFLICT') {
+        setConflict(cause.message);
+        notes.insist();
+        await onRefresh().catch(() => undefined);
+      } else setError(errorText(cause));
     } finally {
       setBusy(false);
     }
@@ -416,6 +393,12 @@ function SheetEditor({
 
   return (
     <>
+      {conflict && (
+        <div className="notice warning" role="alert">
+          {conflict} Lo que escribiste sigue en la tabla: guarda otra vez para dejarlo o descarta
+          tus cambios.
+        </div>
+      )}
       {error && (
         <div className="notice warning" role="alert">
           {error}
@@ -425,7 +408,7 @@ function SheetEditor({
             disabled={busy}
             onClick={() => {
               if (window.confirm('¿Descartar el borrador y volver a cargar la captura?')) {
-                localStorage.removeItem(storageKey);
+                notes.discard();
                 onDirty(false);
                 onReload();
               }
@@ -882,26 +865,13 @@ function SheetEditor({
                                 setMessage(
                                   `${pluralWord(result.updates.length, 'Se pegó', 'Se pegaron')} ${plural(result.updates.length, 'celda')}. Pulsa Guardar ${labels[captureType]}.`,
                                 );
-                                setScores((current) => {
-                                  const next = { ...current };
-                                  for (const update of result.updates)
-                                    next[update.studentId] = {
-                                      ...next[update.studentId],
-                                      [update.columnId]: update.score,
-                                    };
-                                  return next;
-                                });
+                                notes.write(result.updates);
                               }}
                               onChange={(event) => {
-                                const score =
-                                  event.target.value === '' ? null : Number(event.target.value);
-                                setScores((current) => ({
-                                  ...current,
-                                  [row.student.id]: {
-                                    ...current[row.student.id],
-                                    [column.id]: score,
-                                  },
-                                }));
+                                const { value } = event.target;
+                                const score = value === '' ? null : Number(value);
+                                const studentId = row.student.id;
+                                notes.write([{ studentId, columnId: column.id, score }]);
                                 dirty();
                               }}
                             />
@@ -948,9 +918,10 @@ function SheetEditor({
                 className="button secondary"
                 disabled={!scoreDirty || busy}
                 onClick={() => {
-                  setScores(structuredClone(savedScores));
+                  notes.discard();
                   setDraft(plan);
                   onDirty(false);
+                  setConflict('');
                   setError('');
                 }}
               >

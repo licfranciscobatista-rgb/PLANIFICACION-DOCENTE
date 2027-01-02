@@ -658,3 +658,16 @@ dialog.popup {
 .offline-copy {
   margin-bottom: 16px;
 }
+
+/* Captura directa: el encabezado se lee en los dos temas. */
+[data-theme='dark'] .quick-matrix-table thead th input,
+[data-theme='dark'] .quick-matrix-table thead th select {
+  background: var(--panel);
+}
+.quick-matrix-table thead th .quick-column-assigned {
+  color: var(--table-head-muted, #c4e4d9) !important;
+  font-size: 10px !important;
+}
+.quick-matrix-table thead th > small {
+  display: block;
+}

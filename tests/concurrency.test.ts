@@ -4,6 +4,8 @@ import { after, before, describe, test } from 'node:test';
 import { failure } from '../src/lib/api-response';
 import { initializeDatabase, type DBAdapter } from '../src/lib/db';
 import { AppError, type EvaluationPlan } from '../src/lib/model';
+import { createQuickGradeBatch } from '../src/lib/quick-grades';
+import type { ScoreCell } from '../src/lib/score-cells';
 import { RegistroService } from '../src/lib/service';
 import { engines, gate, pause, type Engine } from './support/engines';
 
@@ -105,6 +107,68 @@ for (const [name, start] of Object.entries(engines))
       const scores = new Set(await saved(c));
       assert.equal(scores.size, 1, 'no pueden quedar notas mezcladas de las dos pestañas');
       assert.equal([...scores][0], results[0]!.status === 'fulfilled' ? 11 : 19);
+    });
+
+    test('notas sueltas a la vez: las distintas entran todas y la misma se decide una vez', async () => {
+      const c = await course(6);
+      const sheetColumn = randomUUID();
+      await service.savePeriodSheetPlan(c.owner, {
+        period: 'P3',
+        revision: 0,
+        enabled: true,
+        columns: [{ id: sheetColumn, label: 'Nota', maxPoints: 100, date: null }],
+      });
+      const { batches } = await createQuickGradeBatch(db, c.owner, {
+        courseId: c.id,
+        period: 'P2',
+        columns: [{ label: 'Examen', maxPoints: 100 }],
+      });
+      const batch = batches[0]!;
+      const tables = {
+        'captura directa': {
+          columnId: batch.columns[0]!.id,
+          save: (requestId: string, cells: ScoreCell[]) =>
+            service.saveQuickGradeCells(c.owner, {
+              requestId,
+              courseId: c.id,
+              period: 'P2',
+              batchId: batch.id,
+              cells,
+            }),
+        },
+        'cuadro del período': {
+          columnId: sheetColumn,
+          save: (requestId: string, cells: ScoreCell[]) =>
+            service.savePeriodSheetCells(c.owner, {
+              requestId,
+              courseId: c.id,
+              period: 'P3',
+              cells,
+            }),
+        },
+      };
+      for (const [table, { columnId, save }] of Object.entries(tables)) {
+        const cell = (index: number, before: number | null, score: number) => [
+          { studentId: c.students[index]!.id, columnId, before, score },
+        ];
+        const receipts = await Promise.all(
+          c.students.map((_, index) => save(randomUUID(), cell(index, null, index))),
+        );
+        assert.equal(new Set(receipts.map((item) => item.revision)).size, 6, table);
+        const same = await Promise.allSettled(
+          [51, 52, 53].map((score) => save(randomUUID(), cell(0, 0, score))),
+        );
+        const rejected = same.filter((item) => item.status === 'rejected');
+        assert.deepEqual(
+          rejected.map((item) => (item.reason as AppError).code),
+          ['REVISION_CONFLICT', 'REVISION_CONFLICT'],
+          table,
+        );
+        const requestId = randomUUID();
+        const repeated = await Promise.all([1, 2, 3].map(() => save(requestId, cell(1, 1, 60))));
+        assert.equal(repeated.filter((item) => !item.replayed).length, 1, table);
+        assert.equal(new Set(repeated.map((item) => item.revision)).size, 1, table);
+      }
     });
 
     test('dos asistencias a la vez para una clase nueva no se mezclan', async () => {

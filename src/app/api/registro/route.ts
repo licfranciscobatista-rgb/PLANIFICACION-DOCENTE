@@ -456,6 +456,10 @@ export async function POST(req: NextRequest) {
         await service.requireQuickCapture(owner, 'categoryNotes', quickCaptureTarget(body.input));
         data = await service.savePeriodSheetGrades(owner, body.input);
         break;
+      case 'period-sheet-cells':
+        await service.requireQuickCapture(owner, 'categoryNotes', quickCaptureTarget(body.input));
+        data = await service.savePeriodSheetCells(owner, body.input);
+        break;
       case 'quick-grade-create':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await createQuickGradeBatch(db, owner, body.input);
@@ -467,6 +471,10 @@ export async function POST(req: NextRequest) {
       case 'quick-grade-save':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
         data = await saveQuickGradeScores(db, owner, body.input);
+        break;
+      case 'quick-grade-cells':
+        await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));
+        data = await service.saveQuickGradeCells(owner, body.input);
         break;
       case 'quick-grade-save-student':
         await service.requireQuickCapture(owner, 'matrix', quickCaptureTarget(body.input));

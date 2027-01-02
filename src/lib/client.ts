@@ -129,6 +129,8 @@ const TO_TEACH = new Set([
   'bootstrap',
   'attendance',
   'grades',
+  'quick-grades',
+  'period-sheet',
   'teacher-timetable',
   'home-schedule-overview',
 ]);

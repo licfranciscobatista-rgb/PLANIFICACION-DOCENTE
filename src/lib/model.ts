@@ -83,6 +83,48 @@ export interface PeriodSheetView {
   }[];
   rows: { student: Student; result: PeriodSheetResult }[];
 }
+/** Un renglón de la captura directa. */
+export interface QuickGradeColumn {
+  id: string;
+  label: string;
+  maxPoints: number;
+  activityId: string | null;
+  activityTitle: string | null;
+  /** Una actividad de puntos directos incluida en las calificaciones se corrige también aquí. */
+  activityEditable: boolean;
+  title: string | null;
+  category: string | null;
+  partNumber: number | null;
+  partLinked: boolean;
+}
+export interface QuickGradeBatch {
+  id: string;
+  title: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  columns: QuickGradeColumn[];
+  /** Por estudiante y renglón. */
+  scores: Record<string, Record<string, number | null>>;
+}
+/** Capturas directas de un curso en un período. */
+export interface QuickGradeSheet {
+  course: { id: string; code: string; name: string };
+  period: string;
+  periodDates: { start: string; end: string };
+  categories: { key: string; label: string }[];
+  students: { id: string; number: number; name: string }[];
+  activities: {
+    id: string;
+    title: string;
+    category: string;
+    maxPoints: number;
+    graded: number;
+    linked: boolean;
+  }[];
+  linkedPartCount: number;
+  batches: QuickGradeBatch[];
+}
 export interface Course {
   id: string;
   code: string;
