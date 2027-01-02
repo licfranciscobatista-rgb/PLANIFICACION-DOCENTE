@@ -288,7 +288,7 @@ export default function RegistroApp({
             )}
             {boot.offline && data && (
               <div className="notice warning offline-copy" role="status">
-                No hay conexión con el servidor. Ves lo último que se consultó en este equipo, el{' '}
+                El servidor no responde. Ves lo último que se consultó en este equipo, el{' '}
                 {formatMoment(boot.seenAt)}. Puedes pasar lista y calificar: se enviará cuando
                 vuelva.
               </div>

@@ -14,8 +14,8 @@ const ACCOUNT = 'X-Cuenta';
 const DAY = 24 * 60 * 60 * 1000;
 /** Pasado este tiempo sin conexión, la copia deja de abrir. */
 const MAX_AGE = 7 * DAY;
-/** Con una señal muy débil, cuánto se espera al servidor antes de abrir la copia. */
-const PATIENCE = 8000;
+/** Con una señal muy débil o el servidor dormido, cuánto se espera antes de abrir la copia. */
+const PATIENCE = 5000;
 
 const isAsset = (url) =>
   url.origin === self.location.origin && url.pathname.startsWith('/_next/static/');

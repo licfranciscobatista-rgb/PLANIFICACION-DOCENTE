@@ -134,11 +134,33 @@ const TO_TEACH = new Set([
   'teacher-timetable',
   'home-schedule-overview',
 ]);
+/**
+ * Cuánto se espera en esas pantallas antes de mostrar lo último que se vio. Un servidor sin tráfico
+ * puede tardar un minuto en despertar; cuando responde, la pantalla se pone al día sola.
+ */
+const PATIENCE = 4_000;
 const REUSE_MS = 5 * 60_000;
 /** Lo que se leyó hace poco sigue valiendo si después no se guardó nada desde esta página. */
 function recent(path: string) {
   const seen = lastSeen.get(path);
   return seen && seen.saves === saves && Date.now() - seen.at < REUSE_MS ? seen : null;
+}
+/** Resultado de una consulta; `offline` si no lo respondió el servidor. */
+interface Seen<T> {
+  data: T;
+  offline: boolean;
+  at: number;
+}
+/** Lo último que se vio de una consulta o lo que se pueda armar con los datos que ya están. */
+async function withoutServer<T>(path: string, alternative?: () => T): Promise<Seen<T> | null> {
+  if (!lastSeen.has(path)) {
+    const kept = await readSeen(path);
+    if (kept) lastSeen.set(path, { ...kept, saves: -1 });
+    else if (alternative) remember(path, alternative());
+    else return null;
+  }
+  const seen = lastSeen.get(path)!;
+  return { data: structuredClone(seen.data) as T, offline: true, at: seen.at };
 }
 /**
  * Consulta al servidor. Si no se llega a él, devuelve lo último que se vio o, si no se consultó, lo
@@ -149,7 +171,7 @@ export async function readRemote<T>(
   params: Params,
   signal?: AbortSignal,
   withoutConnection?: () => T,
-): Promise<{ data: T; offline: boolean; at: number }> {
+): Promise<Seen<T>> {
   const path = viewPath(action, params);
   const savesBefore = saves;
   try {
@@ -160,15 +182,9 @@ export async function readRemote<T>(
     if (TO_TEACH.has(action) && saves === savesBefore) keepSeen(path, data, at);
     return { data, offline: false, at };
   } catch (cause) {
-    if (!unreachable(cause)) throw cause;
-    if (!lastSeen.has(path)) {
-      const kept = await readSeen(path);
-      if (kept) lastSeen.set(path, { ...kept, saves: -1 });
-      else if (withoutConnection) remember(path, withoutConnection());
-      else throw cause;
-    }
-    const seen = lastSeen.get(path)!;
-    return { data: structuredClone(seen.data) as T, offline: true, at: seen.at };
+    const seen = unreachable(cause) ? await withoutServer(path, withoutConnection) : null;
+    if (!seen) throw cause;
+    return seen;
   }
 }
 
@@ -205,7 +221,8 @@ export function useRemote<T>(
       setLoading(false);
       return;
     }
-    const known = reuse && !version ? recent(viewPath(action, JSON.parse(key))) : null;
+    const path = viewPath(action, JSON.parse(key));
+    const known = reuse && !version ? recent(path) : null;
     if (known) {
       setData(structuredClone(known.data) as T);
       setSeenAt(known.at);
@@ -216,22 +233,35 @@ export function useRemote<T>(
     setData(undefined);
     setError('');
     setLoading(true);
+    let answered = false;
+    const show = (result: Seen<T>) => {
+      if (controller.signal.aborted) return;
+      setData((current) => keepUnchanged(current, result.data));
+      setOffline(result.offline);
+      setSeenAt(result.at);
+      setLoading(false);
+    };
+    const waiting = window.setTimeout(async () => {
+      const seen = TO_TEACH.has(action) && (await withoutServer(path, alternative.current));
+      if (seen && !answered) show(seen);
+    }, PATIENCE);
     read(controller.signal)
       .then((result) => {
-        if (controller.signal.aborted) return;
-        setData(result.data);
-        setOffline(result.offline);
-        setSeenAt(result.at);
+        answered = true;
+        show(result);
       })
       .catch((e) => {
+        answered = true;
         if (controller.signal.aborted) return;
         setError(e instanceof Error ? e.message : 'Error de conexión.');
         setOffline(unreachable(e));
+        setLoading(false);
       })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
+      .finally(() => window.clearTimeout(waiting));
+    return () => {
+      window.clearTimeout(waiting);
+      controller.abort();
+    };
   }, [read, version, enabled, reuse, action, key]);
   // refresh fetches again but keeps the current data on screen, so open panels keep their state.
   const refresh = async () => {

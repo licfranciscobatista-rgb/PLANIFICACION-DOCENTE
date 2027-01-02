@@ -164,6 +164,56 @@ test('una pantalla que no se había abierto lo dice y deja seguir con las demás
   errores.length = 0;
 });
 
+test('mientras el servidor despierta se puede pasar lista con lo último que se vio', async ({
+  page,
+}) => {
+  await abrir(page);
+  const course = await curso(page, 'DORMIDO', ['Ana Uno', 'Luis Dos']);
+  await abrir(page);
+  let despertar = () => {};
+  const despierto = new Promise<void>((resolve) => (despertar = resolve));
+  await page.route(
+    (url) => url.pathname === '/api/registro',
+    async (route) => {
+      await despierto;
+      await route.continue();
+    },
+  );
+  await page.reload();
+  const aviso = page.getByText(/El servidor no responde. Ves lo último que se consultó/);
+  await expect(aviso).toBeVisible({ timeout: 10_000 });
+  await ir(page, 'Asistencia', 'Registro diario');
+  await page
+    .locator('.course-tabs')
+    .getByRole('button', { name: /DORMIDO/ })
+    .click();
+  await page.getByLabel('Fecha').fill('2026-11-17');
+  await expect(page.getByText(/esta clase no se había abierto/)).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Todos presentes' }).click();
+  await page
+    .getByRole('button', { name: /^Ausente / })
+    .first()
+    .click();
+
+  // Responde a mitad del pase de lista: el aviso se va y lo marcado sigue ahí.
+  despertar();
+  await expect(aviso).toHaveCount(0);
+  await expect(page.getByText(/esta clase no se había abierto/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Ausente / }).first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Revisar y confirmar' }).click();
+  await page.getByRole('button', { name: /Confirmar asistencia|Confirmar con/ }).click();
+  await expect(page.getByText(/Asistencia confirmada: 2 estudiantes/)).toBeVisible();
+  const view = await api<AttendanceView>(page, 'attendance', undefined, {
+    courseId: course.id,
+    date: '2026-11-17',
+    block: '1',
+  });
+  expect(view.rows.map((row) => row.status)).toEqual(['A', 'P']);
+});
+
 test('una pestaña abierta desde ayer propone la fecha de hoy', async ({ page }) => {
   await page.clock.install({ time: new Date('2027-01-04T14:00:00Z') });
   await abrir(page);

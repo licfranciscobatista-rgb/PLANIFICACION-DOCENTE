@@ -378,8 +378,8 @@ export function AttendancePanel({
         <div className="notice warning" role="status">
           <AlertCircle size={17} />
           <span>
-            No hay internet y esta clase no se había abierto. Puedes pasar lista; si ya tenía
-            marcas, al volver la conexión podrás comparar y elegir.
+            El servidor no responde y esta clase no se había abierto. Puedes pasar lista; si ya
+            tenía marcas, al volver la conexión podrás comparar y elegir.
           </span>
         </div>
       )}
