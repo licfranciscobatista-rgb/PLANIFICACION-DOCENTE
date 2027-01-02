@@ -32,13 +32,54 @@ test('un examen creado en Mis actividades se califica enseguida', async ({ page 
   await expect(page.getByText('Examen de vectores').first()).toBeVisible();
 });
 
-test('un período nuevo no se propone encima de otro, y si se cruzan se avisa', async ({ page }) => {
+test('las actividades nacen en el período activo, no siempre en P2', async ({ page }) => {
   await abrir(page);
   const { plans } = await api<Bootstrap>(page, 'bootstrap');
-  test.skip(
-    plans.some((item) => item.period === 'P3'),
-    'La demo ya tiene P3.',
-  );
+  if (!plans.some((item) => item.period === 'P3')) {
+    await api(page, 'plan', {
+      ...plans.find((item) => item.period === 'P2')!,
+      period: 'P3',
+      startDate: '2027-02-01',
+      endDate: '2027-03-31',
+    });
+  }
+  await api(page, 'activate-plan', { period: 'P3' });
+  await abrir(page);
+  await ir(page, 'Actividades', 'Mis actividades');
+  const crear = page.getByRole('button', { name: 'Crear actividad', exact: true }).first();
+  const ventana = page.getByRole('dialog');
+  const encabezado = (period: string) =>
+    ventana.getByText(new RegExp(`Diseño y valoración de actividades, ${period}`));
+  await crear.click();
+  await expect(encabezado('P3')).toBeVisible();
+  await ventana.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+  // Otro período se puede elegir, y se mantiene entre las secciones de Actividades.
+  await page
+    .getByRole('tablist', { name: 'Período de actividades' })
+    .getByRole('tab', { name: /^P2/ })
+    .click();
+  await ir(page, 'Actividades', 'Plantillas de criterios');
+  await ir(page, 'Actividades', 'Mis actividades');
+  await crear.click();
+  await expect(encabezado('P2')).toBeVisible();
+  await ventana.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  // Al volver desde otra pantalla se sigue en el activo.
+  await ir(page, null, 'Inicio');
+  await ir(page, 'Actividades', 'Mis actividades');
+  await crear.click();
+  await expect(encabezado('P3')).toBeVisible();
+});
+
+test('un período nuevo no se propone encima de otro, y si se cruzan se avisa', async ({ page }) => {
+  // La base es común y otros recorridos crean los cuatro períodos: aquí la pantalla no los recibe.
+  await page.route(/\/api\/registro\?action=bootstrap/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { data: Bootstrap };
+    body.data.plans = body.data.plans.filter((item) => item.period === 'P2');
+    await route.fulfill({ response, json: body });
+  });
+  await abrir(page);
   await ir(page, 'Planificación por período', 'Configurar períodos (P1–P4)');
   await page.getByRole('tab', { name: /^P3/ }).click();
   const inicio = page.getByRole('textbox', { name: 'Inicio' });

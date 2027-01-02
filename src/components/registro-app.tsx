@@ -103,7 +103,8 @@ export default function RegistroApp({
   const [activityCourseScopeId, setActivityCourseScopeId] = useState<string | null>(null);
   const [periodBusy, setPeriodBusy] = useState(false);
   const [periodError, setPeriodError] = useState('');
-  const [activityPeriod, setActivityPeriod] = useState('P2');
+  /** El que se eligió en Actividades. Mientras no se elija ninguno, el período activo. */
+  const [chosenPeriod, setChosenPeriod] = useState<string | null>(null);
   const [activitySection, setActivitySection] = useState<ActivitySection>('all');
   const [activityEntryInitialized, setActivityEntryInitialized] = useState(
     initialView !== 'activities',
@@ -117,6 +118,7 @@ export default function RegistroApp({
     [boot.data, today],
   );
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
+  const activityPeriod = chosenPeriod ?? data?.plan.period ?? 'P2';
   // Pone al día los datos sin desmontar la pantalla: siguen a la vista el aviso de lo guardado, el
   // lugar de la página y lo que esté abierto.
   const refresh = () => boot.refresh().catch(() => boot.reload());
@@ -192,7 +194,7 @@ export default function RegistroApp({
     if (!target) return;
     setConfigureActivityId(activityId);
     setActivityCourseScopeId(id);
-    setActivityPeriod(target.period);
+    setChosenPeriod(target.period);
     setActivitySection('all');
     setActivityEntryInitialized(true);
     go('activities', id);
@@ -202,6 +204,7 @@ export default function RegistroApp({
     setPeriodError('');
     try {
       await apiPost<EvaluationPlan>('activate-plan', { period });
+      setChosenPeriod(null);
       await refresh();
     } catch (e) {
       setPeriodError(errorText(e));
@@ -210,7 +213,7 @@ export default function RegistroApp({
     }
   }
   function selectActivityPeriod(period: string) {
-    setActivityPeriod(period);
+    setChosenPeriod(period);
     setActivitySection('all');
   }
   function configureActivityPeriod(period: string) {
@@ -223,12 +226,14 @@ export default function RegistroApp({
   }
   function openActivities(courseScope?: string) {
     setActivityCourseScopeId(courseScope ?? null);
-    setActivityPeriod(data?.plan.period ?? 'P2');
+    setChosenPeriod(null);
     setActivitySection('all');
     setActivityEntryInitialized(true);
     go('activities', courseScope);
   }
   function openActivitySection(section: ActivitySection) {
+    // Al entrar desde otra pantalla se trabaja en el período activo; entre sus secciones, en el elegido.
+    if (view !== 'activities') setChosenPeriod(null);
     setActivityCourseScopeId(null);
     setActivitySection(section);
     setActivityEntryInitialized(true);
@@ -733,7 +738,7 @@ export default function RegistroApp({
                       await refresh();
                       setPlanTargetPeriod('');
                       if (target) {
-                        setActivityPeriod(target);
+                        setChosenPeriod(target);
                         go('activities');
                       }
                     }}
