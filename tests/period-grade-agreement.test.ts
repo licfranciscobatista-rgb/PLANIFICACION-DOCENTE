@@ -109,5 +109,14 @@ for (const [index, [name, profile]] of Object.entries(PROFILES).entries())
             );
       }
     }
+    // La nota del año cuenta todos los períodos calificados, aunque cada uno se haya calificado de
+    // una forma distinta: aquí P1 sale del cuadro directo y P4 de las cuatro partes.
+    for (const row of annual.rows) {
+      const graded = row.periods.filter((item) => item.effective !== null && !item.inProgress);
+      if (!graded.some((item) => !item.competencies.length)) continue;
+      const mean = graded.reduce((sum, item) => sum + item.effective!, 0) / graded.length;
+      if (Math.abs((row.annualAverage ?? 0) - mean) > 0.006)
+        disagreements.push(`${row.student.name} · CF ${row.annualAverage}, períodos ${mean}`);
+    }
     assert.deepEqual(disagreements, []);
   });

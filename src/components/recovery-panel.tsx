@@ -469,16 +469,25 @@ export default function RecoveryPanel({
                               {row.annualProvisional && (
                                 <small className="muted">provisional</small>
                               )}
-                              {!liveSummary.qualitativeOnly && row.competencyFinals?.length > 0 && (
-                                <small className="muted" title="Nota final de cada competencia">
-                                  {row.competencyFinals
-                                    .map(
-                                      (item) =>
-                                        `${item.label} ${item.score === null ? '—' : fmt.format(item.score)}`,
-                                    )
-                                    .join(', ')}
-                                </small>
-                              )}
+                              {!liveSummary.qualitativeOnly &&
+                                row.competencyFinals.length > 0 &&
+                                (row.competencyFinals.some((item) => item.score !== null) ? (
+                                  <small className="muted" title="Nota final de cada competencia">
+                                    {row.competencyFinals
+                                      .map(
+                                        (item) =>
+                                          `${item.label} ${item.score === null ? '—' : fmt.format(item.score)}`,
+                                      )
+                                      .join(', ')}
+                                  </small>
+                                ) : (
+                                  <small
+                                    className="muted"
+                                    title="Algún período se calificó con las cuatro partes o con el cuadro directo, que no separan competencias."
+                                  >
+                                    promedio de los períodos
+                                  </small>
+                                ))}
                             </div>
                           )}
                         </td>

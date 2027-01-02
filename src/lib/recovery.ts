@@ -442,7 +442,12 @@ export function computeAnnualStudentRow(input: {
   });
 
   const graded = periods.filter((item) => item.effective !== null && !item.inProgress);
-  // PC1–PC4: cada competencia promedia sus períodos efectivos; la CF promedia las competencias.
+  // PC1–PC4: cada competencia promedia sus períodos efectivos; la CF promedia las competencias. Un
+  // período calificado con las cuatro partes o con el cuadro directo no tiene competencias: entonces
+  // no hay PC completa y la CF promedia los períodos, para no dejar ninguno fuera.
+  const byCompetency = graded.every((item) =>
+    item.competencies.some((cell) => cell.effective !== null),
+  );
   const competencyKeys = new Map<string, string>();
   for (const item of graded)
     for (const cell of item.competencies)
@@ -450,13 +455,15 @@ export function computeAnnualStudentRow(input: {
   const competencyFinals: AnnualCompetencyFinal[] = [...competencyKeys].map(([key, label]) => ({
     key,
     label,
-    score: average(
-      graded.flatMap((item) =>
-        item.competencies
-          .filter((cell) => cell.key === key && cell.effective !== null)
-          .map((cell) => cell.effective!),
-      ),
-    ),
+    score: byCompetency
+      ? average(
+          graded.flatMap((item) =>
+            item.competencies
+              .filter((cell) => cell.key === key && cell.effective !== null)
+              .map((cell) => cell.effective!),
+          ),
+        )
+      : null,
   }));
   const scoredFinals = competencyFinals.filter((item) => item.score !== null);
   const annualAverage = scoredFinals.length
