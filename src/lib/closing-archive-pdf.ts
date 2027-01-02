@@ -2,10 +2,16 @@ import { createHash } from 'node:crypto';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { SCHOOL_SHIFT_LABELS, getEducationLevelSpec, type EducationLevelKey } from './minerd';
 import type { Course, CourseClosingArchive, TeacherProfile } from './model';
-import { raisedFrom, type CourseAnnualRecoverySummary, type FinalStage } from './recovery';
+import {
+  raisedFrom,
+  stageScores,
+  type CourseAnnualRecoverySummary,
+  type FinalStage,
+} from './recovery';
 import { fitText, pdfText } from './pdf-kit';
 import { round2 } from './rounding';
 import { DEFAULT_SCHOOL_TIMEZONE, formatReportTimestamp } from './school-clock';
+import { plural } from './plural';
 
 export interface ClosingArchivePdfInput {
   archive?: CourseClosingArchive | null;
@@ -21,6 +27,7 @@ export interface ClosingArchivePdfInput {
     | 'subject'
     | 'shift'
     | 'schoolYear'
+    | 'closedPeriods'
   > | null;
   teacherProfile: TeacherProfile;
   schoolYear?: string;
@@ -71,11 +78,13 @@ interface ArchiveSummaryRowShape {
   }[];
   marks?: Record<string, number>;
   final?: string | number | null;
+  /** Falta en las actas emitidas antes de guardar la CF aparte de la nota final. */
+  cf?: string | number | null;
   status?: string | null;
   completivo?: number | null;
   extraordinario?: number | null;
   attendance?: number | null;
-  raised?: { exact?: number };
+  raised?: { exact?: number; stage?: FinalStage };
 }
 
 // Carta horizontal (Landscape): ideal para sábana oficial MINERD con 12 columnas + firmas
@@ -132,7 +141,9 @@ export function closingPdfRows(
         if (!p) return '—';
         // Una suma parcial no es la nota del período; solo el acta de entrega dice cuánto llevaba.
         const partial =
-          archive!.archiveType === 'handover' ? `${p.original} (en curso)` : 'En curso';
+          archive!.archiveType === 'handover' && typeof p.original === 'number'
+            ? `${p.original} (en curso)`
+            : 'En curso';
         return formatPeriodCell(p.inProgress ? partial : p.label, p.recovery ?? null);
       };
       const attNum = typeof r.attendance === 'number' ? r.attendance : null;
@@ -147,6 +158,13 @@ export function closingPdfRows(
         if (total > 0 && !r.marks.pendiente)
           computedAtt = round2(((pCount + tCount - Math.floor(tCount / 3)) / total) * 100);
       }
+      // Un acta anterior solo guardó la nota final: su PDF sigue diciendo lo mismo que su documento.
+      const cf = r.cf === undefined ? r.final : r.cf;
+      const raisedStage = r.raised && (r.cf === undefined ? 'CF' : r.raised.stage);
+      const stage = (key: FinalStage, value: string | number | null | undefined) =>
+        value === undefined || value === null || value === 'Pendiente'
+          ? '—'
+          : `${value}${raisedStage === key ? '*' : ''}`;
       return {
         number: Number(r.student?.number ?? idx + 1),
         matricula: String(r.matricula || r.student?.id?.slice(0, 8) || idx + 1),
@@ -156,16 +174,9 @@ export function closingPdfRows(
         p2: findP('P2'),
         p3: findP('P3'),
         p4: findP('P4'),
-        cf:
-          r.final === undefined || r.final === null || r.final === 'Pendiente'
-            ? '—'
-            : `${r.final}${r.raised ? '*' : ''}`,
-        completivo:
-          r.completivo !== undefined && r.completivo !== null ? String(r.completivo) : '—',
-        extraordinario:
-          r.extraordinario !== undefined && r.extraordinario !== null
-            ? String(r.extraordinario)
-            : '—',
+        cf: stage('CF', cf),
+        completivo: stage('CC', r.completivo),
+        extraordinario: stage('CE', r.extraordinario),
         attendance: computedAtt !== null ? `${computedAtt}%` : '—',
         attendanceAlert: computedAtt !== null && computedAtt < 80,
         status: r.raised
@@ -187,12 +198,11 @@ export function closingPdfRows(
         return formatPeriodCell(val, qual ? null : p.recovery);
       };
       const exact = raisedFrom(r);
-      const finalOf = (stage: FinalStage, value: number | null) =>
-        value === null
+      const stages = stageScores(r);
+      const finalOf = (stage: FinalStage) =>
+        stages[stage] === null
           ? '—'
-          : exact !== null && r.nearPassing?.stage === stage
-            ? `${r.finalScore}*`
-            : String(value);
+          : `${stages[stage]}${exact !== null && r.nearPassing?.stage === stage ? '*' : ''}`;
       return {
         number: r.student.number,
         matricula: rosterMap.get(r.student.id) || r.student.id.slice(0, 8),
@@ -202,15 +212,9 @@ export function closingPdfRows(
         p2: findP('P2'),
         p3: findP('P3'),
         p4: findP('P4'),
-        cf: qual ? r.finalLabel : finalOf('CF', r.annualAverage),
-        completivo:
-          qual || !annualSummary.hasCompletivoExtraordinario
-            ? '—'
-            : finalOf('CC', r.completivoFinal),
-        extraordinario:
-          qual || !annualSummary.hasCompletivoExtraordinario
-            ? '—'
-            : finalOf('CE', r.extraordinarioFinal),
+        cf: qual ? r.finalLabel : finalOf('CF'),
+        completivo: qual || !annualSummary.hasCompletivoExtraordinario ? '—' : finalOf('CC'),
+        extraordinario: qual || !annualSummary.hasCompletivoExtraordinario ? '—' : finalOf('CE'),
         attendance: r.attendancePercent !== null ? `${r.attendancePercent}%` : '—',
         attendanceAlert: r.attendanceWarning,
         status: !r.student.active
@@ -266,6 +270,16 @@ function drawCellText(
   const textWidth = font.widthOfTextAtSize(fitted, size);
   const drawX = align === 'center' ? x + Math.max(3, (width - textWidth) / 2) : x + 4;
   page.drawText(fitted, { x: drawX, y, size, font, color });
+}
+
+/** En qué va el curso cuando se imprime la sábana, que no es un acta. */
+function closedLabel(closed: string[]) {
+  if (closed.includes('ANUAL')) return 'con el año cerrado';
+  const periods = [...closed].sort();
+  if (!periods.length) return 'sin cerrar';
+  return periods.length === 1
+    ? `con ${periods[0]} cerrado`
+    : `con ${periods.slice(0, -1).join(', ')} y ${periods.at(-1)} cerrados`;
 }
 
 export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Promise<{
@@ -327,7 +341,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
         : archive.period === 'ANUAL' || archive.archiveType === 'annual'
           ? `Cierre anual · versión ${archive.version}`
           : `Cierre del período ${archive.period} · versión ${archive.version}`
-    : 'Sábana de calificaciones y recuperación, sin cerrar';
+    : `Sábana de calificaciones y recuperación, ${closedLabel(course?.closedPeriods ?? [])}`;
 
   const computedSha256 = archive
     ? createHash('sha256').update(archive.markdownContent, 'utf8').digest('hex')
@@ -341,7 +355,9 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
       ? 'ALERTA: HASH NO COINCIDE'
       : archive.integritySignature?.startsWith('hmac:')
         ? 'Firma HMAC-SHA256 verificada'
-        : 'Huella SHA-256 verificada'
+        : archive.integritySignature?.startsWith('restored:')
+          ? 'Restaurada de un respaldo, sin certificar'
+          : 'Huella SHA-256 verificada'
     : 'Huella calculada al momento de emisión';
 
   const emittedStamp = formatReportTimestamp(now, timeZone);
@@ -426,7 +442,7 @@ export async function buildClosingArchivePdf(input: ClosingArchivePdfInput): Pro
     const line1Right = `Año escolar: ${schoolYear}  ·  Tanda: ${shiftLabel}`;
     const line2Left = `Curso: ${courseCode} — ${courseName}  ·  Asignatura: ${subjectLabel}`;
     const line2Right = `Nivel: ${levelLabel}`;
-    const line3Left = `Docente: ${teacherProfile.fullName || 'Sin especificar'}  ·  Matrícula: ${rows.length} estudiantes (${rows.filter((r) => r.active).length} activos)`;
+    const line3Left = `Docente: ${teacherProfile.fullName || 'Sin especificar'}  ·  Matrícula: ${plural(rows.length, 'estudiante')} (${plural(rows.filter((r) => r.active).length, 'activo')})`;
     const line3Right = `${archive ? 'Emitida' : 'Calculada'}: ${closedStamp}`;
 
     page.drawText(fitText(line1Left, fontBold, 8, 460), {

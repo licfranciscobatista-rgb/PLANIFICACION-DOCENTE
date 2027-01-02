@@ -221,9 +221,12 @@
 }
 
 /* The toggle is global: it appears on sign-in, the register and the planning previews. */
-.theme-toggle,
+/* Solo la posición lleva dos clases, para ganarle a `.button`. Con el resto no funcionarían los
+   ajustes del teléfono y taparía el botón de «Ir rápido». */
 .button.theme-toggle {
   position: absolute;
+}
+.theme-toggle {
   z-index: 20;
   top: 18px;
   right: 24px;
@@ -637,6 +640,7 @@ html[data-theme='dark'] .criteria-admin-workspace {
 }
 html[data-theme='dark'] .period-assigned-summary,
 html[data-theme='dark'] .sequence-assignment-option,
+html[data-theme='dark'] .sequence-indicator-row,
 html[data-theme='dark'] .linked-sequence-activity {
   background: #202d31;
   border-color: #354449;
@@ -718,6 +722,33 @@ html[data-theme='dark'] .monthly-register-fields {
 html[data-theme='dark'] .monthly-register-legend,
 html[data-theme='dark'] .monthly-register-signature {
   color: #aebfbc;
+}
+/* Solo en pantalla: la hoja impresa sale siempre en claro. */
+@media screen {
+  html[data-theme='dark'] .monthly-register-table thead tr:first-child th {
+    background: var(--teal-pale);
+    color: var(--ink);
+  }
+  html[data-theme='dark'] .monthly-register-table thead tr:nth-child(2) th {
+    background: var(--panel);
+    color: var(--ink);
+  }
+  html[data-theme='dark'] .register-mark-P {
+    background: var(--status-success-bg);
+    color: var(--status-success-text);
+  }
+  html[data-theme='dark'] .register-mark-A {
+    background: var(--status-danger-bg);
+    color: var(--status-danger-text);
+  }
+  html[data-theme='dark'] .register-mark-T {
+    background: var(--status-warning-bg);
+    color: var(--status-warning-text);
+  }
+  html[data-theme='dark'] .register-mark-E {
+    background: var(--status-info-bg);
+    color: var(--status-info-text);
+  }
 }
 html[data-theme='dark'] .course-prototype-shell,
 html[data-theme='dark'] .activity-flow-page {

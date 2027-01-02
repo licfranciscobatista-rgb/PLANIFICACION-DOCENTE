@@ -23,6 +23,7 @@ import {
   M,
   PAGE_H,
   PAGE_W,
+  RECOVERED_NOTE,
   drawHeader,
   drawKpiRow,
   drawSignatures,
@@ -41,6 +42,7 @@ import {
   filterFollowupsForAudience,
   numericPeriodScore,
 } from './student-profile';
+import { plural } from './plural';
 
 /** Lo que hace falta para armar el cuadernillo: un tramo por cada período pedido. */
 export interface EvidenceBooklet {
@@ -310,7 +312,10 @@ function drawSummary(
     demo,
   );
   const active = reports.filter((report) => report.student.active);
-  const closed = active.flatMap((report) => closedPeriodScore(report, useProfileGrade) ?? []);
+  // Con recuperación, igual que en el reporte a Dirección y en la sábana.
+  const closed = active.flatMap(
+    (report) => report.recovery?.score ?? closedPeriodScore(report, useProfileGrade) ?? [],
+  );
   const attendance = active.flatMap((report) => report.attendance.percent ?? []);
   const mean = (values: number[]) =>
     values.length ? round2(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
@@ -325,7 +330,7 @@ function drawSummary(
       {
         label: 'Actividades con evidencia',
         value: String(evidence.length),
-        note: `${graded} de ${expected} notas registradas`,
+        note: `${graded} de ${plural(expected, 'nota registrada', 'notas registradas')}`,
       },
       {
         label: 'Promedio del período',
@@ -398,7 +403,7 @@ function drawActivity(flow: Flow, { bold }: PdfFonts, item: ActivityEvidence) {
     if (value.trim()) flow.write(`${label}: ${value}`, { size: 8, lines });
   flow.write(
     item.average === null
-      ? `Sin notas registradas (${item.expected} pendientes).`
+      ? `Sin notas registradas (${plural(item.expected, 'pendiente')}).`
       : `Resultados: ${item.graded} de ${item.expected} con nota, promedio ${amount(item.average)} de ` +
           `${amount(activity.maxPoints)} (${percentOf(item.average, activity.maxPoints)}), ` +
           `${item.below} bajo el mínimo.`,
@@ -543,10 +548,14 @@ function drawMatrix(
             low ? C_RED : C_INK,
           );
         });
-        const final = closedPeriodScore(report, useProfileGrade);
+        const final = report.recovery?.score ?? closedPeriodScore(report, useProfileGrade);
         const partial = numericPeriodScore(report, useProfileGrade);
         cell(
-          final === null ? (partial === null ? '—' : `${amount(partial)}*`) : amount(final),
+          final !== null
+            ? `${amount(final)}${report.recovery ? '†' : ''}`
+            : partial === null
+              ? '—'
+              : `${amount(partial)}*`,
           end,
           y + 3.5,
           TOTAL_W,
@@ -562,7 +571,9 @@ function drawMatrix(
           color: C_LINE,
         });
       }
-      page.drawText(pdfText('* Puntos acumulados: el período sigue en curso.'), {
+      const notes = ['* Puntos acumulados: el período sigue en curso.'];
+      if (reports.some((report) => report.recovery)) notes.push(RECOVERED_NOTE);
+      page.drawText(pdfText(notes.join('   ')), {
         x: M,
         y: y - 14,
         size: 7,

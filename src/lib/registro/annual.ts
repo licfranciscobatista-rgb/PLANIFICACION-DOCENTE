@@ -7,6 +7,7 @@ import {
   RECOVERY_PERIODS,
   computeAnnualStudentRow,
   emptyRecoveryRecord,
+  isLpiRecovery,
   nearPassingStudents,
   sameRecovery,
   saveRecoveriesSchema,
@@ -18,7 +19,12 @@ import {
   type StudentRecoveryRecord,
 } from '../recovery';
 import { AppError } from '../model';
-import { comparablePeriodScore } from '../profile-grade';
+import {
+  comparablePeriodScore,
+  gradedCompetencies,
+  ledgerGrade,
+  ledgerProfileGrade,
+} from '../profile-grade';
 import { json, num, str } from '../values';
 import { parse, uid } from './shared';
 import type { RegistroService } from '../service';
@@ -47,7 +53,7 @@ export async function annualRecovery(
   await service.ensureOwner(ownerId);
   const courseRow = (
     await service.db.query(
-      'SELECT id,code,name,education_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
+      'SELECT id,code,name,education_level,grade_level,subject,closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
       [ownerId, courseId],
     )
   ).rows[0];
@@ -90,26 +96,18 @@ export async function annualRecovery(
       period,
       new Map(
         ledger.rows.map((row) => {
-          const score = row.profileGrade?.score ?? row.weightedTotal ?? null;
-          // Each competency of the period, so RP and the final grade work per competency.
-          const competencies = row.profileGrade?.specificCompetencies?.length
-            ? row.profileGrade.specificCompetencies.map((item) => ({
-                key: (item.code || item.label).trim().toUpperCase(),
-                label: item.code || item.label,
-                score: item.score,
-              }))
-            : (row.profileGrade?.competencies ?? []).map((item) => ({
-                key: item.key,
-                label: item.label,
-                score: item.score,
-              }));
+          const { score } = ledgerGrade(row);
           // A partial sum while the period runs must not ask for RP nor lower the CF.
           return [
             row.student.id,
             {
               score,
-              inProgress: score !== null && comparablePeriodScore(row) === null,
-              competencies,
+              // Con notas que todavía no forman la del período, está en curso y no «sin notas».
+              inProgress:
+                comparablePeriodScore(row) === null &&
+                (score !== null || row.weightedTotal !== null),
+              // Each competency of the period, so RP and the final grade work per competency.
+              competencies: gradedCompetencies(ledgerProfileGrade(row)),
             },
           ];
         }),
@@ -157,6 +155,7 @@ export async function annualRecovery(
       attendancePercent: attendanceByStudent.get(studentItem.id) ?? null,
       profile,
       educationLevel,
+      gradeLevel: str(courseRow.grade_level),
     }),
   );
 
@@ -166,6 +165,7 @@ export async function annualRecovery(
       code: str(courseRow.code),
       name: str(courseRow.name),
       educationLevel,
+      gradeLevel: str(courseRow.grade_level),
       subject: str(courseRow.subject),
     },
     passingScore: profile.scale.passingScore,
@@ -286,7 +286,9 @@ export async function saveRecoveries(
     throw new AppError(400, 'Un estudiante aparece más de una vez en la hoja de recuperación.');
   await service.db.transaction(async (tx) => {
     // También cubre a quien todavía no tiene fila de recuperación, que no se podría bloquear.
-    await lockCourse(tx, ownerId, value.courseId);
+    const course = await lockCourse(tx, ownerId, value.courseId);
+    const level = educationLevelKeySchema.safeParse(course.education_level);
+    const spec = level.success ? getEducationLevelSpec(level.data) : null;
     await service.assertCourseEditable(tx, ownerId, value.courseId);
     const enrolled = (
       await tx.query<{ id: string; name: string }>(
@@ -315,6 +317,25 @@ export async function saveRecoveries(
         `La recuperación de ${enrolled.find((item) => str(item.id) === changed.studentId)!.name} cambió en otra ventana. No se guardó nada: recarga la hoja para ver lo último antes de corregirla.`,
         'REVISION_CONFLICT',
       );
+    // En un nivel sin nota numérica no hay exámenes y la RP es una letra; el cierre lo exige. Solo se
+    // mira lo que cambia: lo que guardó una versión anterior se puede corregir poco a poco.
+    if (spec?.qualitativeOnly)
+      for (const row of value.rows) {
+        const saved = stored.get(row.studentId) ?? emptyRecoveryRecord(row.studentId);
+        const name = enrolled.find((item) => str(item.id) === row.studentId)!.name;
+        const exams = ['completivoExam', 'extraordinarioExam'] as const;
+        if (exams.some((field) => row[field] !== null && row[field] !== saved[field]))
+          throw new AppError(
+            400,
+            `${spec.label} no tiene Completivo ni Extraordinario. Quita esa nota de ${name}.`,
+          );
+        const periods = ['rp1', 'rp2', 'rp3', 'rp4'] as const;
+        if (periods.some((field) => row[field] !== saved[field] && !isLpiRecovery(row[field])))
+          throw new AppError(
+            400,
+            `En ${spec.label} la recuperación se registra con L, P o I, no con números. Revisa la de ${name}.`,
+          );
+      }
     const rows = value.rows.map(({ before: _seen, ...row }) => ({
       ...row,
       notes: row.notes.trim(),

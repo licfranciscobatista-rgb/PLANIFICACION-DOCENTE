@@ -8,6 +8,8 @@ import type {
   StudentReport,
   StudentRiskLevel,
 } from './model';
+import { averagesEvaluated, gradeSource, LEVEL_NAMES, levelCode } from './profile-grade';
+import type { YearOutcome } from './recovery';
 import { hasOwnNumber } from './student-identity';
 
 // Datos derivados del informe por estudiante para la ficha de perfil.
@@ -76,25 +78,31 @@ export interface PeriodGradeSummary {
 }
 
 /**
- * Resume la nota del período con la misma regla que muestra el informe por estudiante:
- * libro oficial en cuatro partes, perfil de evaluación (si cambia la nota), captura
- * directa exclusiva o, por defecto, el acumulado del plan con puntos extra.
+ * Resume la nota del período para mostrarla. De dónde sale lo decide `gradeSource`.
  */
 export function periodGrade(report: StudentReport, useProfileGrade: boolean): PeriodGradeSummary {
-  useProfileGrade = report.profileApplies ?? useProfileGrade;
-  if (report.parts?.length) {
+  const source = gradeSource(report, useProfileGrade);
+  if (source === 'parts')
     return accumulated(
       report.provisionalTotal,
       report.total === null,
       'Libro oficial en cuatro partes',
     );
-  }
-  const profile = report.profileGrade;
-  if (useProfileGrade && profile) {
+  if (source === 'direct')
+    return accumulated(
+      report.directEvaluation?.accumulated ?? null,
+      (report.directEvaluation?.total ?? null) === null,
+      'Captura directa del período',
+    );
+  if (source === 'profile') {
+    const profile = report.profileGrade!;
     if (profile.score === null)
       return {
         value: 'Pendiente',
-        detail: 'Todavía no hay notas en este período.',
+        detail:
+          report.provisionalTotal === null
+            ? 'Todavía no hay notas en este período.'
+            : 'Hay notas registradas; la del período todavía no está.',
         inProgress: true,
       };
     return {
@@ -103,25 +111,57 @@ export function periodGrade(report: StudentReport, useProfileGrade: boolean): Pe
       inProgress: profile.provisional,
     };
   }
-  if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
-    return accumulated(
-      report.directEvaluation.accumulated,
-      report.directEvaluation.total === null,
-      'Captura directa del período',
-    );
-  }
   return accumulated(report.provisionalTotal, report.total === null, 'Plan del período con extra');
 }
 
 /** Devuelve el valor numérico 0–100 coherente con `periodGrade`, o null si está pendiente. */
 export function numericPeriodScore(report: StudentReport, useProfileGrade: boolean): number | null {
-  useProfileGrade = report.profileApplies ?? useProfileGrade;
-  if (report.parts?.length) return report.provisionalTotal;
-  if (useProfileGrade && report.profileGrade) return report.profileGrade.score;
-  if (report.directEvaluationMode === 'exclusive' && report.directEvaluation) {
-    return report.directEvaluation.accumulated;
-  }
+  const source = gradeSource(report, useProfileGrade);
+  if (source === 'profile') return report.profileGrade!.score;
+  if (source === 'direct') return report.directEvaluation?.accumulated ?? null;
   return report.provisionalTotal;
+}
+
+/**
+ * En los niveles sin nota numérica, el resultado se dice con palabras: Logrado, En proceso, Iniciado.
+ * Las cuatro partes y el cuadro directo son puntos, así que conservan sus cifras.
+ */
+export const gradedInWords = (report: StudentReport, useProfileGrade: boolean) =>
+  Boolean(report.profileGrade?.qualitative) && gradeSource(report, useProfileGrade) === 'profile';
+
+/**
+ * La nota del período como quedó: con la recuperación si la hubo, y diciendo cuál era antes. Con
+ * `words`, un nivel cualitativo se dice sin su número, como corresponde ante la familia.
+ */
+export function settledGrade(
+  report: StudentReport,
+  useProfileGrade: boolean,
+  { words = false } = {},
+): PeriodGradeSummary {
+  const grade = periodGrade(report, useProfileGrade);
+  const onlyWords = words && gradedInWords(report, useProfileGrade);
+  const { recovery, profileGrade: profile } = report;
+  if (recovery) {
+    const before = numericPeriodScore(report, useProfileGrade)!;
+    const applies = gradeSource(report, useProfileGrade) === 'profile';
+    return {
+      value: applies ? recovery.label : `${formatNumber(recovery.score)} / 100`,
+      detail: onlyWords
+        ? recovery.label === profile!.label
+          ? 'Con recuperación'
+          : `Antes de recuperar, ${profile!.label}`
+        : `${applies ? `${formatNumber(recovery.score)} / 100; antes` : 'Antes'} de recuperar, ${formatNumber(before)}`,
+      inProgress: false,
+    };
+  }
+  return onlyWords && profile!.score !== null
+    ? {
+        ...grade,
+        detail: grade.inProgress
+          ? 'Provisional: falta evaluar'
+          : Object.values(LEVEL_NAMES).join(' · '),
+      }
+    : grade;
 }
 
 /**
@@ -202,10 +242,13 @@ export function gradedActivities(grades: StudentReport['grades']): GradedActivit
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
 }
 
-/** Actividades sin nota registrada, las más recientes primero. */
+/**
+ * Actividades que le faltan al estudiante, las más recientes primero. Las que el docente todavía no
+ * ha calificado a nadie no son un pendiente suyo.
+ */
 export function pendingActivities(grades: StudentReport['grades']): GradedActivity[] {
   return grades
-    .filter((grade) => grade.score === null && grade.included)
+    .filter((grade) => grade.score === null && grade.included && grade.gradedInCourse !== false)
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'es'));
 }
 
@@ -234,39 +277,30 @@ export function completionPercent(report: StudentReport): number | null {
   return round2((done / included.length) * 100);
 }
 
-/** Porcentajes 0–100 de participación, comportamiento y disciplina para un reporte. */
+/**
+ * Porcentajes 0–100 de participación, comportamiento y disciplina, sobre las clases valoradas. Sin
+ * ninguna valoración el resultado es `null`: no evaluar no es un cero.
+ */
 export function dailyDimensionPercentages(report: StudentReport): {
   participation: number | null;
   behavior: number | null;
   discipline: number | null;
 } {
-  const dailyCat = report.categories.find((cat) => cat.key === 'participation');
+  const observed = report.categories.find((cat) => cat.key === 'participation')?.dailyObserved;
+  // Comportamiento y disciplina son un solo aspecto cuando el plan reparte la valoración diaria.
+  if (observed) return { ...observed, discipline: null };
   const max = report.plan.categories.find((cat) => cat.key === 'participation')?.dailyMax ?? 10;
-  if (dailyCat?.dailyBreakdown) {
-    const pct = (earned: number, possible: number) =>
-      possible > 0 ? round2((earned / possible) * 100) : null;
-    return {
-      participation: pct(
-        dailyCat.dailyBreakdown.participation.rawEarned,
-        dailyCat.dailyBreakdown.participation.rawPossible,
-      ),
-      behavior: pct(
-        dailyCat.dailyBreakdown.behavior.rawEarned,
-        dailyCat.dailyBreakdown.behavior.rawPossible,
-      ),
-      discipline: pct(
-        dailyCat.dailyBreakdown.discipline.rawEarned,
-        dailyCat.dailyBreakdown.discipline.rawPossible,
-      ),
-    };
-  }
-  const taught = report.timeline.filter((entry) => entry.sessionStatus === 'impartida');
   const avgPct = (key: 'participation' | 'behavior' | 'discipline') => {
-    const vals = taught
-      .map((entry) => entry[key])
-      .filter((value): value is number => value !== null);
-    if (!vals.length || max <= 0) return null;
-    return round2((vals.reduce((sum, item) => sum + item, 0) / vals.length / max) * 100);
+    const counted = report.timeline.filter(
+      (entry) =>
+        entry.sessionStatus === 'impartida' && entry[key] !== null && !entry.skipped?.includes(key),
+    );
+    // El cero de una ausencia solo cuenta junto a alguna valoración del docente.
+    const assessed = counted.some((entry) => entry.status !== 'A' && entry.status !== 'E');
+    if (!assessed || max <= 0) return null;
+    return round2(
+      (counted.reduce((sum, entry) => sum + entry[key]!, 0) / counted.length / max) * 100,
+    );
   };
   return {
     participation: avgPct('participation'),
@@ -346,6 +380,9 @@ export interface StudentRiskAssessment {
 /**
  * Diagnóstico explicable de alerta temprana basado en reglas transparentes:
  * rendimiento vs. nota mínima, asistencia, tardanzas, pendientes y evolución.
+ *
+ * El rendimiento es el del período ya recuperado. Cuando el año terminó (`outcome`), la situación
+ * general es la final: lo que faltó en un período deja de reclamarse a quien ya fue promovido.
  */
 export function studentRiskAssessment(
   report: StudentReport,
@@ -353,14 +390,20 @@ export function studentRiskAssessment(
     passingScore?: number;
     useProfileGrade: boolean;
     previousPeriodScore?: number | null;
+    outcome?: YearOutcome | null;
   },
 ): StudentRiskAssessment {
+  const { useProfileGrade, outcome, previousPeriodScore = null } = options;
   const passingScore = options.passingScore ?? 70;
+  const words = gradedInWords(report, useProfileGrade);
+  const { recovery } = report;
   // Con el período en curso los puntos acumulados no son la nota: no se comparan con el mínimo.
-  const score = closedPeriodScore(report, options.useProfileGrade);
-  const accumulatedScore = numericPeriodScore(report, options.useProfileGrade);
+  const score = recovery?.score ?? closedPeriodScore(report, useProfileGrade);
+  const accumulatedScore = numericPeriodScore(report, useProfileGrade);
   const attendance = report.attendance.percent;
   const pending = pendingActivities(report.grades);
+  const evaluatedCount =
+    pending.length + report.grades.filter((item) => item.included && item.score !== null).length;
   const daily = dailyDimensionPercentages(report);
 
   let level: StudentRiskLevel = 'en_ruta';
@@ -377,103 +420,169 @@ export function studentRiskAssessment(
   const strengths: string[] = [];
   const focusAreas: string[] = [];
 
-  if (score !== null) {
-    if (score < passingScore) {
+  if (recovery && accumulatedScore !== null) {
+    const improved = words
+      ? levelCode(recovery.score) !== levelCode(accumulatedScore)
+      : accumulatedScore < passingScore && recovery.score >= passingScore;
+    const [from, to] = words
+      ? [`«${report.profileGrade!.label}»`, `«${recovery.label}»`]
+      : [formatNumber(accumulatedScore), formatNumber(recovery.score)];
+    if (improved) strengths.push(`Recuperó el período: pasó de ${from} a ${to}.`);
+  }
+
+  if (outcome) {
+    if (!outcome.promoted) elevate('apoyo_prioritario');
+    if (words) {
+      // Donde nadie repite, terminar promovido no quita que le haga falta acompañamiento.
+      const code = levelCode(outcome.score);
+      if (code !== 'L') elevate(code === 'I' ? 'apoyo_prioritario' : 'atencion');
+    } else if (outcome.score < passingScore) {
+      reasons.push(
+        `Nota final (${formatNumber(outcome.score)} / 100) por debajo del mínimo aprobatorio (${formatNumber(passingScore)}).`,
+      );
+    }
+    if (outcome.nextExam) focusAreas.push(`Preparar el examen ${outcome.nextExam}.`);
+  } else {
+    if (score !== null && words) {
+      const code = levelCode(score);
+      if (code === 'L') {
+        strengths.push('Logró los aprendizajes esperados del período.');
+      } else {
+        elevate(code === 'I' ? 'apoyo_prioritario' : 'atencion');
+        reasons.push(
+          `${code === 'I' ? 'Está iniciando' : 'Está en proceso de lograr'} los aprendizajes esperados del período.`,
+        );
+      }
+    } else if (score !== null && score < passingScore) {
       elevate('apoyo_prioritario');
       reasons.push(
         `Rendimiento actual (${formatNumber(score)} / 100) por debajo del mínimo aprobatorio (${formatNumber(passingScore)}).`,
       );
       focusAreas.push(`Alcanzar el mínimo aprobatorio de ${formatNumber(passingScore)} puntos.`);
-    } else if (score < passingScore + 5) {
+    } else if (score !== null && score < passingScore + 5) {
       elevate('atencion');
       reasons.push(
         `Rendimiento en zona límite (${formatNumber(score)} / 100, cerca del mínimo ${formatNumber(passingScore)}).`,
       );
     }
-  }
-  // Llegar a 85 puntos ya es sobresaliente aunque el período siga abierto.
-  if (accumulatedScore !== null && accumulatedScore >= 85) {
-    strengths.push(`Desempeño académico sobresaliente (${formatNumber(accumulatedScore)} / 100).`);
-  }
 
-  if (attendance !== null) {
-    if (attendance < 80) {
+    // Falta evaluar, pero un promedio bajo de lo que ya se evaluó no es ir «en ruta».
+    const soFar =
+      score === null &&
+      accumulatedScore !== null &&
+      gradeSource(report, useProfileGrade) === 'profile' &&
+      averagesEvaluated(report.profileGrade!.method)
+        ? accumulatedScore
+        : null;
+    if (soFar !== null && (words ? levelCode(soFar) !== 'L' : soFar < passingScore)) {
+      elevate('atencion');
+      reasons.push(
+        words
+          ? `En lo evaluado hasta ahora va en «${LEVEL_NAMES[levelCode(soFar)]}».`
+          : `Lo evaluado hasta ahora promedia ${formatNumber(soFar)} / 100.`,
+      );
+    }
+
+    if (attendance !== null && attendance < 80) {
       elevate('apoyo_prioritario');
       reasons.push(
         `Asistencia crítica (${formatNumber(attendance)} %; umbral mínimo recomendado 80 %).`,
       );
       focusAreas.push('Regularizar la asistencia a clases impartidas.');
-    } else if (attendance < 85) {
+    } else if (attendance !== null && attendance < 85) {
       elevate('atencion');
       reasons.push(`Asistencia en seguimiento (${formatNumber(attendance)} %).`);
       focusAreas.push('Mejorar la constancia en asistencia.');
-    } else if (attendance >= 92) {
-      strengths.push(`Asistencia constante (${formatNumber(attendance)} %).`);
+    }
+
+    if (report.attendance.late >= 3) {
+      elevate('atencion');
+      reasons.push(
+        `${report.attendance.late} tardanzas registradas (cada 3 tardanzas equivalen a 1 ausencia).`,
+      );
+      focusAreas.push('Reforzar la puntualidad al inicio de la jornada.');
+    }
+
+    if (score !== null && previousPeriodScore !== null) {
+      if (
+        words &&
+        score < previousPeriodScore &&
+        levelCode(score) !== levelCode(previousPeriodScore)
+      ) {
+        elevate('atencion');
+        reasons.push('Bajó de nivel respecto al período anterior.');
+      } else if (!words && previousPeriodScore - score >= 10) {
+        elevate('atencion');
+        reasons.push(
+          `Descenso de ${formatNumber(previousPeriodScore - score)} puntos respecto al período anterior.`,
+        );
+      }
+    }
+
+    if (pending.length >= 3 || (evaluatedCount >= 4 && pending.length / evaluatedCount >= 0.35)) {
+      elevate('atencion');
+      reasons.push(`${pending.length} actividades pendientes de calificación o entrega.`);
+      const titles = pending
+        .slice(0, 3)
+        .map((item) => item.title)
+        .join(', ');
+      focusAreas.push(`Completar actividades pendientes: ${titles}.`);
     }
   }
 
-  if (report.attendance.late >= 3) {
-    elevate('atencion');
-    reasons.push(
-      `${report.attendance.late} tardanzas registradas (cada 3 tardanzas equivalen a 1 ausencia).`,
-    );
-    focusAreas.push('Reforzar la puntualidad al inicio de la jornada.');
+  // Llegar a 85 puntos ya es sobresaliente aunque el período siga abierto.
+  if (!words && accumulatedScore !== null && accumulatedScore >= 85) {
+    strengths.push(`Desempeño académico sobresaliente (${formatNumber(accumulatedScore)} / 100).`);
   }
-
-  if (
-    score !== null &&
-    options.previousPeriodScore !== null &&
-    options.previousPeriodScore !== undefined &&
-    options.previousPeriodScore - score >= 10
-  ) {
-    elevate('atencion');
-    reasons.push(
-      `Descenso de ${formatNumber(options.previousPeriodScore - score)} puntos respecto al período anterior.`,
-    );
+  if (attendance !== null && attendance >= 92) {
+    strengths.push(`Asistencia constante (${formatNumber(attendance)} %).`);
   }
-
-  const includedCount = report.grades.filter((item) => item.included).length;
-  if (pending.length >= 3 || (includedCount >= 4 && pending.length / includedCount >= 0.35)) {
-    elevate('atencion');
-    reasons.push(`${pending.length} actividades pendientes de calificación o entrega.`);
-    const titles = pending
-      .slice(0, 3)
-      .map((item) => item.title)
-      .join(', ');
-    focusAreas.push(`Completar actividades pendientes: ${titles}.`);
-  } else if (includedCount >= 3 && pending.length === 0) {
+  if (evaluatedCount >= 3 && pending.length === 0) {
     strengths.push('Cumplimiento completo de las actividades del período.');
   }
 
   for (const comp of report.competencies) {
     if (comp.percentage === null) continue;
-    if (comp.percentage >= 85 && strengths.length < 5) {
-      strengths.push(`${comp.label} (${formatNumber(comp.percentage)} %).`);
-    } else if (comp.percentage < passingScore && focusAreas.length < 6) {
-      focusAreas.push(`Reforzar ${comp.label} (${formatNumber(comp.percentage)} %).`);
+    const code = levelCode(comp.percentage);
+    const mastery = words ? LEVEL_NAMES[code].toLowerCase() : `${formatNumber(comp.percentage)} %`;
+    const achieved = words ? code === 'L' : comp.percentage >= 85;
+    if (achieved && strengths.length < 5) {
+      strengths.push(`${comp.label} (${mastery}).`);
+    } else if ((words ? code !== 'L' : comp.percentage < passingScore) && focusAreas.length < 6) {
+      focusAreas.push(`Reforzar ${comp.label} (${mastery}).`);
     }
   }
 
+  const share = (value: number) => (words ? '' : ` (${formatNumber(value)} %)`);
   if (daily.behavior !== null && daily.behavior >= 88 && strengths.length < 5) {
-    strengths.push(`Comportamiento positivo en aula (${formatNumber(daily.behavior)} %).`);
+    strengths.push(`Comportamiento positivo en aula${share(daily.behavior)}.`);
   }
   if (daily.participation !== null && daily.participation >= 85 && strengths.length < 5) {
-    strengths.push(`Participación activa en clase (${formatNumber(daily.participation)} %).`);
+    strengths.push(`Participación activa en clase${share(daily.participation)}.`);
   }
   if (daily.participation !== null && daily.participation < 60 && focusAreas.length < 6) {
     focusAreas.push('Fomentar mayor participación oral y práctica en clase.');
   }
 
   const meta = RISK_LEVEL_META[level];
+  const yearResult =
+    outcome &&
+    (words
+      ? `Nivel final del año: ${outcome.label}.${level === 'en_ruta' ? '' : ' Necesita acompañamiento.'}`
+      : `Nota final del año: ${formatNumber(outcome.score)}.`);
   return {
     level,
-    label: meta.label,
-    summary: meta.description,
+    label: outcome?.statusLabel ?? meta.label,
+    summary: yearResult || meta.description,
     reasons,
     strengths: strengths.slice(0, 5),
     focusAreas: focusAreas.slice(0, 6),
   };
 }
+
+/** Ante la familia, «Apoyo prioritario» se dice «Requiere apoyo conjunto»; lo demás no cambia. */
+export const familyRiskLabel = (risk: StudentRiskAssessment) =>
+  risk.label === RISK_LEVEL_META.apoyo_prioritario.label ? 'Requiere apoyo conjunto' : risk.label;
 
 /** Filtra las notas de seguimiento según el público que consulta o imprime el reporte. */
 export function filterFollowupsForAudience(

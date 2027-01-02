@@ -34,6 +34,9 @@ export const shortDate = (value: string) => {
 export const issuedNow = () => `Emitido: ${formatReportTimestamp().replace(/ \(.*\)$/, '')}`;
 
 /** Lo que Helvetica sabe escribir (Windows-1252). Con otro signo, pdf-lib se niega a dibujar. */
+/** Nota al pie de las tablas que marcan con † un período recuperado. */
+export const RECOVERED_NOTE =
+  '† Con recuperación. La nota de antes está en la sábana anual y en la ficha del estudiante.';
 const PRINTABLE = /[\x20-\x7E\xA0-\xFF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
 const REPLACEMENTS: Record<string, string> = { '→': '->', '←': '<-', '≥': '>=', '≤': '<=' };
 
@@ -124,20 +127,20 @@ export function drawHeader(
     color: C_INK,
   });
   let ry = y + 3;
-  for (const line of rightLines) {
-    const fitted = fitText(line, regular, 8.2, contentWidth * 0.36);
-    const w = regular.widthOfTextAtSize(fitted, 8.2);
-    page.drawText(fitted, { x: width - M - w, y: ry, size: 8.2, font: regular, color: C_MUTED });
+  // Un nombre largo pasa a otra línea: en algún documento es el único sitio donde aparece.
+  for (const line of rightLines.flatMap((text) =>
+    wrapText(text, regular, 8.2, contentWidth * 0.36, 2),
+  )) {
+    const w = regular.widthOfTextAtSize(line, 8.2);
+    page.drawText(line, { x: width - M - w, y: ry, size: 8.2, font: regular, color: C_MUTED });
     ry -= 11;
   }
+  // Una asignatura larga pasa a la segunda línea; la columna derecha ya deja ese espacio.
   y -= 13;
-  page.drawText(fitText(subtitle, regular, 8.5, contentWidth * 0.66), {
-    x: M,
-    y,
-    size: 8.5,
-    font: regular,
-    color: C_MUTED,
-  });
+  for (const [index, line] of wrapText(subtitle, regular, 8.5, contentWidth * 0.62, 2).entries()) {
+    y -= index * 11;
+    page.drawText(line, { x: M, y, size: 8.5, font: regular, color: C_MUTED });
+  }
   const lineY = Math.min(y - 10, ry - 2);
   page.drawLine({
     start: { x: M, y: lineY },

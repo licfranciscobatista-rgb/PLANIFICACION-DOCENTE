@@ -109,6 +109,7 @@ export default function RecoveryPanel({
         attendancePercent: row.attendancePercent,
         profile,
         educationLevel: remote.data!.course.educationLevel,
+        gradeLevel: remote.data!.course.gradeLevel,
       });
     });
     return { ...remote.data, rows };
@@ -387,12 +388,14 @@ export default function RecoveryPanel({
                                   }
                                   title={
                                     cell.inProgress
-                                      ? `${cell.period} sigue en curso: suma parcial, todavía no es la nota del período`
+                                      ? `${cell.period} sigue en curso: todavía no tiene la nota del período`
                                       : `Nota original de ${cell.period}`
                                   }
                                 >
                                   {cell.original === null
-                                    ? '—'
+                                    ? cell.inProgress
+                                      ? 'En curso'
+                                      : '—'
                                     : cell.inProgress
                                       ? `${fmt.format(cell.original)}, en curso`
                                       : liveSummary.qualitativeOnly
@@ -466,16 +469,25 @@ export default function RecoveryPanel({
                               {row.annualProvisional && (
                                 <small className="muted">provisional</small>
                               )}
-                              {!liveSummary.qualitativeOnly && row.competencyFinals?.length > 0 && (
-                                <small className="muted" title="Nota final de cada competencia">
-                                  {row.competencyFinals
-                                    .map(
-                                      (item) =>
-                                        `${item.label} ${item.score === null ? '—' : fmt.format(item.score)}`,
-                                    )
-                                    .join(', ')}
-                                </small>
-                              )}
+                              {!liveSummary.qualitativeOnly &&
+                                row.competencyFinals.length > 0 &&
+                                (row.competencyFinals.some((item) => item.score !== null) ? (
+                                  <small className="muted" title="Nota final de cada competencia">
+                                    {row.competencyFinals
+                                      .map(
+                                        (item) =>
+                                          `${item.label} ${item.score === null ? '—' : fmt.format(item.score)}`,
+                                      )
+                                      .join(', ')}
+                                  </small>
+                                ) : (
+                                  <small
+                                    className="muted"
+                                    title="Algún período se calificó con las cuatro partes o con el cuadro directo, que no separan competencias."
+                                  >
+                                    promedio de los períodos
+                                  </small>
+                                ))}
                             </div>
                           )}
                         </td>

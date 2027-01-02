@@ -29,6 +29,8 @@ export interface ProfileGrade {
   provisional: boolean;
   label: string;
   passing: boolean | null;
+  /** El nivel se informa con palabras (Logrado, En proceso, Iniciado), sin nota numérica. */
+  qualitative?: true;
   competencies?: ProfileCompetencyGrade[];
   specificCompetencies?: SpecificCompetencyGrade[];
   /** Counted activities of the period that are not assigned to any specific competency yet. */
@@ -221,6 +223,27 @@ export const MINERD_PRIMARIA_DESEMPENO_BANDS = [
   { min: 77, label: 'Logrado' },
 ] as const;
 
+export type LevelCode = 'L' | 'P' | 'I';
+export const LEVEL_NAMES: Record<LevelCode, string> = {
+  L: 'Logrado',
+  P: 'En proceso',
+  I: 'Iniciado',
+};
+export const levelCode = (score: number): LevelCode =>
+  score >= 80 ? 'L' : score >= 50 ? 'P' : 'I';
+
+/** Las competencias que forman la nota, con la clave que las une entre un período y otro. */
+export const gradedCompetencies = (
+  grade: Pick<ProfileGrade, 'competencies' | 'specificCompetencies'> | undefined,
+): { key: string; label: string; score: number | null }[] =>
+  grade?.specificCompetencies?.length
+    ? grade.specificCompetencies.map((item) => ({
+        key: (item.code || item.label).trim().toUpperCase(),
+        label: item.code || item.label,
+        score: item.score,
+      }))
+    : (grade?.competencies ?? []).map(({ key, label, score }) => ({ key, label, score }));
+
 /** Expresses a 0–100 grade with the profile's scale. */
 export function scaleLabel(
   scale: EvaluationProfileConfig['scale'],
@@ -229,8 +252,8 @@ export function scaleLabel(
   if (score === null) return { label: 'Pendiente', passing: null };
   const passing = score >= scale.passingScore;
   if (scale.type === 'minerd_lpi') {
-    const label = score >= 80 ? 'L · Logrado' : score >= 50 ? 'P · En proceso' : 'I · Iniciado';
-    return { label, passing };
+    const code = levelCode(score);
+    return { label: `${code} · ${LEVEL_NAMES[code]}`, passing };
   }
   if (scale.type === 'minerd_desempeno') {
     const bands =
@@ -288,6 +311,7 @@ export function profileGrade(
     score,
     provisional,
     ...scaleLabel(config.scale, score),
+    ...(config.scale.type === 'minerd_lpi' ? { qualitative: true as const } : {}),
     ...(competencies ? { competencies } : {}),
     ...(specific
       ? { specificCompetencies: specific.grades, unassignedActivities: specific.unassigned }
@@ -301,20 +325,51 @@ export function profileChangesGrade(config: EvaluationProfileConfig): boolean {
 }
 
 /**
+ * De dónde sale la nota del período. Manda la primera que exista: las cuatro partes del libro
+ * oficial, el cuadro directo del período, el perfil del curso y, por último, el plan por categorías.
+ * Con las partes o el cuadro, lo que diga el perfil sobre las actividades solo explica.
+ */
+export type GradeSource = 'parts' | 'direct' | 'profile' | 'plan';
+export function gradeSource(
+  report: Pick<StudentReport, 'parts' | 'directEvaluationMode' | 'profileApplies' | 'profileGrade'>,
+  useProfileGrade: boolean,
+): GradeSource {
+  if (report.parts?.length) return 'parts';
+  if (report.directEvaluationMode === 'exclusive') return 'direct';
+  return (report.profileApplies ?? useProfileGrade) && report.profileGrade ? 'profile' : 'plan';
+}
+
+interface GradeRow {
+  weightedTotal: number | null;
+  finalized: boolean;
+  parts?: unknown[];
+  profileGrade?: Pick<ProfileGrade, 'method' | 'score' | 'provisional'> | null;
+}
+/** La misma regla en una fila del libro. Las del cuadro directo llegan sin perfil. */
+export const ledgerProfileGrade = <Row extends GradeRow>(row: Row): Row['profileGrade'] =>
+  row.parts?.length ? undefined : row.profileGrade;
+/** La nota del período de esa fila y si ya no falta nada por calificar. */
+export function ledgerGrade(row: GradeRow): { score: number | null; complete: boolean } {
+  const grade = ledgerProfileGrade(row);
+  return grade
+    ? { score: grade.score, complete: grade.score !== null && !grade.provisional }
+    : { score: row.weightedTotal, complete: row.finalized };
+}
+
+/** Por competencias, la nota promedia lo evaluado; las demás suman puntos hasta completarse. */
+export const averagesEvaluated = (method: ProfileGradeMethod) =>
+  method === 'specific_competencies' || method === 'by_competency';
+
+/**
  * The period grade to compare with the passing score, or null while it is only a partial sum.
  * Category and point totals grow as activities are graded, so before the period is complete a
  * low total means "not graded yet", not "failing". Competency grades average what was already
  * assessed, so they can be compared at any time.
  */
-export function comparablePeriodScore(row: {
-  weightedTotal: number | null;
-  finalized: boolean;
-  profileGrade?: Pick<ProfileGrade, 'method' | 'score' | 'provisional'> | null;
-}): number | null {
-  const grade = row.profileGrade;
+export function comparablePeriodScore(row: GradeRow): number | null {
+  const grade = ledgerProfileGrade(row);
   if (grade) {
-    if (grade.method === 'specific_competencies' || grade.method === 'by_competency')
-      return grade.score;
+    if (averagesEvaluated(grade.method)) return grade.score;
     return grade.provisional ? null : grade.score;
   }
   return row.finalized ? row.weightedTotal : null;

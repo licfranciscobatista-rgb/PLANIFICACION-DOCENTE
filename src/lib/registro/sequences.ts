@@ -11,6 +11,7 @@ import {
   type SequencePlan,
 } from '../model';
 import { plan, requireDate } from '../engine';
+import { isDirectInstrument } from '../evaluation-readiness';
 import { json, str } from '../values';
 import { normalizedPlan, parse, uid, sequenceSchema } from './shared';
 import type { RegistroService } from '../service';
@@ -132,7 +133,7 @@ export async function courseSequencePlans(
         ? json<RubricCriterion[]>(row.rubric, []).length > 0 &&
           json<ActivityIndicatorPoint[]>(row.indicator_points, []).length > 0
         : row.scoring_mode === 'points'
-          ? str(row.instrument).trim() === 'Puntaje directo' || Boolean(row.activity_configured)
+          ? isDirectInstrument(str(row.instrument)) || Boolean(row.activity_configured)
           : json<RubricCriterion[]>(row.rubric, []).length > 0 && Boolean(row.activity_configured);
     const future = slots.filter((slot) => str(slot.date) > to && str(slot.date) > today);
     const recoverySlot = missedSessions

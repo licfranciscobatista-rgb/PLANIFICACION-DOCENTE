@@ -141,7 +141,7 @@ test('captura rápida, sin preparar la actividad', async ({ page }) => {
   await page.getByLabel('Luis Dos, Exposición oral').fill('0');
   await guardar(
     page,
-    'quick-grade-save',
+    'quick-grade-cells',
     page.getByRole('button', { name: 'Guardar notas' }).first(),
   );
   await recargar(page);

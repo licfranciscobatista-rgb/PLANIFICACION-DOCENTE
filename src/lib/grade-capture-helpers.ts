@@ -1,6 +1,6 @@
 import { csvCell } from './csv';
 import type { TeacherLedgerSummary } from './model';
-import { comparablePeriodScore } from './profile-grade';
+import { comparablePeriodScore, ledgerGrade, ledgerProfileGrade } from './profile-grade';
 import { parseScore, round2 } from './rounding';
 
 export type LpiCode = 'L' | 'P' | 'I';
@@ -107,11 +107,12 @@ export function buildLedgerCsv(
       if (!hasAny) return '';
       return round2(scores.reduce((sum, score) => sum + (score?.points ?? 0), 0));
     });
-    const effectiveScore = row.profileGrade?.score ?? row.weightedTotal;
+    const { score, complete } = ledgerGrade(row);
+    const profile = ledgerProfileGrade(row);
     // A partial sum while the period runs is not compared with the passing score.
     const comparable = comparablePeriodScore(row);
     const situation =
-      effectiveScore === null
+      score === null
         ? 'Pendiente'
         : comparable === null
           ? 'En proceso'
@@ -125,11 +126,9 @@ export function buildLedgerCsv(
       ...groupScores,
       row.bonusPoints,
       row.weightedTotal ?? '',
-      row.profileGrade?.score === null || row.profileGrade === undefined
-        ? ''
-        : row.profileGrade.label,
+      profile && profile.score !== null ? profile.label : '',
       situation,
-      row.finalized ? 'Completo' : 'En proceso',
+      complete ? 'Completo' : 'En proceso',
     ];
     lines.push(line.map(csvCell).join(','));
   }

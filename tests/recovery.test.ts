@@ -82,6 +82,50 @@ test('calcula RP, CF, Completivo (50/50), Extraordinario (30/70) y alerta de asi
   assert.equal(priRow.status, 'aplazado');
 });
 
+test('la CF cuenta también los períodos calificados sin separar competencias', () => {
+  const year = (withoutCompetencies: readonly ('P1' | 'P2' | 'P3' | 'P4')[]) =>
+    computeAnnualStudentRow({
+      student: { id: 's1', number: 1, name: 'Ana', active: true },
+      periodScores: { P1: 60, P2: 90, P3: 90, P4: 90 },
+      recovery: { ...emptyRecoveryRecord('s1'), rp1: 50 },
+      attendancePercent: 95,
+      profile: defaultProfileForLevel('secundaria_c1'),
+      educationLevel: 'secundaria_c1',
+      periodCompetencies: Object.fromEntries(
+        (['P1', 'P2', 'P3', 'P4'] as const)
+          .filter((period) => !withoutCompetencies.includes(period))
+          .map((period) => [
+            period,
+            // Dos competencias que promedian la nota del período.
+            [-5, 5].map((shift, index) => ({
+              key: `C${index + 1}`,
+              label: `C${index + 1}`,
+              score: (period === 'P1' ? 60 : 90) + shift,
+            })),
+          ]),
+      ),
+    });
+  // Todo por competencias: cada PC promedia sus cuatro períodos y la CF promedia las PC.
+  const complete = year([]);
+  assert.deepEqual(
+    complete.competencyFinals.map((item) => item.score),
+    [83.13, 91.88],
+  );
+  assert.equal(complete.annualAverage, 87.51);
+  // P1 salió de las cuatro partes o del cuadro directo: recuperado vale 80 y también cuenta.
+  const mixed = year(['P1']);
+  assert.equal(mixed.periods[0]!.effective, 80);
+  assert.equal(mixed.annualAverage, 87.5);
+  assert.deepEqual(
+    mixed.competencyFinals.map((item) => item.score),
+    [null, null],
+    'sin P1 no hay nota final de cada competencia',
+  );
+  // Y al revés: con un solo período por competencias, los otros tres no desaparecen.
+  assert.equal(year(['P2', 'P3', 'P4']).annualAverage, 87.5);
+  assert.equal(year(['P1', 'P2', 'P3', 'P4']).annualAverage, 87.5);
+});
+
 test('un período en curso no pide RP ni baja la CF hasta completarse', () => {
   const secProfile = defaultProfileForLevel('secundaria_c1');
   const student = { id: 's1', number: 1, name: 'Ana', active: true };

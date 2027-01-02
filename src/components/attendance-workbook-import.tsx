@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { AttendanceImportPreview, AttendanceImportReceipt, Course } from '@/lib/model';
 import { useRemote } from '@/lib/client';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 type Candidate = {
   name: string;
@@ -570,7 +570,12 @@ export function AttendanceWorkbookImportPanel({
                   />
                   Reemplazar las marcas existentes que contradicen el Excel ({conflicts.length})
                 </label>
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Marcas que contradicen los datos guardados"
+                >
                   <table className="data-table">
                     <thead>
                       <tr>
@@ -628,11 +633,16 @@ export function AttendanceWorkbookImportPanel({
                 <summary>
                   <strong>Filas que requieren revisión</strong>
                   <span>
-                    {preview.fileSummary.blockedRows} bloqueadas, {preview.fileSummary.reviewRows}{' '}
-                    avisos
+                    {plural(preview.fileSummary.blockedRows, 'bloqueada')},{' '}
+                    {plural(preview.fileSummary.reviewRows, 'aviso')}
                   </span>
                 </summary>
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Filas que requieren revisión"
+                >
                   <table className="data-table">
                     <thead>
                       <tr>

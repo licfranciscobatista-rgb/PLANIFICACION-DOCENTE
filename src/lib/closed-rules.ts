@@ -1,6 +1,6 @@
 import type { DBAdapter } from './db';
 import type { EvaluationProfileConfig } from './evaluation-profile';
-import type { EvaluationPlan, PeriodSheetPlan } from './model';
+import { AppError, type EvaluationPlan, type PeriodSheetPlan } from './model';
 
 /**
  * Reglas con las que se cerró un período de un curso. El plan, el cuadro directo y la escala de la
@@ -80,4 +80,34 @@ export async function releaseRules(
     'DELETE FROM course_closed_rules WHERE owner_id=$1 AND course_id=$2 AND NOT period=ANY($3::text[]) AND NOT inherited',
     [owner, courseId, stillClosed],
   );
+}
+
+/** Rechaza los cambios en un curso archivado o en un período cerrado. */
+export async function assertCourseOpen(
+  tx: DBAdapter,
+  ownerId: string,
+  courseId: string,
+  period?: string | null,
+) {
+  const row = (
+    await tx.query<{ archived: boolean; closed_periods: string[] }>(
+      'SELECT COALESCE(archived,false) AS archived, COALESCE(closed_periods, ARRAY[]::text[]) AS closed_periods FROM courses WHERE owner_id=$1 AND id=$2',
+      [ownerId, courseId],
+    )
+  ).rows[0];
+  if (!row) return;
+  if (row.archived) {
+    throw new AppError(
+      409,
+      'Este curso está culminado/archivado en modo solo lectura (COURSE_LOCKED). Restáuralo desde Ajustes avanzados para editarlo.',
+      'COURSE_LOCKED',
+    );
+  }
+  if (period && (row.closed_periods.includes('ANUAL') || row.closed_periods.includes(period))) {
+    throw new AppError(
+      409,
+      `El período ${period} está cerrado en solo lectura (PERIOD_LOCKED). Reábrelo desde Ajustes avanzados si necesitas corregirlo.`,
+      'PERIOD_LOCKED',
+    );
+  }
 }

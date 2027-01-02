@@ -1,4 +1,5 @@
 import { failure } from '../../src/lib/api-response';
+import { getQuickGradeSheet } from '../../src/lib/quick-grades';
 import type { RegistroService } from '../../src/lib/service';
 
 /** Estado de la red entre la pantalla y el servidor. */
@@ -112,6 +113,8 @@ function write(
   if (action === 'attendance') return service.saveAttendance(owner, input);
   if (action === 'daily-assessment') return service.saveDailyAssessment(owner, input);
   if (action === 'grades') return service.saveGrades(owner, input);
+  if (action === 'quick-grade-cells') return service.saveQuickGradeCells(owner, input);
+  if (action === 'period-sheet-cells') return service.savePeriodSheetCells(owner, input);
   throw new Error(`Acción sin simular: ${action}`);
 }
 function read(service: RegistroService, owner: string, query: URLSearchParams) {
@@ -124,5 +127,8 @@ function read(service: RegistroService, owner: string, query: URLSearchParams) {
       Number(query.get('block')),
     );
   if (action === 'grades') return service.grades(owner, query.get('activityId')!);
+  const [courseId, period] = [query.get('courseId')!, query.get('period')!];
+  if (action === 'quick-grades') return getQuickGradeSheet(service.db, owner, courseId, period);
+  if (action === 'period-sheet') return service.periodSheet(owner, period, courseId);
   throw new Error(`Consulta sin simular: ${action}`);
 }

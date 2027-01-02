@@ -1,14 +1,16 @@
 'use client';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { ApiError, apiGet, apiPost, currentYear, forgetSeen } from './client';
-import type { AttendanceView, GradesView } from './model';
+import { ApiError, apiGet, apiPost, currentYear, forgetSeen, viewPath } from './client';
+import { changeSeen, forgetOfflineCopy } from './offline-copy';
 import {
   Outbox,
   SendError,
   differences,
   storageKeys,
+  withOwnChanges,
   type CaptureAction,
   type CaptureInput,
+  type CaptureView,
   type Difference,
   type OutboxState,
   type OwnChange,
@@ -42,6 +44,24 @@ function worthRetrying(error: unknown) {
   );
 }
 type Entry = Pick<PendingSave, 'action' | 'input' | 'target' | 'label' | 'year'>;
+/** La consulta que muestra la clase o actividad que modifica un guardado. */
+function viewOf({
+  action,
+  input,
+}: Pick<Entry, 'action' | 'input'>): [string, Record<string, string | number>] {
+  const course = { courseId: String(input.courseId) };
+  const period = String(input.period);
+  switch (action) {
+    case 'grades':
+      return ['grades', { activityId: String(input.activityId) }];
+    case 'quick-grade-cells':
+      return ['quick-grades', { ...course, period }];
+    case 'period-sheet-cells':
+      return ['period-sheet', { ...course, period }];
+    default:
+      return ['attendance', { ...course, date: String(input.date), block: Number(input.block) }];
+  }
+}
 async function post(entry: Entry) {
   const receipt = await apiPost<QueuedReceipt>(entry.action, entry.input, {
     year: entry.year,
@@ -50,8 +70,13 @@ async function post(entry: Entry) {
   // Solo cuenta como guardado lo que el servidor confirmó con este mismo identificador.
   if (receipt?.requestId !== entry.input.requestId)
     throw new ApiError(502, 'El servidor no confirmó el guardado.');
-  confirmed.push({ ...entry, confirmed: true });
+  const change = { ...entry, confirmed: true, revision: receipt.revision };
+  confirmed.push(change);
   if (confirmed.length > 400) confirmed.shift();
+  // Si la página se cierra y se abre sin internet, también debe verse lo que se acaba de guardar.
+  changeSeen(viewPath(...viewOf(entry), entry.year), (view) =>
+    withOwnChanges(view as CaptureView, [change]),
+  );
   return receipt;
 }
 /** Lo que este equipo guardó de una clase o actividad, enviado o no, en orden. */
@@ -59,6 +84,14 @@ export const ownChanges = (target: string): OwnChange[] => [
   ...confirmed.filter((item) => item.target === target),
   ...(outbox?.pendingFor(target) ?? []),
 ];
+/** La revisión más reciente: la que se consultó o la que dejó después un guardado de este equipo. */
+export const latestRevision = (target: string, seen: number, batchId?: string) =>
+  Math.max(
+    seen,
+    ...confirmed
+      .filter((item) => item.target === target && item.input.batchId === batchId)
+      .map((item) => item.revision ?? 0),
+  );
 async function send(item: PendingSave) {
   try {
     await post(item);
@@ -75,6 +108,7 @@ async function send(item: PendingSave) {
 
 /** Abre la cola de esta cuenta y la envía cuando hay conexión. Devuelve cómo detenerla. */
 export function startOutbox(account: string) {
+  confirmed.length = 0;
   const prefix = `registro-pendiente:${account}:`;
   const current = new Outbox({ storage: localStorage, prefix, send });
   let timer: number | undefined;
@@ -173,14 +207,7 @@ async function serverView(item: PendingSave) {
   // Las consultas usan el año de la pestaña; lo pendiente de otro año se resuelve en ese año.
   if (item.year !== currentYear())
     throw new Error('Abre el año escolar de este guardado para compararlo.');
-  const { input } = item;
-  return item.action === 'grades'
-    ? apiGet<GradesView>('grades', { activityId: String(input.activityId) })
-    : apiGet<AttendanceView>('attendance', {
-        courseId: String(input.courseId),
-        date: String(input.date),
-        block: Number(input.block),
-      });
+  return apiGet<CaptureView>(...viewOf(item));
 }
 export async function compareWithServer(target: string): Promise<Difference[]> {
   const items = outbox?.pendingFor(target) ?? [];
@@ -194,10 +221,7 @@ export async function resolvePending(target: string, choice: 'mine' | 'server' |
   if (choice === 'server') outbox.discard(target);
   else if (choice === 'retry') outbox.retry(target);
   else {
-    const view = await serverView(first);
-    outbox.rebase(target, 'activity' in view ? view.activity : view.session, () =>
-      crypto.randomUUID(),
-    );
+    outbox.rebase(target, await serverView(first), () => crypto.randomUUID());
   }
   await sendNow();
   window.dispatchEvent(new CustomEvent(RELOAD, { detail: target }));
@@ -269,15 +293,20 @@ export async function pendingBeforeSignOut() {
     await Promise.race([sendNow(), new Promise((resolve) => setTimeout(resolve, 8_000))]);
   return outbox?.snapshot().items.length ?? 0;
 }
-export function forgetLocalWork() {
+export async function forgetLocalWork() {
   outbox?.clear();
   confirmed.length = 0;
   forgetSeen();
   try {
     for (const key of storageKeys(localStorage))
-      if (/^(attendance|attendance-mode|daily-assessment|grades|period-sheet-notes):/.test(key))
+      if (
+        /^(attendance|attendance-mode|daily-assessment|grades|notas-sueltas|period-sheet-notes):/.test(
+          key,
+        )
+      )
         localStorage.removeItem(key);
   } catch {
     /* sin almacenamiento */
   }
+  await forgetOfflineCopy().catch(() => undefined);
 }

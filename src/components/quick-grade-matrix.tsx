@@ -2,43 +2,17 @@
 
 import { useEffect, useMemo, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { Check, ClipboardPaste, LoaderCircle, Plus, Save, Tag, Trash2, X } from 'lucide-react';
-import { plural } from './plural';
-import type { ActivityCategoryKey, Course } from '@/lib/model';
-import { apiPost, errorText, useRemote } from '@/lib/client';
+import { plural, pluralWord } from '@/lib/plural';
+import type { ActivityCategoryKey, Course, QuickGradeColumn, QuickGradeSheet } from '@/lib/model';
+import { ApiError, apiPost, errorText, useRemote } from '@/lib/client';
+import { latestRevision, saveCapture, useWithPending } from '@/lib/capture-queue';
+import { quickTarget, sheetWithPending } from '@/lib/outbox';
 import { parsePeriodScorePaste } from '@/lib/period-sheet-paste';
 import { quickGradeHeaderChanged } from '@/lib/quick-grade-headers';
 import { lockedPeriod } from '@/lib/course-lock';
 import LockNotice from './lock-notice';
+import { useCellDraft } from './use-cell-draft';
 
-type QuickColumn = {
-  id: string;
-  label: string;
-  maxPoints: number;
-  activityId: string | null;
-  title: string | null;
-  category: string | null;
-  partNumber: number | null;
-  partLinked: boolean;
-};
-type QuickBatch = {
-  id: string;
-  title: string;
-  revision: number;
-  createdAt: string;
-  updatedAt: string;
-  columns: QuickColumn[];
-  scores: Record<string, Record<string, number | null>>;
-};
-type QuickData = {
-  course: { id: string; code: string; name: string };
-  period: string;
-  periodDates: { start: string; end: string };
-  categories: { key: string; label: string }[];
-  students: { id: string; number: number; name: string }[];
-  activities: { id: string; title: string; category: string; maxPoints: number }[];
-  linkedPartCount: number;
-  batches: QuickBatch[];
-};
 type DraftColumn = {
   id?: string;
   label: string;
@@ -81,7 +55,9 @@ export function QuickGradeMatrix({
 }) {
   const [period, setPeriod] = useState(initialPeriod);
   const locked = lockedPeriod(course, { period });
-  const remote = useRemote<QuickData>('quick-grades', { courseId: course.id, period });
+  const query = useRemote<QuickGradeSheet>('quick-grades', { courseId: course.id, period });
+  const target = quickTarget(course.id, period);
+  const remote = { ...query, data: useWithPending(query, target, sheetWithPending) };
   const [createOpen, setCreateOpen] = useState(false);
   const [addColumnOpen, setAddColumnOpen] = useState(false);
   const [addColumnDraft, setAddColumnDraft] = useState<DraftColumn>({
@@ -99,8 +75,6 @@ export function QuickGradeMatrix({
     { label: 'Tarea', maxPoints: 5, partNumber: 1, category: 'homework' },
   ]);
   const [batchId, setBatchId] = useState('');
-  const [scores, setScores] = useState<Record<string, Record<string, number | null>>>({});
-  const [savedScores, setSavedScores] = useState('');
   const [headerDraft, setHeaderDraft] = useState<Record<string, ColumnHeader>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -137,14 +111,10 @@ export function QuickGradeMatrix({
   useEffect(() => {
     if (!batch) {
       setBatchId('');
-      setScores({});
-      setSavedScores('');
       setHeaderDraft({});
       return;
     }
     setBatchId(batch.id);
-    setScores(initialScores);
-    setSavedScores(JSON.stringify(initialScores));
     setHeaderDraft(
       Object.fromEntries(
         batch.columns.map((column) => [
@@ -161,7 +131,19 @@ export function QuickGradeMatrix({
     setResolveColumn('');
   }, [batch?.id, batch?.revision, initialScores]);
 
-  const scoreDirty = Boolean(batch) && JSON.stringify(scores) !== savedScores;
+  // Los renglones unidos a una actividad se corrigen en ella.
+  const maximums = useMemo(
+    () =>
+      Object.fromEntries(
+        (batch?.columns ?? [])
+          .filter((column) => !column.activityId)
+          .map((column) => [column.id, column.maxPoints]),
+      ),
+    [batch],
+  );
+  const notes = useCellDraft(batch?.id ?? '', initialScores, maximums);
+  const { scores, dirty: scoreDirty } = notes;
+  const revision = batch ? latestRevision(target, batch.revision, batch.id) : 0;
   const matrixParts = batch
     ? [
         ...new Set(
@@ -179,19 +161,16 @@ export function QuickGradeMatrix({
     : false;
   const dirty = Boolean(batch) && (scoreDirty || hasHeaderChanges);
 
+  // Las notas escritas quedan en este equipo; la configuración a medias, no.
   useEffect(() => {
-    if (!dirty) return;
+    if (!hasHeaderChanges) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [hasHeaderChanges]);
 
   function updateScore(studentId: string, columnId: string, value: string) {
-    const score = value === '' ? null : Number(value);
-    setScores((current) => ({
-      ...current,
-      [studentId]: { ...current[studentId], [columnId]: score },
-    }));
+    notes.write([{ studentId, columnId, score: value === '' ? null : Number(value) }]);
     setMessage('');
   }
 
@@ -202,7 +181,7 @@ export function QuickGradeMatrix({
     setError('');
     setMessage('');
     try {
-      const created = await apiPost<QuickData>('quick-grade-create', {
+      const created = await apiPost<QuickGradeSheet>('quick-grade-create', {
         courseId: course.id,
         period,
         title,
@@ -239,7 +218,7 @@ export function QuickGradeMatrix({
     try {
       await apiPost<{ columnId: string; revision: number }>('quick-grade-add-column', {
         batchId: batch.id,
-        revision: batch.revision,
+        revision,
         label: addColumnDraft.label,
         title: addColumnDraft.label,
         category: addColumnDraft.category,
@@ -262,27 +241,35 @@ export function QuickGradeMatrix({
     setError('');
     setMessage('');
     try {
-      await apiPost<{ revision: number }>('quick-grade-save', {
-        batchId: batch.id,
-        revision: batch.revision,
-        rows: remote.data.students.map((student) => ({
-          studentId: student.id,
-          scores: Object.fromEntries(
-            batch.columns
-              .filter((column) => !column.activityId)
-              .map((column) => [column.id, scores[student.id]?.[column.id] ?? null]),
-          ),
-        })),
-      });
-      setSavedScores(JSON.stringify(scores));
-      setMessage(
-        batch.columns.some((column) => column.partNumber !== null)
-          ? 'Notas guardadas. Cada parte reúne sus renglones y aporta como máximo 25 puntos al libro oficial.'
-          : 'Notas guardadas. Puedes asignar cada renglón a una parte del período o clasificarlo como actividad cuando confirmes qué evaluaste.',
+      const receipt = await saveCapture(
+        'quick-grade-cells',
+        {
+          requestId: crypto.randomUUID(),
+          courseId: course.id,
+          period,
+          batchId: batch.id,
+          cells: notes.cells,
+        },
+        { target, label: `${batch.title || 'Captura directa'}, ${course.code} ${period}` },
       );
-      remote.reload();
+      notes.accept(notes.cells);
+      setMessage(
+        receipt.queued
+          ? 'Notas guardadas en este equipo. Se enviarán solas cuando vuelva el internet.'
+          : batch.columns.some((column) => column.partNumber !== null)
+            ? 'Notas guardadas. Cada parte reúne sus renglones y aporta como máximo 25 puntos al libro oficial.'
+            : 'Notas guardadas. Puedes asignar cada renglón a una parte del período o clasificarlo como actividad cuando confirmes qué evaluaste.',
+      );
+      await remote.refresh().catch(() => undefined);
     } catch (cause) {
       setError(errorText(cause));
+      if (cause instanceof ApiError && cause.code === 'REVISION_CONFLICT') {
+        setError(
+          `${cause.message} Lo que escribiste sigue en la tabla: guarda otra vez para dejarlo o descarta tus cambios.`,
+        );
+        await remote.refresh().catch(() => undefined);
+        notes.insist();
+      }
     } finally {
       setBusy(false);
     }
@@ -294,14 +281,14 @@ export function QuickGradeMatrix({
     setError('');
     setMessage('');
     try {
-      let revision = batch.revision;
+      let current = revision;
       for (const column of batch.columns) {
         if (column.activityId) continue;
         const draft = headerDraft[column.id];
         if (!draft || !quickGradeHeaderChanged(column, draft)) continue;
         const result = await apiPost<{ revision: number }>('quick-grade-edit-column', {
           batchId: batch.id,
-          revision,
+          revision: current,
           columnId: column.id,
           label: draft.label,
           title: draft.label,
@@ -309,7 +296,7 @@ export function QuickGradeMatrix({
           maxPoints: draft.maxPoints,
           partNumber: draft.partNumber,
         });
-        revision = result.revision;
+        current = result.revision;
       }
       setMessage('Renglones, máximos y partes actualizados.');
       remote.reload();
@@ -320,7 +307,7 @@ export function QuickGradeMatrix({
     }
   }
 
-  function openResolver(column: QuickColumn) {
+  function openResolver(column: QuickGradeColumn) {
     setResolveColumn(column.id);
     setResolveTitle(column.label);
     setResolveCategory(
@@ -354,13 +341,13 @@ export function QuickGradeMatrix({
       const body = useExisting
         ? {
             batchId: batch.id,
-            revision: batch.revision,
+            revision,
             columnId: column.id,
             activityId: resolveActivityId,
           }
         : {
             batchId: batch.id,
-            revision: batch.revision,
+            revision,
             columnId: column.id,
             title: resolveTitle,
             category: resolveCategory,
@@ -390,7 +377,7 @@ export function QuickGradeMatrix({
     try {
       const result = await apiPost<{ linked: number[] }>('quick-grade-link-parts', {
         batchId: batch.id,
-        revision: batch.revision,
+        revision,
       });
       setMessage(
         `Las partes ${result.linked.join(' y ')} de ${course.code}, ${period} ya aparecen en el libro oficial. Cada nota vacía permanece pendiente.`,
@@ -422,13 +409,10 @@ export function QuickGradeMatrix({
       return;
     }
     setError('');
-    setMessage(`Se pegaron ${result.updates.length} celdas. Guarda la matriz para confirmarlas.`);
-    setScores((current) => {
-      const next = { ...current };
-      for (const update of result.updates)
-        next[update.studentId] = { ...next[update.studentId], [update.columnId]: update.score };
-      return next;
-    });
+    setMessage(
+      `${pluralWord(result.updates.length, 'Se pegó', 'Se pegaron')} ${plural(result.updates.length, 'celda')}. Guarda la matriz para ${pluralWord(result.updates.length, 'confirmarla', 'confirmarlas')}.`,
+    );
+    notes.write(result.updates);
   }
 
   const labels = remote.data?.categories ?? [];
@@ -479,7 +463,9 @@ export function QuickGradeMatrix({
               onChange={(event) => {
                 if (
                   dirty &&
-                  !window.confirm('Hay notas sin guardar. ¿Cambiar de período y descartarlas?')
+                  !window.confirm(
+                    'Hay cambios sin guardar. Las notas escritas quedan en este equipo para cuando vuelvas a este período. ¿Cambiar de período?',
+                  )
                 )
                   return;
                 setPeriod(event.target.value);
@@ -544,8 +530,12 @@ export function QuickGradeMatrix({
                 {remote.data.batches.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title || 'Sin título'}:{' '}
-                    {item.columns.filter((column) => !column.activityId).length} renglones sin
-                    actividad vinculada
+                    {plural(
+                      item.columns.filter((column) => !column.activityId).length,
+                      'renglón',
+                      'renglones',
+                    )}{' '}
+                    sin actividad vinculada
                   </option>
                 ))}
               </select>
@@ -901,7 +891,12 @@ export function QuickGradeMatrix({
                 }}
               >
                 <fieldset className="bare-fieldset" disabled={busy}>
-                  <div className="table-wrap quick-matrix-wrap">
+                  <div
+                    className="table-wrap quick-matrix-wrap"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Notas de la captura"
+                  >
                     <table className="data-table quick-matrix-table">
                       <thead>
                         <tr>
@@ -1127,7 +1122,8 @@ export function QuickGradeMatrix({
                                       : `Pendiente, ${fmt(part.points)} / 25`}
                                   </strong>
                                   <small>
-                                    {part.entered}/{part.columns.length} renglones
+                                    {part.entered}/
+                                    {plural(part.columns.length, 'renglón', 'renglones')}
                                     {part.raw > 25 ? ', máximo oficial aplicado' : ''}
                                   </small>
                                 </td>
@@ -1152,6 +1148,11 @@ export function QuickGradeMatrix({
                     >
                       <Save size={16} /> Guardar notas
                     </button>
+                    {scoreDirty && (
+                      <button type="button" className="button secondary" onClick={notes.discard}>
+                        Descartar cambios
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="button secondary"
@@ -1163,7 +1164,9 @@ export function QuickGradeMatrix({
                     <span className="muted">
                       {hasHeaderChanges
                         ? 'Guarda primero la configuración para habilitar las notas.'
-                        : 'Los campos vacíos conservan estado pendiente.'}
+                        : scoreDirty
+                          ? 'Sin guardar; se conserva en este equipo al cambiar de apartado.'
+                          : 'Los campos vacíos conservan estado pendiente.'}
                     </span>
                   </div>
                 </fieldset>

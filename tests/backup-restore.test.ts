@@ -10,7 +10,11 @@ import { restoreAccountBackupBundle } from '../src/lib/backup-restore';
 import { readLimitedFormData as readBackupBoundedForm } from '../src/lib/limited-form';
 import { createTestDatabase } from '../src/lib/db';
 import { defaultProfileForLevel } from '../src/lib/minerd';
-import { createQuickGradeBatch, getQuickGradeSheet, saveQuickGradeScores } from '../src/lib/quick-grades';
+import {
+  createQuickGradeBatch,
+  getQuickGradeSheet,
+  saveQuickGradeScores,
+} from '../src/lib/quick-grades';
 import { RegistroService } from '../src/lib/service';
 
 const root = path.resolve('.local');
@@ -52,7 +56,10 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
 
   const customProfile = defaultProfileForLevel('secundaria_c2_academica');
   customProfile.preset = 'custom';
-  customProfile.grading = { methods: ['points', 'rubric', 'checklist', 'scale'], defaultMethod: 'points' };
+  customProfile.grading = {
+    methods: ['points', 'rubric', 'checklist', 'scale'],
+    defaultMethod: 'points',
+  };
 
   // Curso 1 (quedará cerrado y archivado con cadena de actas v1 -> v2)
   const cClosed = await service.createCourse(sourceOwner, {
@@ -125,7 +132,9 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
     block: 1,
     revision: 0,
     lessonType: 'practica',
-    rows: [{ studentId: stClosed!.id, status: 'P', behavior: 10, discipline: 10, participation: 10 }],
+    rows: [
+      { studentId: stClosed!.id, status: 'P', behavior: 10, discipline: 10, participation: 10 },
+    ],
   });
 
   const prevV1 = await service.prepareClosing(
@@ -258,7 +267,16 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
   await service.saveTeacherTimetable(sourceOwner, {
     revision: tt.revision,
     blockTimes: [{ block: 1, startTime: '08:00', endTime: '08:45' }],
-    entries: [{ id: randomUUID(), weekday: 2, block: 1, startTime: '08:00', endTime: '08:45', courseId: cActive.id }],
+    entries: [
+      {
+        id: randomUUID(),
+        weekday: 2,
+        block: 1,
+        startTime: '08:00',
+        endTime: '08:45',
+        courseId: cActive.id,
+      },
+    ],
   });
 
   // Empaquetar respaldo .zip del docente origen
@@ -283,15 +301,29 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
   assert.equal(dryRes.inserted.closingArchives, 2);
 
   const countAfterDry = Number(
-    (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM courses WHERE owner_id=$1', [targetAccount]))
-      .rows[0]?.n ?? 0,
+    (
+      await db.query<{ n: number }>('SELECT count(*)::int AS n FROM courses WHERE owner_id=$1', [
+        targetAccount,
+      ])
+    ).rows[0]?.n ?? 0,
   );
   const wsAfterDry = Number(
-    (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM workspaces WHERE owner_id=$1', [targetAccount]))
-      .rows[0]?.n ?? 0,
+    (
+      await db.query<{ n: number }>('SELECT count(*)::int AS n FROM workspaces WHERE owner_id=$1', [
+        targetAccount,
+      ])
+    ).rows[0]?.n ?? 0,
   );
-  assert.equal(countAfterDry, 0, 'sql-dry-run no debe persistir ninguna fila en courses tras el SAVEPOINT');
-  assert.equal(wsAfterDry, 0, 'sql-dry-run no debe persistir ninguna fila en workspaces tras el SAVEPOINT');
+  assert.equal(
+    countAfterDry,
+    0,
+    'sql-dry-run no debe persistir ninguna fila en courses tras el SAVEPOINT',
+  );
+  assert.equal(
+    wsAfterDry,
+    0,
+    'sql-dry-run no debe persistir ninguna fila en workspaces tras el SAVEPOINT',
+  );
 
   // 2. Restauración real en la MISMA instancia de PostgreSQL (obliga a remapear todos los UUIDs sin romper FKs!)
   const realRes = await restoreAccountBackupBundle(db, bundle.bytes, {
@@ -300,7 +332,10 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
     mode: 'restore-into-empty',
   });
   assert.equal(realRes.committed, true);
-  assert.ok(realRes.remappedUuidCount >= 10, 'Todos los UUIDs ocupados por sourceOwner debieron remapearse');
+  assert.ok(
+    realRes.remappedUuidCount >= 10,
+    'Todos los UUIDs ocupados por sourceOwner debieron remapearse',
+  );
 
   // 3. Verificar paridad funcional exacta en la cuenta restaurada
   const restoredBoot = await service.bootstrap(targetAccount);
@@ -312,7 +347,11 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
 
   const restoredActiveCourse = restoredBoot.courses[0]!;
   const restoredClosedCourse = restoredBoot.archivedCourses![0]!;
-  assert.notEqual(restoredActiveCourse.id, cActive.id, 'El curso restaurado tiene nuevo UUID sin chocar con el original');
+  assert.notEqual(
+    restoredActiveCourse.id,
+    cActive.id,
+    'El curso restaurado tiene nuevo UUID sin chocar con el original',
+  );
 
   // Horario remapeado al nuevo courseId
   const restoredTt = await service.teacherTimetable(targetAccount);
@@ -325,7 +364,12 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
   assert.equal(restoredGrades.rows[0]?.score, 20);
   assert.equal(restoredGrades.rows[1]?.score, 5);
 
-  const restoredQSheet = await getQuickGradeSheet(db, targetAccount, restoredActiveCourse.id, activePeriod);
+  const restoredQSheet = await getQuickGradeSheet(
+    db,
+    targetAccount,
+    restoredActiveCourse.id,
+    activePeriod,
+  );
   assert.equal(restoredQSheet.batches.length, 1);
 
   const restoredRec = await service.annualRecovery(targetAccount, restoredActiveCourse.id);
@@ -381,18 +425,29 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
     (err: unknown) => (err as { code?: string }).code === 'WORKSPACE_NOT_EMPTY',
   );
 
-  // 5. Restaurar como nuevo año escolar aislado (2028-2029) dentro de la misma cuenta funciona limpiamente
+  // 5. Una copia en otro año escolar de la misma cuenta. No puede ocupar el lugar de un año por venir:
+  // «Iniciar otro año» ya no podría abrirlo vacío.
+  await assert.rejects(
+    () =>
+      restoreAccountBackupBundle(db, bundle.bytes, {
+        accountOwnerId: targetAccount,
+        targetWorkspaceOwnerId: targetAccount,
+        targetSchoolYear: '2027-2028',
+        mode: 'restore-as-new-workspace',
+      }),
+    (err: unknown) => (err as { code?: string }).code === 'FUTURE_SCHOOL_YEAR',
+  );
   const asNewYear = await restoreAccountBackupBundle(db, bundle.bytes, {
     accountOwnerId: targetAccount,
     targetWorkspaceOwnerId: targetAccount,
-    targetSchoolYear: '2028-2029',
+    targetSchoolYear: '2021-2022',
     mode: 'restore-as-new-workspace',
   });
   assert.equal(asNewYear.committed, true);
-  assert.equal(asNewYear.schoolYear, '2028-2029');
-  const boot2028 = await service.bootstrap(asNewYear.targetOwnerId);
-  assert.equal(boot2028.courses.length, 1);
-  assert.equal((boot2028.archivedCourses ?? []).length, 1);
+  assert.equal(asNewYear.schoolYear, '2021-2022');
+  const boot2021 = await service.bootstrap(asNewYear.targetOwnerId);
+  assert.equal(boot2021.courses.length, 1);
+  assert.equal((boot2021.archivedCourses ?? []).length, 1);
 
   // 6. Tortura A: paquete .zip adulterado se bloquea con INVALID_BACKUP_BUNDLE antes de tocar SQL
   const tamperedZip = await JSZip.loadAsync(bundle.bytes);
@@ -409,8 +464,11 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
     (err: unknown) => (err as { code?: string }).code === 'INVALID_BACKUP_BUNDLE',
   );
   const wsNeverTouched = Number(
-    (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM workspaces WHERE owner_id=$1', [neverTouchedOwner]))
-      .rows[0]?.n ?? 0,
+    (
+      await db.query<{ n: number }>('SELECT count(*)::int AS n FROM workspaces WHERE owner_id=$1', [
+        neverTouchedOwner,
+      ])
+    ).rows[0]?.n ?? 0,
   );
   assert.equal(wsNeverTouched, 0, 'Un paquete inválido no debe crear siquiera el workspace');
 
@@ -448,10 +506,9 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
   for (const table of ['workspaces', 'courses', 'students', 'class_sessions']) {
     const remaining = Number(
       (
-        await db.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM ${table} WHERE owner_id=$1`,
-          [rollbackOwner],
-        )
+        await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE owner_id=$1`, [
+          rollbackOwner,
+        ])
       ).rows[0]?.n ?? 0,
     );
     assert.equal(remaining, 0, `Rollback atómico falló: quedaron filas huérfanas en ${table}`);
@@ -463,20 +520,20 @@ test('Round-trip transaccional completo: sql-dry-run con SAVEPOINT (0 filas), re
       restoreAccountBackupBundle(db, bundle.bytes, {
         accountOwnerId: targetAccount,
         targetWorkspaceOwnerId: targetAccount,
-        targetSchoolYear: '2028-2029',
+        targetSchoolYear: '2021-2022',
         mode: 'restore-as-new-workspace',
       }),
     (err: unknown) => (err as { code?: string }).code === 'SCHOOL_YEAR_EXISTS',
   );
 
-  const as2029 = await restoreAccountBackupBundle(db, bundle.bytes, {
+  const as2022 = await restoreAccountBackupBundle(db, bundle.bytes, {
     accountOwnerId: targetAccount,
     targetWorkspaceOwnerId: targetAccount,
-    targetSchoolYear: '2029-2030',
+    targetSchoolYear: '2022-2023',
     mode: 'restore-as-new-workspace',
   });
-  assert.equal(as2029.committed, true);
-  assert.notEqual(as2029.targetOwnerId, asNewYear.targetOwnerId);
+  assert.equal(as2022.committed, true);
+  assert.notEqual(as2022.targetOwnerId, asNewYear.targetOwnerId);
 });
 
 test('Seguridad HTTP de backup-restore: validación Origin detrás de proxy inverso TLS (Render x-forwarded-proto/host), rechazo CSRF 403 y corte por streaming > límite (413) sin desbordar RAM', async () => {
@@ -517,18 +574,24 @@ test('Seguridad HTTP de backup-restore: validación Origin detrás de proxy inve
       controller.enqueue(new Uint8Array(512 * 1024)); // 512 KB por chunk
     },
   });
-  const oversizedReq = new Request('https://registro-docente-ie76.onrender.com/api/registro/backup-restore', {
-    method: 'POST',
-    headers: { 'content-type': 'multipart/form-data; boundary=---x' },
-    body: giantStream,
-    // @ts-expect-error Node fetch requiere duplex: 'half' para streams en Request
-    duplex: 'half',
-  });
+  const oversizedReq = new Request(
+    'https://registro-docente-ie76.onrender.com/api/registro/backup-restore',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=---x' },
+      body: giantStream,
+      // @ts-expect-error Node fetch requiere duplex: 'half' para streams en Request
+      duplex: 'half',
+    },
+  );
   await assert.rejects(
     () => readBackupBoundedForm(oversizedReq, 200 * 1024, 'Demasiado grande'),
     (err: unknown) => (err as { status?: number }).status === 413,
   );
-  assert.ok(chunksPulled <= 4, 'El lector debe abortar el stream inmediatamente al cruzar el límite');
+  assert.ok(
+    chunksPulled <= 4,
+    'El lector debe abortar el stream inmediatamente al cruzar el límite',
+  );
 });
 
 test('Compatibilidad extendida de backup-restore: restaura family_messages, teaching_resources, curriculum_sequences y daily_assessment_windows con remapeo UUID completo', async () => {
@@ -554,7 +617,12 @@ test('Compatibilidad extendida de backup-restore: restaura family_messages, teac
   const resId = randomUUID();
   exported.curriculumSequences = [{ config: { units: ['Célula y tejidos'] }, revision: 2 }];
   exported.dailyAssessmentWindows = [
-    { course_id: course.id, period: boot.plan.period, date_from: '2026-10-05', date_to: '2026-12-15' },
+    {
+      course_id: course.id,
+      period: boot.plan.period,
+      date_from: '2026-10-05',
+      date_to: '2026-12-15',
+    },
   ];
   exported.studentRecoveries = [
     {

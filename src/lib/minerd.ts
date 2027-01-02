@@ -286,6 +286,15 @@ export function getEducationLevelSpec(
   return level ? (EDUCATION_LEVEL_SPECS[level] ?? null) : null;
 }
 
+/**
+ * Grados en los que nadie repite: todo el Nivel Inicial, y 1.º y 2.º de Primaria. Quien no llega a lo
+ * esperado pasa de grado igual y recibe acompañamiento.
+ */
+export const hasNoRetention = (
+  level: EducationLevelKey | null | undefined,
+  gradeLevel: string | null | undefined,
+) => level === 'inicial' || (level === 'primaria_c1' && /^\s*[12](?!\d)/.test(gradeLevel ?? ''));
+
 export function defaultProfileForLevel(level: EducationLevelKey): EvaluationProfileConfig {
   return structuredClone(EDUCATION_LEVEL_SPECS[level].defaultProfile);
 }

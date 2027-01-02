@@ -18,7 +18,7 @@ import { downloadJson, useRemote } from '@/lib/client';
 import type { Course, CourseCompetencySummary, EvaluationPlan, StudentReport } from '@/lib/model';
 import { EVIDENCE_LABELS, PERIOD_GRADE_LABELS, profileChangesGrade } from '@/lib/profile-grade';
 import { useEvaluationProfile } from './evaluation-profile-context';
-import { plural } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNumber = (value: number | null) =>
@@ -199,6 +199,8 @@ function StudentReportPanel({
   const report = data?.student.id === studentId && data.course.id === course.id ? data : null;
   const exclusiveDirect = report?.directEvaluationMode === 'exclusive';
   const partMode = Boolean(report?.parts?.length);
+  /** La nota sale de las partes o del cuadro: el perfil solo explica las actividades. */
+  const explains = partMode || exclusiveDirect;
   const dailyRatings =
     report?.timeline.map((entry) => ({
       ...entry,
@@ -435,19 +437,21 @@ function StudentReportPanel({
           {profileChangesGrade(profile) && report.profileGrade && (
             <section className="panel profile-grade-panel">
               <p className="eyebrow">
-                {partMode
-                  ? 'Lectura del perfil, no sustituye el libro oficial'
+                {explains
+                  ? 'Lectura del perfil, no cambia la nota'
                   : `Según tu perfil: ${PERIOD_GRADE_LABELS[report.profileGrade.method].replace(/^./, (c) => c.toLowerCase())}`}
               </p>
-              {partMode && (
+              {explains && (
                 <p className="muted">
-                  La nota oficial es la suma de las cuatro partes. Esta lectura solo explica las
-                  evidencias según el perfil y no cambia ese total.
+                  {partMode
+                    ? 'La nota oficial es la suma de las cuatro partes.'
+                    : 'La nota del período es la del cuadro directo.'}{' '}
+                  Esta lectura solo explica las evidencias según el perfil y no la cambia.
                 </p>
               )}
               <div className="metrics">
                 <div className="metric">
-                  <span>{partMode ? 'Lectura del perfil' : 'Nota del período'}</span>
+                  <span>{explains ? 'Lectura del perfil' : 'Nota del período'}</span>
                   <strong>
                     {report.profileGrade.score === null ? 'Pendiente' : report.profileGrade.label}
                   </strong>
@@ -549,8 +553,8 @@ function StudentReportPanel({
                   <p className="muted">
                     Cada competencia combina sus evidencias así:{' '}
                     {EVIDENCE_LABELS[profile.competencyEvidence].toLowerCase()}.
-                    {partMode
-                      ? ' Ese promedio no reemplaza la suma de las cuatro partes.'
+                    {explains
+                      ? ' Ese promedio no cambia la nota.'
                       : ' La nota del período es el promedio de las competencias.'}
                   </p>
                 </div>
@@ -642,7 +646,7 @@ function StudentReportPanel({
             <p className="muted">
               {partMode
                 ? 'Este seguimiento diario se conserva como respaldo y no se suma a las cuatro partes oficiales.'
-                : `Esta categoría aporta hasta ${formatNumber(dailyCategory?.weight ?? 0)} puntos al período. Cada porcentaje distribuye ese máximo; el aporte mostrado suma las valoraciones diarias de clases impartidas.`}
+                : `Esta categoría aporta hasta ${formatNumber(dailyCategory?.weight ?? 0)} ${pluralWord(dailyCategory?.weight ?? 0, 'punto')} al período. Cada porcentaje distribuye ese máximo; el aporte mostrado suma las valoraciones diarias de clases impartidas.`}
             </p>
             {dailyCategory?.dailyBreakdown && (
               <div

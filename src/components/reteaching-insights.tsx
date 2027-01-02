@@ -15,6 +15,7 @@ import {
   type ClassroomAnalyticsReport,
   type ReteachingPriority,
 } from '@/lib/classroom-analytics';
+import { plural } from '@/lib/plural';
 
 function priorityBadgeLabel(priority: ReteachingPriority): string {
   if (priority === 'urgente') return 'Prioridad urgente';
@@ -149,7 +150,13 @@ export default function ReteachingInsightsPanel({ report, input }: ReteachingIns
           <h3>
             <TrendingDown size={16} /> Indicadores y evidencias prioritarias para recuperación
           </h3>
-          <div className="table-wrap" style={{ marginTop: 8 }}>
+          <div
+            className="table-wrap"
+            role="region"
+            tabIndex={0}
+            aria-label="Indicadores y evidencias prioritarias"
+            style={{ marginTop: 8 }}
+          >
             <table>
               <thead>
                 <tr>
@@ -203,7 +210,7 @@ export default function ReteachingInsightsPanel({ report, input }: ReteachingIns
                   </strong>{' '}
                   — Nota: {st.averageScore} · Asistencia: {st.attendancePercent}%
                   {st.unresolvedIncidents > 0
-                    ? ` · ${st.unresolvedIncidents} seguimiento(s) abierto(s)`
+                    ? ` · ${plural(st.unresolvedIncidents, 'seguimiento abierto', 'seguimientos abiertos')}`
                     : ''}
                 </li>
               ))}

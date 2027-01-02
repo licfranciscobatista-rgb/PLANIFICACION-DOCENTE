@@ -7,7 +7,7 @@ import { CalendarCheck2, Check, FileSpreadsheet, LoaderCircle } from 'lucide-rea
 import { apiPost, downloadJson } from '@/lib/client';
 import type { Course, RosterRow } from '@/lib/model';
 import { isGeneratedStudentId } from '@/lib/student-profile';
-import { plural, pluralWord } from './plural';
+import { plural, pluralWord } from '@/lib/plural';
 
 type RosterWorkbookReview = {
   fileName: string;
@@ -261,11 +261,16 @@ export function RosterWorkbookImportPanel({
                       <span>{plural(item.rows.length, 'estudiante')}</span>
                       <small>
                         {stats
-                          ? `${stats.added} nuevas, ${stats.updated} actualizaciones, ${stats.retained} anteriores conservados`
+                          ? `${plural(stats.added, 'nueva')}, ${plural(stats.updated, 'actualización', 'actualizaciones')}, ${plural(stats.retained, 'anterior conservado', 'anteriores conservados')}`
                           : 'Curso no encontrado'}
                       </small>
                     </summary>
-                    <div className="table-wrap">
+                    <div
+                      className="table-wrap"
+                      role="region"
+                      tabIndex={0}
+                      aria-label="Estudiantes detectados"
+                    >
                       <table className="data-table">
                         <thead>
                           <tr>
@@ -681,7 +686,12 @@ export default function StudentPanel({
                     )}
                   </div>
                 )}
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Vista previa de la lista"
+                >
                   <table className="data-table">
                     <caption>Vista previa del CSV para {course.code}</caption>
                     <thead>

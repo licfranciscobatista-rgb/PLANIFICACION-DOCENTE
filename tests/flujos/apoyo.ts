@@ -5,7 +5,13 @@ import type { AttendanceMark, Bootstrap, Course } from '../../src/lib/model';
 /** Cada recorrido termina sin errores de página, de consola ni respuestas fallidas inesperadas. */
 export const test = base.extend<{ errores: string[] }>({
   errores: [
-    async ({ page }, use) => {
+    async ({ page, baseURL }, use) => {
+      // Todos comparten la base: cada uno empieza en P2, aunque el anterior dejara activo otro período.
+      const activado = await page.request.post('/api/registro', {
+        headers: { origin: baseURL! },
+        data: { action: 'activate-plan', input: { period: 'P2' } },
+      });
+      expect(activado.ok()).toBe(true);
       const errores: string[] = [];
       page.on('pageerror', (error) => errores.push(`pageerror: ${error.message}`));
       page.on('console', (message) => {
@@ -32,7 +38,12 @@ export async function ir(page: Page, grupo: string | null, seccion: string) {
   const menu = page.getByRole('navigation', { name: 'Secciones del registro' });
   if (grupo) {
     const boton = menu.getByRole('button', { name: grupo, exact: true });
-    if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+    // Al abrir una página, el menú despliega solo el grupo de la sección actual: un clic en ese
+    // instante lo volvería a cerrar.
+    await expect(async () => {
+      if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+      await expect(boton).toHaveAttribute('aria-expanded', 'true', { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
   }
   await menu.getByRole('button', { name: seccion, exact: true }).click();
 }

@@ -10,18 +10,12 @@ import {
   useOutbox,
 } from '@/lib/capture-queue';
 import { errorText } from '@/lib/client';
+import { canReopen } from '@/lib/offline-copy';
 import type { Difference, PendingSave } from '@/lib/outbox';
+import { formatMoment } from '@/lib/school-clock';
 import Modal from './modal';
 
 const saves = (count: number) => (count === 1 ? '1 guardado' : `${count} guardados`);
-const time = (value: string) =>
-  new Date(value).toLocaleString('es-DO', {
-    timeZone: 'America/Santo_Domingo',
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 /** Los guardados de una misma clase o actividad se deciden juntos. */
 function byTarget(items: readonly PendingSave[]) {
   const groups = new Map<string, PendingSave[]>();
@@ -53,8 +47,12 @@ export default function SyncStatus({ onSent }: { onSent: () => void }) {
     const timer = window.setTimeout(() => setJustSent(false), 6_000);
     return () => window.clearTimeout(timer);
   }, [items.length]);
-  // Sin internet, una página cerrada no vuelve a abrir hasta que regrese la conexión.
-  const leaving = !online && items.length > 0;
+  const [reopens, setReopens] = useState(true);
+  useEffect(() => {
+    if (!online) void canReopen().then(setReopens, () => setReopens(false));
+  }, [online]);
+  // Sin internet y sin copia en este equipo, una página cerrada no vuelve a abrir.
+  const leaving = !online && !reopens && items.length > 0;
   useEffect(() => {
     if (!leaving) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -95,6 +93,7 @@ export default function SyncStatus({ onSent }: { onSent: () => void }) {
         <PendingDialog
           items={items}
           online={online}
+          reopens={reopens}
           needsLogin={waitingFor === 'login' && waiting > 0}
           close={() => setOpen(false)}
         />
@@ -106,11 +105,14 @@ export default function SyncStatus({ onSent }: { onSent: () => void }) {
 function PendingDialog({
   items,
   online,
+  reopens,
   needsLogin,
   close,
 }: {
   items: readonly PendingSave[];
   online: boolean;
+  /** La página cerrada vuelve a abrir en este equipo aunque no haya internet. */
+  reopens: boolean;
   needsLogin: boolean;
   close: () => void;
 }) {
@@ -121,7 +123,7 @@ function PendingDialog({
         {needsLogin
           ? 'Tu sesión terminó. Inicia sesión otra vez con la misma cuenta y lo pendiente se enviará solo.'
           : !online
-            ? 'No hay internet. Puedes seguir pasando lista y calificando: todo queda en este equipo y se envía solo cuando vuelva la conexión. No cierres esta página hasta entonces.'
+            ? `No hay internet. Puedes seguir pasando lista y calificando: todo queda en este equipo y se envía solo cuando vuelva la conexión. ${reopens ? 'Si cierras la página, ábrela otra vez en este equipo para que se envíe.' : 'No cierres esta página hasta entonces.'}`
             : waiting
               ? 'Se enviarán solos. También puedes intentarlo ahora.'
               : items.length
@@ -192,7 +194,7 @@ function PendingGroup({
   return (
     <li>
       <strong>{labels}</strong>
-      <small>Guardado en este equipo el {time(last.savedAt)}</small>
+      <small>Guardado en este equipo el {formatMoment(last.savedAt)}</small>
       {problem && !conflict && <p className="sync-problem">{problem.message}</p>}
       {conflict && (
         <p className="sync-problem">

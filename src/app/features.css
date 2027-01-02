@@ -627,6 +627,16 @@ dialog.popup {
   .near-passing {
     display: none;
   }
+  /* Los navegadores no imprimen los fondos si no se les pide, y las barras son fondos. */
+  .student-domain-track,
+  .student-domain-track *,
+  .student-domain-legend i {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .student-profile-summary {
+    margin-bottom: 4mm;
+  }
 }
 .near-passing-choice .button[aria-pressed='true'] {
   border-color: var(--teal);
@@ -644,4 +654,20 @@ dialog.popup {
   display: block;
   color: var(--muted);
   font-weight: 400;
+}
+.offline-copy {
+  margin-bottom: 16px;
+}
+
+/* Captura directa: el encabezado se lee en los dos temas. */
+[data-theme='dark'] .quick-matrix-table thead th input,
+[data-theme='dark'] .quick-matrix-table thead th select {
+  background: var(--panel);
+}
+.quick-matrix-table thead th .quick-column-assigned {
+  color: var(--table-head-muted, #c4e4d9) !important;
+  font-size: 10px !important;
+}
+.quick-matrix-table thead th > small {
+  display: block;
 }

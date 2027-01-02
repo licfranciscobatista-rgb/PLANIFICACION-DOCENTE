@@ -35,20 +35,30 @@ import {
   FOLLOWUP_VISIBILITY_LABELS,
   attendanceEvents,
   dailyDimensionPercentages,
+  familyRiskLabel,
   filterFollowupsForAudience,
+  gradedInWords,
   hasEvidence,
   isGeneratedStudentId,
   neighbours,
   numericPeriodScore,
-  periodGrade,
+  settledGrade,
   studentRiskAssessment,
 } from '@/lib/student-profile';
-import { nearPassingStudents, yearEnded, type CourseAnnualRecoverySummary } from '@/lib/recovery';
+import {
+  nearPassingStudents,
+  yearEnded,
+  yearOutcome,
+  type CourseAnnualRecoverySummary,
+} from '@/lib/recovery';
 import { otherEnrolments } from '@/lib/student-identity';
+import { documentHeading } from '@/lib/teacher-config';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import NearPassingPanel from './near-passing';
+import ScreenBoundary from './screen-boundary';
 import StudentOtherCourses from './student-other-courses';
 import type { PeriodEvolutionPoint } from './student-profile-charts';
+import { plural } from '@/lib/plural';
 
 const StudentProfileCharts = dynamic(() => import('./student-profile-charts'), {
   loading: () => (
@@ -209,17 +219,18 @@ function StudentProfileContent({
 
   const { data: report, error, loading } = useRemote<StudentReport>('report', reportParams);
 
-  // La nota final del año sale de la sábana anual. La decisión sobre una nota a un paso del mínimo
-  // es del docente: solo aparece en su vista.
+  // La nota final del año sale de la sábana anual, cuando el año ya terminó. La decisión sobre una
+  // nota a un paso del mínimo es del docente: solo aparece en su vista.
   const closed = course.closedPeriods ?? [];
   const annual = useRemote<CourseAnnualRecoverySummary>(
     'annual-recovery',
     { courseId: course.id },
-    audience === 'direccion' || (audience === 'docente' && yearEnded(closed, plans, today)),
+    audience === 'direccion' || yearEnded(closed, plans, today),
     undefined,
     true,
   );
   const annualRow = annual.data?.rows.find((row) => row.student.id === student.id);
+  const outcome = annual.data ? yearOutcome(annual.data, student.id) : null;
 
   const followupParams = useMemo(
     () => ({ courseId: course.id, studentId: student.id }),
@@ -277,7 +288,7 @@ function StudentProfileContent({
         const rep = effectivePeriodReports[plan.period];
         return {
           period: plan.period,
-          score: rep ? numericPeriodScore(rep, useProfileGrade) : null,
+          score: rep?.recovery?.score ?? (rep ? numericPeriodScore(rep, useProfileGrade) : null),
           attendance: rep?.attendance.percent ?? null,
         };
       }),
@@ -290,19 +301,26 @@ function StudentProfileContent({
     if (idx <= 0) return null;
     const prevPlan = orderedPlans[idx - 1];
     const prevRep = prevPlan ? effectivePeriodReports[prevPlan.period] : undefined;
-    return prevRep ? numericPeriodScore(prevRep, useProfileGrade) : null;
+    return (
+      prevRep?.recovery?.score ?? (prevRep ? numericPeriodScore(prevRep, useProfileGrade) : null)
+    );
   }, [orderedPlans, effectivePeriodReports, report, useProfileGrade]);
 
   const { previous, next, position, total } = neighbours(course.students, student.id);
+  const heading = documentHeading(course, teacherProfile);
 
   const events = report ? attendanceEvents(report.timeline) : [];
-  const grade = report ? periodGrade(report, useProfileGrade) : null;
+  const forFamily = audience === 'padres';
+  const grade = report ? settledGrade(report, useProfileGrade, { words: forFamily }) : null;
+  // Ante la familia, un nivel sin nota numérica se dice con palabras.
+  const words = Boolean(forFamily && report && gradedInWords(report, useProfileGrade));
   const behaviorPercentage = report ? dailyDimensionPercentages(report).behavior : null;
   const risk = report
     ? studentRiskAssessment(report, {
         passingScore,
         useProfileGrade,
         previousPeriodScore,
+        outcome,
       })
     : null;
   const hasAssessmentEvidence = Boolean(report && hasEvidence(report));
@@ -485,8 +503,8 @@ function StudentProfileContent({
             <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
             <p className="muted">
               Docente: <strong>{teacherProfile?.fullName || 'Docente titular'}</strong>
-              {teacherProfile?.subject ? ` · Asignatura: ${teacherProfile.subject}` : ''}
-              {teacherProfile?.educationLevel ? ` · ${teacherProfile.educationLevel}` : ''}
+              {heading.subject ? ` · Asignatura: ${heading.subject}` : ''}
+              {heading.level ? ` · ${heading.level}` : ''}
               {teacherProfile?.schoolYear ? ` · Año escolar ${teacherProfile.schoolYear}` : ''}
             </p>
           </div>
@@ -505,11 +523,8 @@ function StudentProfileContent({
       )}
 
       {report && grade && !loading && (
-        <section
-          className="panel student-profile-summary no-print"
-          aria-label="Resumen del estudiante"
-        >
-          <div className="student-profile-summary-heading">
+        <section className="panel student-profile-summary" aria-label="Resumen del estudiante">
+          <div className="student-profile-summary-heading no-print">
             <div>
               <p className="eyebrow">RESUMEN · {report.plan.period}</p>
               <strong>{course.name}</strong>
@@ -541,7 +556,7 @@ function StudentProfileContent({
               </div>
             ) : (
               <div>
-                <span>Promedio del período</span>
+                <span>{words ? 'Valoración del período' : 'Promedio del período'}</span>
                 <strong>{grade.value}</strong>
                 <small>{grade.detail}</small>
               </div>
@@ -554,7 +569,8 @@ function StudentProfileContent({
                   : `${formatNumber(report.attendance.percent)}%`}
               </strong>
               <small>
-                {report.attendance.present} presentes · {report.attendance.sessions} clases
+                {plural(report.attendance.present, 'presente')} ·{' '}
+                {plural(report.attendance.sessions, 'clase')}
               </small>
             </div>
             <div>
@@ -640,18 +656,25 @@ function StudentProfileContent({
 
           {profileSection === 'progress' && (
             <>
-              <StudentProfileCharts
-                report={report}
-                periodPoints={periodEvolution}
-                selectedPeriods={comparisonPeriods}
-                availablePeriods={orderedPlans.map((item) => item.period)}
-                periodReports={effectivePeriodReports}
-                onTogglePeriod={toggleComparisonPeriod}
-                passingScore={passingScore}
-                mode={audience}
-              />
+              <ScreenBoundary>
+                <StudentProfileCharts
+                  report={report}
+                  periodPoints={periodEvolution}
+                  selectedPeriods={comparisonPeriods}
+                  availablePeriods={orderedPlans.map((item) => item.period)}
+                  periodReports={effectivePeriodReports}
+                  onTogglePeriod={toggleComparisonPeriod}
+                  passingScore={passingScore}
+                  mode={audience}
+                  words={words}
+                />
+              </ScreenBoundary>
               {/* No interpretamos un período vacío como buen o mal rendimiento. */}
-              {hasAssessmentEvidence ? (
+              {annual.loading ? (
+                <div className="loading-state" role="status">
+                  Calculando la situación final…
+                </div>
+              ) : hasAssessmentEvidence ? (
                 <section
                   className={`panel risk-banner risk-${risk.level}`}
                   aria-label="Estado de seguimiento del estudiante"
@@ -665,11 +688,7 @@ function StudentProfileContent({
                       ) : (
                         <AlertTriangle size={19} aria-hidden="true" />
                       )}
-                      <strong>
-                        {audience === 'padres' && risk.level === 'apoyo_prioritario'
-                          ? 'Requiere apoyo conjunto'
-                          : risk.label}
-                      </strong>
+                      <strong>{forFamily ? familyRiskLabel(risk) : risk.label}</strong>
                     </div>
                     <p>{risk.summary}</p>
                     {risk.reasons.length > 0 && (

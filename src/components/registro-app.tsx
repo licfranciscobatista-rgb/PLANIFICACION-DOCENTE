@@ -1,11 +1,15 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createAuthClient } from '@neon/auth/next';
 import { LoaderCircle, ShieldCheck, BadgeCheck } from 'lucide-react';
 import type { Bootstrap, EvaluationPlan } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { forgetLocalWork, pendingBeforeSignOut, startOutbox } from '@/lib/capture-queue';
+import { keepPage, startOfflineCopy } from '@/lib/offline-copy';
+import { formatMoment } from '@/lib/school-clock';
+import ScreenBoundary from './screen-boundary';
+import { useSchoolDay } from './use-school-day';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
 import TeacherLedgerPanel from './ledger';
 import StudentPanel, { RosterWorkbookImportPanel } from './students';
@@ -99,7 +103,8 @@ export default function RegistroApp({
   const [activityCourseScopeId, setActivityCourseScopeId] = useState<string | null>(null);
   const [periodBusy, setPeriodBusy] = useState(false);
   const [periodError, setPeriodError] = useState('');
-  const [activityPeriod, setActivityPeriod] = useState('P2');
+  /** El que se eligió en Actividades. Mientras no se elija ninguno, el período activo. */
+  const [chosenPeriod, setChosenPeriod] = useState<string | null>(null);
   const [activitySection, setActivitySection] = useState<ActivitySection>('all');
   const [activityEntryInitialized, setActivityEntryInitialized] = useState(
     initialView !== 'activities',
@@ -107,12 +112,24 @@ export default function RegistroApp({
   const [planTargetPeriod, setPlanTargetPeriod] = useState('');
   const [registerDate, setRegisterDate] = useState('');
   const [registerBlock, setRegisterBlock] = useState(1);
-  const data = boot.data;
+  const today = useSchoolDay(boot.data?.today, boot.seenAt);
+  const data = useMemo(
+    () => boot.data && { ...boot.data, today: today ?? boot.data.today },
+    [boot.data, today],
+  );
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
+  const activityPeriod = chosenPeriod ?? data?.plan.period ?? 'P2';
   // Pone al día los datos sin desmontar la pantalla: siguen a la vista el aviso de lo guardado, el
   // lugar de la página y lo que esté abierto.
   const refresh = () => boot.refresh().catch(() => boot.reload());
-  useEffect(() => startOutbox(accountId || 'demo'), [accountId]);
+  const account = accountId || 'demo';
+  useEffect(() => startOutbox(account), [account]);
+  useEffect(() => void startOfflineCopy(account).catch(() => undefined), [account]);
+  // Con los datos ya en pantalla, esta página queda lista para abrir otra vez sin internet.
+  const loaded = Boolean(boot.data) && !boot.offline;
+  useEffect(() => {
+    if (loaded) void keepPage(account).catch(() => undefined);
+  }, [loaded, account]);
   async function signOut() {
     const pending = await pendingBeforeSignOut();
     if (
@@ -123,7 +140,7 @@ export default function RegistroApp({
     )
       return;
     await createAuthClient().signOut();
-    forgetLocalWork();
+    await forgetLocalWork();
     window.location.assign('/auth/sign-in');
   }
   const globalView =
@@ -177,7 +194,7 @@ export default function RegistroApp({
     if (!target) return;
     setConfigureActivityId(activityId);
     setActivityCourseScopeId(id);
-    setActivityPeriod(target.period);
+    setChosenPeriod(target.period);
     setActivitySection('all');
     setActivityEntryInitialized(true);
     go('activities', id);
@@ -187,6 +204,7 @@ export default function RegistroApp({
     setPeriodError('');
     try {
       await apiPost<EvaluationPlan>('activate-plan', { period });
+      setChosenPeriod(null);
       await refresh();
     } catch (e) {
       setPeriodError(errorText(e));
@@ -195,7 +213,7 @@ export default function RegistroApp({
     }
   }
   function selectActivityPeriod(period: string) {
-    setActivityPeriod(period);
+    setChosenPeriod(period);
     setActivitySection('all');
   }
   function configureActivityPeriod(period: string) {
@@ -208,12 +226,14 @@ export default function RegistroApp({
   }
   function openActivities(courseScope?: string) {
     setActivityCourseScopeId(courseScope ?? null);
-    setActivityPeriod(data?.plan.period ?? 'P2');
+    setChosenPeriod(null);
     setActivitySection('all');
     setActivityEntryInitialized(true);
     go('activities', courseScope);
   }
   function openActivitySection(section: ActivitySection) {
+    // Al entrar desde otra pantalla se trabaja en el período activo; entre sus secciones, en el elegido.
+    if (view !== 'activities') setChosenPeriod(null);
     setActivityCourseScopeId(null);
     setActivitySection(section);
     setActivityEntryInitialized(true);
@@ -269,6 +289,13 @@ export default function RegistroApp({
                   {data?.demoNote ??
                     'Los nombres, las calificaciones y las fechas son ficticios. Tus archivos originales están separados.'}
                 </span>
+              </div>
+            )}
+            {boot.offline && data && (
+              <div className="notice warning offline-copy" role="status">
+                El servidor no responde. Ves lo último que se consultó en este equipo, el{' '}
+                {formatMoment(boot.seenAt)}. Puedes pasar lista y calificar: se enviará cuando
+                vuelva.
               </div>
             )}
             {data?.account && data.account.status !== 'paid' && (
@@ -343,7 +370,7 @@ export default function RegistroApp({
                 </button>
               </div>
             ) : data && (course || WITHOUT_COURSES.includes(view)) ? (
-              <div
+              <ScreenBoundary
                 key={view + (globalView ? '' : (course?.id ?? 'none'))}
                 className="view-transition"
               >
@@ -598,7 +625,17 @@ export default function RegistroApp({
                     onOpenStudentProfile={openStudentProfile}
                   />
                 )}
-                {view === 'history' && <HistoryPanel onRestored={refresh} />}
+                {view === 'history' && (
+                  <HistoryPanel
+                    onRestored={refresh}
+                    years={data.schoolYears ?? []}
+                    emptyYear={
+                      data.courses.length || data.archivedCourses?.length
+                        ? null
+                        : data.teacherProfile.schoolYear
+                    }
+                  />
+                )}
                 {view === 'preferences' && (
                   <PreferencesPanel courses={data.courses} activePeriod={data.plan.period} />
                 )}
@@ -701,13 +738,13 @@ export default function RegistroApp({
                       await refresh();
                       setPlanTargetPeriod('');
                       if (target) {
-                        setActivityPeriod(target);
+                        setChosenPeriod(target);
                         go('activities');
                       }
                     }}
                   />
                 )}
-              </div>
+              </ScreenBoundary>
             ) : null}
           </main>
           <footer className="app-footer">

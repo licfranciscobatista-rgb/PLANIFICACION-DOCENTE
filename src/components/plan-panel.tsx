@@ -5,6 +5,7 @@ import { Check, LoaderCircle, Settings2, ShieldCheck, X } from 'lucide-react';
 import { COMPETENCY_GROUPS, PERIOD_START } from '@/lib/model';
 import type { Category, CategoryKey, CompetencyKey, EvaluationPlan } from '@/lib/model';
 import { apiPost, errorText } from '@/lib/client';
+import { overlappingPeriods, proposedDates } from '@/lib/period-dates';
 
 export default function PlanPanel({
   plan,
@@ -23,6 +24,7 @@ export default function PlanPanel({
     targetPeriod
       ? {
           ...structuredClone(plan),
+          ...proposedDates(targetPeriod, plans),
           period: targetPeriod,
           status: 'provisional',
           sequence: undefined,
@@ -37,6 +39,7 @@ export default function PlanPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
+  const crossed = overlappingPeriods(draft, plans).map((item) => item.period);
   const total = draft.categories.reduce((n, c) => n + c.weight, 0);
   const dailyCategory = draft.categories.find((category) => category.key === 'participation');
   const dailyWeights = dailyCategory?.dailyWeights ?? null;
@@ -110,11 +113,16 @@ export default function PlanPanel({
         })}
       </div>
       {draft.note && <div className="notice warning">{draft.note}</div>}
-      {draft.period === 'P1' && (
-        <div className="notice warning">
-          El archivo fuente no coincide en P1: Config_evaluacion distribuye 35/15/20/20/10, mientras
-          la fórmula de Notas suma 90 puntos de actividades y agrega el examen escalado sobre 10.
-          Confirma cuál regla corresponde antes de cerrar ese período.
+      {crossed.length > 0 && (
+        <div className="notice warning" role="status">
+          Las fechas de {draft.period} se cruzan con las de {crossed.join(' y ')}: las clases de
+          esos días cuentan en los dos períodos.
+        </div>
+      )}
+      {editing && !draft.startDate && !draft.endDate && (
+        <div className="notice warning" role="status">
+          {draft.period} no cabe entre los períodos que ya tienes. Cambia primero las fechas del
+          período vecino, o escribe las suyas sabiendo que los días repetidos contarán en los dos.
         </div>
       )}
       {saved && (
@@ -217,7 +225,12 @@ export default function PlanPanel({
           </div>
           {planMode === 'advanced' && (
             <>
-              <div className="table-wrap plan-edit-scroll">
+              <div
+                className="table-wrap plan-edit-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Pesos del plan"
+              >
                 <table className="data-table plan-edit-table">
                   <thead>
                     <tr>
@@ -482,7 +495,7 @@ export default function PlanPanel({
             </button>
           </div>
           <section className="panel">
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Categorías del plan">
               <table className="data-table">
                 <thead>
                   <tr>

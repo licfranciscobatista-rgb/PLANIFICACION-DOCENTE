@@ -1,7 +1,8 @@
 import { csvCell } from './csv';
 import { z } from 'zod';
 import type { EvaluationProfileConfig } from './evaluation-profile';
-import { getEducationLevelSpec, type EducationLevelKey } from './minerd';
+import { lpiScoreFor } from './grade-capture-helpers';
+import { getEducationLevelSpec, hasNoRetention, type EducationLevelKey } from './minerd';
 import { scaleLabel } from './profile-grade';
 import { round2 } from './rounding';
 
@@ -130,6 +131,8 @@ export interface CourseAnnualRecoverySummary {
     code: string;
     name: string;
     educationLevel: EducationLevelKey | null;
+    /** Decide, con el nivel, si en este grado se puede repetir. */
+    gradeLevel?: string;
     subject: string;
   };
   passingScore: number;
@@ -178,6 +181,58 @@ export const nearPassingStudents = (summary: CourseAnnualRecoverySummary): NearP
 export const raisedFrom = (row: Pick<AnnualStudentRow, 'nearPassing'>) =>
   row.nearPassing?.choice === 'raised' ? row.nearPassing.exact : null;
 
+/**
+ * Lo que llevan las columnas CF, Completivo y Extraordinario de un documento: la nota exacta de cada
+ * etapa, salvo la que el docente elevó, que sale ya elevada en la etapa con que cerró el año.
+ */
+export const stageScores = (
+  row: Pick<
+    AnnualStudentRow,
+    'annualAverage' | 'completivoFinal' | 'extraordinarioFinal' | 'finalScore' | 'nearPassing'
+  >,
+): Record<FinalStage, number | null> => {
+  const scores = { CF: row.annualAverage, CC: row.completivoFinal, CE: row.extraordinarioFinal };
+  return raisedFrom(row) === null
+    ? scores
+    : { ...scores, [row.nearPassing!.stage]: row.finalScore };
+};
+
+/** Cómo terminó el año un estudiante, tal como se le puede decir a su familia. */
+export interface YearOutcome {
+  score: number;
+  label: string;
+  statusLabel: string;
+  promoted: boolean;
+  /** El examen con el que todavía puede aprobar. */
+  nextExam: 'Completivo' | 'Extraordinario' | null;
+}
+
+/**
+ * La situación final de un estudiante, o `null` mientras no la haya: si el año no terminó, si falta un
+ * período por calificar o si se retiró. Tampoco la hay cuando la nota quedó a un paso del mínimo y el
+ * docente no ha decidido: anunciarla sería decidir por él.
+ */
+export function yearOutcome(
+  summary: CourseAnnualRecoverySummary,
+  studentId: string,
+): YearOutcome | null {
+  const row = summary.yearEnded && summary.rows.find((item) => item.student.id === studentId);
+  if (!row || !row.student.active || row.annualProvisional || row.finalScore === null) return null;
+  if (row.nearPassing?.choice === null) return null;
+  return {
+    score: row.finalScore,
+    label: row.finalLabel,
+    statusLabel: row.statusLabel,
+    promoted: row.status.startsWith('promovido'),
+    nextExam:
+      row.status !== 'en_recuperacion' || !summary.hasCompletivoExtraordinario
+        ? null
+        : row.completivoFinal === null
+          ? 'Completivo'
+          : 'Extraordinario',
+  };
+}
+
 /** El año de un curso termina al cerrar P4 o al pasar su última fecha. */
 export const yearEnded = (
   closedPeriods: readonly string[],
@@ -211,6 +266,10 @@ export const saveRecoveriesSchema = z.object({
     .max(200),
 });
 
+/** En los niveles sin nota numérica la RP se guarda con el valor de su letra: L, P o I. */
+export const isLpiRecovery = (value: number | null) =>
+  value === null || (['L', 'P', 'I'] as const).some((code) => lpiScoreFor(code, 100) === value);
+
 type RecoveryValues = Omit<StudentRecoveryRecord, 'studentId' | 'decision'>;
 export function sameRecovery(a: RecoveryValues, b: RecoveryValues) {
   return (
@@ -241,6 +300,29 @@ export function recoveredScore(
 
 const average = (values: number[]) =>
   values.length ? round2(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+
+/**
+ * Un período con su Recuperación Pedagógica. Como en el Excel, la RP se aplica a cada competencia que
+ * quedó bajo el mínimo y la nota las promedia; sin competencias, se aplica a la nota del período.
+ */
+export function recoverPeriod(
+  score: number | null,
+  graded: { key: string; label: string; score: number | null }[],
+  recovery: number | null,
+  passingScore: number,
+): { competencies: AnnualCompetencyCell[]; effective: number | null } {
+  const competencies = graded.map((item) => ({
+    key: item.key,
+    label: item.label,
+    original: item.score,
+    effective: recoveredScore(item.score, recovery, passingScore),
+  }));
+  const scored = competencies.flatMap((item) => item.effective ?? []);
+  return {
+    competencies,
+    effective: scored.length ? average(scored) : recoveredScore(score, recovery, passingScore),
+  };
+}
 
 export function emptyRecoveryRecord(studentId: string): StudentRecoveryRecord {
   return {
@@ -297,6 +379,7 @@ function nearPassingOf(input: {
  *   competencias; sin competencias, la CF promedia los períodos (provisional si faltan).
  * - En Secundaria: Completivo = 50% CF + 50% Examen Completivo; Extraordinario = 30% CF + 70% Examen Extraordinario.
  * - Asistencia mínima requerida: 80 %.
+ * - En Inicial y en 1.º y 2.º de Primaria nadie repite: el año termina siempre en promoción.
  * - Un período en curso (suma parcial) no pide RP ni entra en la CF hasta completarse.
  * - La nota nunca se redondea para aprobar: si queda a un paso del mínimo, decide el docente.
  */
@@ -307,6 +390,7 @@ export function computeAnnualStudentRow(input: {
   attendancePercent: number | null;
   profile: EvaluationProfileConfig;
   educationLevel: EducationLevelKey | null;
+  gradeLevel?: string | null;
   /** Períodos cuya nota todavía es una suma parcial. */
   periodsInProgress?: Partial<Record<RecoveryPeriodKey, boolean>>;
   /** Notas de cada competencia por período (C1–C4 o CE), si el perfil las usa. */
@@ -330,22 +414,16 @@ export function computeAnnualStudentRow(input: {
   const periods: AnnualPeriodCell[] = RECOVERY_PERIODS.map((period) => {
     const original = periodScores[period];
     const rec = rpByPeriod[period];
-    // Como en el Excel: la RP del período se aplica a cada competencia que quedó bajo el mínimo.
-    const competencies: AnnualCompetencyCell[] = (input.periodCompetencies?.[period] ?? []).map(
-      (item) => ({
-        key: item.key,
-        label: item.label,
-        original: item.score,
-        effective: recoveredScore(item.score, rec, passingScore),
-      }),
+    const { competencies, effective } = recoverPeriod(
+      original,
+      input.periodCompetencies?.[period] ?? [],
+      rec,
+      passingScore,
     );
     const scoredCompetencies = competencies.filter((item) => item.effective !== null);
-    const effective = scoredCompetencies.length
-      ? average(scoredCompetencies.map((item) => item.effective!))
-      : recoveredScore(original, rec, passingScore);
     const formatted = scaleLabel(profile.scale, effective);
     // Una RP ya es una evaluación terminada; sin ella, una suma parcial aún no es una nota baja.
-    const partial = Boolean(input.periodsInProgress?.[period]) && original !== null;
+    const partial = Boolean(input.periodsInProgress?.[period]);
     const inProgress = partial && rec === null;
     const below = scoredCompetencies.length
       ? scoredCompetencies.some((item) => item.original! < passingScore)
@@ -364,7 +442,12 @@ export function computeAnnualStudentRow(input: {
   });
 
   const graded = periods.filter((item) => item.effective !== null && !item.inProgress);
-  // PC1–PC4: cada competencia promedia sus períodos efectivos; la CF promedia las competencias.
+  // PC1–PC4: cada competencia promedia sus períodos efectivos; la CF promedia las competencias. Un
+  // período calificado con las cuatro partes o con el cuadro directo no tiene competencias: entonces
+  // no hay PC completa y la CF promedia los períodos, para no dejar ninguno fuera.
+  const byCompetency = graded.every((item) =>
+    item.competencies.some((cell) => cell.effective !== null),
+  );
   const competencyKeys = new Map<string, string>();
   for (const item of graded)
     for (const cell of item.competencies)
@@ -372,13 +455,15 @@ export function computeAnnualStudentRow(input: {
   const competencyFinals: AnnualCompetencyFinal[] = [...competencyKeys].map(([key, label]) => ({
     key,
     label,
-    score: average(
-      graded.flatMap((item) =>
-        item.competencies
-          .filter((cell) => cell.key === key && cell.effective !== null)
-          .map((cell) => cell.effective!),
-      ),
-    ),
+    score: byCompetency
+      ? average(
+          graded.flatMap((item) =>
+            item.competencies
+              .filter((cell) => cell.key === key && cell.effective !== null)
+              .map((cell) => cell.effective!),
+          ),
+        )
+      : null,
   }));
   const scoredFinals = competencyFinals.filter((item) => item.score !== null);
   const annualAverage = scoredFinals.length
@@ -454,7 +539,7 @@ export function computeAnnualStudentRow(input: {
       status = 'pendiente';
       statusLabel = 'En progreso';
     }
-  } else if (passes) {
+  } else if (passes || hasNoRetention(educationLevel, input.gradeLevel)) {
     status = 'promovido';
     statusLabel = promoted('Promovido');
   } else {
@@ -465,6 +550,8 @@ export function computeAnnualStudentRow(input: {
   const needsAttention =
     anyPeriodNeedsRecovery ||
     attendanceWarning ||
+    // Promovido sin llegar a lo esperado: pasa de grado, pero necesita acompañamiento.
+    (status === 'promovido' && !passes) ||
     status === 'en_recuperacion' ||
     status === 'aplazado' ||
     status === 'reprobado_asistencia';

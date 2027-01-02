@@ -438,6 +438,17 @@ export function posts(db: DBAdapter, d: Dataset, me: Dataset): Record<string, ()
       courseId,
       rows: rows.map((student) => ({ studentId: student.id, scores: { [me.sheetColumn]: 50 } })),
     }),
+    'period-sheet-cells': () => ({
+      requestId: randomUUID(),
+      courseId,
+      period: 'P3',
+      cells: rows.map((student) => ({
+        studentId: student.id,
+        columnId: me.sheetColumn,
+        before: null,
+        score: 50,
+      })),
+    }),
     'quick-grade-create': () => ({
       courseId,
       period: 'P2',
@@ -449,6 +460,13 @@ export function posts(db: DBAdapter, d: Dataset, me: Dataset): Record<string, ()
         studentId: student.id,
         scores: { [d.quick.columns[0]!.id]: 6 },
       })),
+    }),
+    'quick-grade-cells': () => ({
+      requestId: randomUUID(),
+      courseId,
+      period: 'P2',
+      batchId: d.parts.id,
+      cells: [{ studentId: luis!.id, columnId: d.parts.columns[0]!.id, before: null, score: 20 }],
     }),
     'quick-grade-save-student': () => ({
       courseId,
@@ -608,6 +626,40 @@ export function mixtures(db: DBAdapter, mine: Dataset, other: Dataset) {
         ...(await base('period-sheet-grades')),
         rows: [{ studentId: stranger!.id, scores: { [mine.sheetColumn]: 5 } }],
       }),
+    ],
+    [
+      'period-sheet-cells',
+      'estudiante ajeno',
+      async () => ({
+        ...(await base('period-sheet-cells')),
+        cells: [{ studentId: stranger!.id, columnId: mine.sheetColumn, before: null, score: 5 }],
+      }),
+    ],
+    [
+      'quick-grade-cells',
+      'estudiante ajeno',
+      async () => ({
+        ...(await base('quick-grade-cells')),
+        cells: [
+          {
+            studentId: stranger!.id,
+            columnId: mine.parts.columns[0]!.id,
+            before: null,
+            score: 1,
+          },
+        ],
+      }),
+    ],
+    [
+      'quick-grade-cells',
+      'columna ajena',
+      async () => {
+        const input = (await base('quick-grade-cells')) as { cells: object[] };
+        return {
+          ...input,
+          cells: [{ ...input.cells[0], columnId: other.parts.columns[0]!.id }],
+        };
+      },
     ],
     [
       'quick-grade-save-student',

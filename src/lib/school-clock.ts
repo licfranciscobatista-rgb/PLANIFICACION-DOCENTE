@@ -131,6 +131,16 @@ export function formatReportTimestamp(
   return `${dateStr} · ${timeStr} (${timeZone})`;
 }
 
+/** Día y hora en pocas palabras: «2 ene, 8:15 a. m.». */
+export const formatMoment = (value: string | number, timeZone = DEFAULT_SCHOOL_TIMEZONE) =>
+  new Date(value).toLocaleString('es-DO', {
+    timeZone,
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
 /**
  * Detecta si la hora actual cae dentro de un bloque configurado en "Mi jornada",
  * indicando el bloque activo, el curso asignado (si existe) y los minutos restantes.

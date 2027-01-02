@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { CourseExecutiveReport, DocumentVerification } from '@/lib/model';
 import DocumentVerifier from './document-verifier';
+import ScreenBoundary from './screen-boundary';
 
 const ExecutiveReportView = dynamic(
   () => import('./executive-report').then((mod) => ({ default: mod.ExecutiveReportView })),
@@ -774,7 +775,9 @@ function SharedRecord({ access }: { access: IncomingAccess }) {
         </div>
       ) : view === 'executive' && executive ? (
         <div style={{ padding: '0 16px 20px' }}>
-          <ExecutiveReportView report={executive} readOnly />
+          <ScreenBoundary>
+            <ExecutiveReportView report={executive} readOnly />
+          </ScreenBoundary>
         </div>
       ) : ledger ? (
         <div

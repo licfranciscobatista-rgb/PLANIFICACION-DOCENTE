@@ -6,7 +6,7 @@ import { yearForWorkspace } from './school-years';
  * Sección del respaldo → tabla. Cada una se exporta con todas sus columnas. Una tabla nueva con
  * datos del docente se agrega aquí; `tests/backup.test.ts` avisa si falta.
  */
-const SECTIONS = {
+export const SECTIONS = {
   plans: 'evaluation_plans',
   curriculumSequences: 'curriculum_sequences',
   courses: 'courses',

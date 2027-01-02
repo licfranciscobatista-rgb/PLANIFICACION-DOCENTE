@@ -21,10 +21,17 @@ import {
   ZAxis,
 } from 'recharts';
 import { useRemote } from '@/lib/client';
-import type { Course, CourseExecutiveReport, TeacherProfile } from '@/lib/model';
+import {
+  shortCompetency,
+  type Course,
+  type CourseExecutiveReport,
+  type TeacherProfile,
+} from '@/lib/model';
 import { RISK_LEVEL_META, riskStatus } from '@/lib/student-profile';
+import { documentHeading } from '@/lib/teacher-config';
 import CourseDownloads from './course-downloads';
 import CourseInsights from './course-insights';
+import { plural } from '@/lib/plural';
 
 const numberFormat = new Intl.NumberFormat('es-DO', { maximumFractionDigits: 2 });
 const formatNum = (value: number | null | undefined) =>
@@ -205,6 +212,7 @@ export function ExecutiveReportView({
   );
   const periodTitle =
     report.period === 'ANUAL' ? 'Consolidado anual (P1–P4)' : `Período ${report.period}`;
+  const heading = documentHeading(report.course, teacherProfile);
 
   return (
     <div className="executive-report-body">
@@ -221,8 +229,8 @@ export function ExecutiveReportView({
           <h2>{teacherProfile?.schoolName || 'Centro Educativo'}</h2>
           <p className="muted">
             {teacherProfile?.fullName ? `Docente: ${teacherProfile.fullName}` : 'Registro docente'}
-            {teacherProfile?.subject ? `. Asignatura: ${teacherProfile.subject}` : ''}
-            {teacherProfile?.educationLevel ? `. ${teacherProfile.educationLevel}` : ''}
+            {heading.subject ? `. Asignatura: ${heading.subject}` : ''}
+            {heading.level ? `. ${heading.level}` : ''}
             {teacherProfile?.schoolYear ? `. Año escolar ${teacherProfile.schoolYear}` : ''}
           </p>
         </div>
@@ -232,7 +240,10 @@ export function ExecutiveReportView({
           </strong>
           <span>{periodTitle}</span>
           <span>
-            Corte: {formatDate(report.generatedAt)}. Mínimo aprobatorio: {report.passingScore} pts
+            Corte: {formatDate(report.generatedAt)}.{' '}
+            {report.noRetention
+              ? 'En este grado nadie repite.'
+              : `Mínimo aprobatorio: ${report.passingScore} pts`}
           </span>
         </div>
       </header>
@@ -243,7 +254,7 @@ export function ExecutiveReportView({
           <strong>{summary.activeStudents}</strong>
           <small>
             {summary.inactiveStudents > 0
-              ? `${summary.inactiveStudents} inactivo(s) de ${summary.totalStudents}`
+              ? `${plural(summary.inactiveStudents, 'inactivo')} de ${summary.totalStudents}`
               : `${summary.totalStudents} en lista`}
           </small>
         </div>
@@ -270,11 +281,13 @@ export function ExecutiveReportView({
           <span>Asistencia promedio</span>
           <strong>
             {summary.averageAttendance === null
-              ? 'Sin clases'
+              ? summary.taughtSessions
+                ? 'Por completar'
+                : 'Sin clases'
               : `${formatNum(summary.averageAttendance)} %`}
           </strong>
           <small>
-            {summary.taughtSessions} clases impartidas
+            {plural(summary.taughtSessions, 'clase impartida', 'clases impartidas')}
             {summary.scheduledSessions > 0 ? ` de ${summary.scheduledSessions} prog.` : ''}
           </small>
         </div>
@@ -282,7 +295,7 @@ export function ExecutiveReportView({
           <span>Alertas de seguimiento</span>
           <strong>{summary.atRiskCount + summary.attentionCount}</strong>
           <small>
-            {summary.atRiskCount} prioritario, {summary.attentionCount} seguimiento,{' '}
+            {plural(summary.atRiskCount, 'prioritario')}, {summary.attentionCount} en seguimiento,{' '}
             {summary.onTrackCount} en ruta
           </small>
         </div>
@@ -310,7 +323,9 @@ export function ExecutiveReportView({
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(value) => [`${value} estudiante(s)`, 'Cantidad']} />
+                  <Tooltip
+                    formatter={(value) => [plural(Number(value), 'estudiante'), 'Cantidad']}
+                  />
                   <Bar dataKey="count" name="Estudiantes" radius={[6, 6, 0, 0]} barSize={40}>
                     {report.gradeDistribution.map((entry) => (
                       <Cell key={entry.bucket} fill={entry.color} />
@@ -410,7 +425,7 @@ export function ExecutiveReportView({
               >
                 <BarChart
                   data={report.competencyAverages.map((item) => ({
-                    name: item.label.replace(/^Competencia\s+/i, ''),
+                    name: shortCompetency(item.label),
                     promedio: item.averagePercentage ?? 0,
                   }))}
                   layout="vertical"
@@ -605,10 +620,24 @@ export function ExecutiveReportView({
                     {!row.student.active && <small className="muted"> (inactivo)</small>}
                   </td>
                   {report.availablePeriods.map((p) => (
-                    <td key={p}>{formatNum(row.periodGrades[p])}</td>
+                    <td key={p}>
+                      {row.openPeriods.includes(p) ? (
+                        <span className="pending-label">En curso</span>
+                      ) : (
+                        formatNum(row.periodGrades[p])
+                      )}
+                      {row.beforeRecovery[p] !== undefined && (
+                        <small className="raised-note">
+                          antes de recuperar, {formatNum(row.beforeRecovery[p])}
+                        </small>
+                      )}
+                    </td>
                   ))}
                   <td>
                     <strong>{formatNum(row.finalAverage)}</strong>
+                    {row.finalProvisional && row.finalAverage !== null && (
+                      <small className="muted">provisional</small>
+                    )}
                     {row.raisedFrom !== null && (
                       <small className="raised-note">
                         elevada por el docente; exacta {formatNum(row.raisedFrom)}
