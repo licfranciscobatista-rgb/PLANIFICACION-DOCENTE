@@ -120,3 +120,37 @@ for (const [index, [name, profile]] of Object.entries(PROFILES).entries())
     }
     assert.deepEqual(disagreements, []);
   });
+
+test('la asistencia del año es la misma en la sábana, el registro y el reporte a Dirección', async () => {
+  const owner = 'acuerdo-asistencia';
+  const { course, students } = await randomCourse(db, service, owner, { seed: 711, students: 8 });
+  // Con una clase sin marcar el porcentaje queda pendiente: se completan las de casi todos.
+  await db.query(
+    "UPDATE attendance SET status='P' WHERE owner_id=$1 AND status IS NULL AND student_id<>$2",
+    [owner, students[0]!.id],
+  );
+  for (const student of students.slice(1))
+    await db.query(
+      `INSERT INTO attendance(owner_id,course_id,session_id,student_id,status)
+       SELECT s.owner_id,s.course_id,s.id,$3,'A' FROM class_sessions s
+       WHERE s.owner_id=$1 AND s.course_id=$2
+         AND EXISTS(SELECT 1 FROM attendance a WHERE a.session_id=s.id)
+       ON CONFLICT DO NOTHING`,
+      [owner, course.id, student.id],
+    );
+  const annual = await service.annualRecovery(owner, course.id);
+  const register = await service.registerSummary(owner, course.id);
+  const executive = await service.courseExecutiveReport(owner, course.id, 'ANUAL');
+  let known = 0;
+  for (const row of annual.rows) {
+    const official = register.rows.find((item) => item.student.id === row.student.id)!;
+    const shown = executive.students.find((item) => item.student.id === row.student.id)!;
+    assert.deepEqual(
+      [shown.attendancePercent, shown.absences, shown.tardies],
+      [row.attendancePercent, official.absent, official.late],
+      row.student.name,
+    );
+    if (row.attendancePercent !== null) known++;
+  }
+  assert.ok(known >= 5, `${known} con porcentaje`);
+});

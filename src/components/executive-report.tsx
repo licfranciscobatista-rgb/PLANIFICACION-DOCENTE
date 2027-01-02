@@ -281,7 +281,9 @@ export function ExecutiveReportView({
           <span>Asistencia promedio</span>
           <strong>
             {summary.averageAttendance === null
-              ? 'Sin clases'
+              ? summary.taughtSessions
+                ? 'Por completar'
+                : 'Sin clases'
               : `${formatNum(summary.averageAttendance)} %`}
           </strong>
           <small>

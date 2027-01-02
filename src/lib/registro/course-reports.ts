@@ -86,6 +86,8 @@ export async function courseExecutiveReport(
     (await reader.annualRecovery(ownerId, courseId)).rows.map((row) => [row.student.id, row]),
   );
 
+  const register = new Map(registerSummary.rows.map((row) => [row.student.id, row]));
+
   const avgNumbers = (values: number[]) =>
     values.length ? round(values.reduce((sum, item) => sum + item, 0) / values.length) : null;
 
@@ -142,11 +144,11 @@ export async function courseExecutiveReport(
     const raised = raisedFrom(final);
 
     if (selectedPeriod === 'ANUAL') {
-      const attendanceVals = studentPeriodReports
-        .map((item) => item.attendance.percent)
-        .filter((value): value is number => value !== null);
-      const absences = studentPeriodReports.reduce((sum, item) => sum + item.attendance.absent, 0);
-      const tardies = studentPeriodReports.reduce((sum, item) => sum + item.attendance.late, 0);
+      // La del registro oficial, que es la que decide el 80 % en la sábana. Promediar los
+      // porcentajes de cada período daba otra cifra, y dejaba fuera los que tienen marcas pendientes.
+      const marks = register.get(student.id);
+      const attendance = marks?.attendancePercent ?? null;
+      const tardies = marks?.late ?? 0;
       const gradedActivitiesCount = studentPeriodReports.reduce(
         (sum, item) => sum + item.grades.filter((g) => g.score !== null).length,
         0,
@@ -155,7 +157,6 @@ export async function courseExecutiveReport(
         (sum, item) => sum + item.grades.filter((g) => g.included).length,
         0,
       );
-      const attAvg = avgNumbers(attendanceVals);
       let riskLevel: StudentRiskLevel = 'en_ruta';
       const riskReasons: string[] = [];
       if (noRetention) {
@@ -179,12 +180,12 @@ export async function courseExecutiveReport(
         riskLevel = 'atencion';
         riskReasons.push(`Promedio anual en zona límite (${finalAverage}).`);
       }
-      if (attAvg !== null && attAvg < 80) {
+      if (attendance !== null && attendance < 80) {
         riskLevel = 'apoyo_prioritario';
-        riskReasons.push(`Asistencia anual crítica (${attAvg} %).`);
-      } else if (attAvg !== null && attAvg < 85) {
+        riskReasons.push(`Asistencia anual crítica (${attendance} %).`);
+      } else if (attendance !== null && attendance < 85) {
         if (riskLevel === 'en_ruta') riskLevel = 'atencion';
-        riskReasons.push(`Asistencia anual en seguimiento (${attAvg} %).`);
+        riskReasons.push(`Asistencia anual en seguimiento (${attendance} %).`);
       }
       if (tardies >= 6) {
         if (riskLevel === 'en_ruta') riskLevel = 'atencion';
@@ -198,8 +199,8 @@ export async function courseExecutiveReport(
         selectedGradeLabel: finalAverage === null ? 'Pendiente' : `${finalAverage} / 100`,
         finalAverage,
         raisedFrom: raised,
-        attendancePercent: attAvg,
-        absences,
+        attendancePercent: attendance,
+        absences: marks?.absent ?? 0,
         tardies,
         gradedActivities: gradedActivitiesCount,
         totalActivities: totalActivitiesCount,

@@ -611,7 +611,12 @@ export async function buildCourseFinalPdf(input: {
     },
     {
       label: 'Asistencia media',
-      value: s.averageAttendance === null ? 'Sin clases' : `${fmt(s.averageAttendance)} %`,
+      value:
+        s.averageAttendance !== null
+          ? `${fmt(s.averageAttendance)} %`
+          : s.taughtSessions
+            ? 'Por completar'
+            : 'Sin clases',
       note: plural(s.taughtSessions, 'clase impartida', 'clases impartidas'),
       accent: C_BLUE,
     },
