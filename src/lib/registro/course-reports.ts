@@ -134,13 +134,18 @@ export async function courseExecutiveReport(
         closedGrades[p.period] = null;
       }
     }
-    // Con los cuatro períodos calificados, la nota del año es la de la sábana anual: cuenta la
-    // recuperación, el Completivo, el Extraordinario y lo que decidió el docente si quedó a un paso
-    // del mínimo. Antes de eso, el promedio de los períodos ya cerrados.
+    // La nota del año es la de la sábana anual: cuenta la recuperación, el Completivo, el
+    // Extraordinario y lo que decidió el docente si quedó a un paso del mínimo. Antes de tener los
+    // cuatro períodos también, para que los dos documentos digan lo mismo.
     const final = finals.get(student.id)!;
-    const finalAverage = final.annualProvisional
-      ? avgNumbers(Object.values(closedGrades).filter((value) => value !== null))
-      : final.finalScore;
+    const finalAverage = final.finalScore;
+    const year = {
+      periodGrades,
+      beforeRecovery,
+      openPeriods: final.periods.filter((item) => item.inProgress).map((item) => item.period),
+      finalAverage,
+      finalProvisional: final.annualProvisional,
+    };
     const raised = raisedFrom(final);
 
     if (selectedPeriod === 'ANUAL') {
@@ -193,11 +198,9 @@ export async function courseExecutiveReport(
       }
       return {
         student,
-        periodGrades,
-        beforeRecovery,
+        ...year,
         selectedGrade: finalAverage,
         selectedGradeLabel: finalAverage === null ? 'Pendiente' : `${finalAverage} / 100`,
-        finalAverage,
         raisedFrom: raised,
         attendancePercent: attendance,
         absences: marks?.absent ?? 0,
@@ -224,15 +227,13 @@ export async function courseExecutiveReport(
       : { level: 'en_ruta' as StudentRiskLevel, reasons: [] as string[] };
     return {
       student,
-      periodGrades,
-      beforeRecovery,
+      ...year,
       selectedGrade: activeRep ? settledScore(activeRep) : null,
       selectedGradeLabel: !gradeSummary
         ? 'Pendiente'
         : gradeSummary.inProgress && gradeSummary.value !== 'Pendiente'
           ? `${gradeSummary.value} (en curso)`
           : gradeSummary.value,
-      finalAverage,
       raisedFrom: raised,
       attendancePercent: activeRep?.attendance.percent ?? null,
       absences: activeRep?.attendance.absent ?? 0,

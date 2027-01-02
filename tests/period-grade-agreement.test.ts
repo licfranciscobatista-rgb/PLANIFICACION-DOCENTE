@@ -92,6 +92,14 @@ for (const [index, [name, profile]] of Object.entries(PROFILES).entries())
             `${period} · ${student.name} · recuperada: ficha ${settled}, sábana ${cell.effective}`,
           );
         const inReport = executive.students.find((row) => row.student.id === student.id)!;
+        if (
+          inReport.finalAverage !==
+            annual.rows.find((row) => row.student.id === student.id)!.finalScore ||
+          inReport.openPeriods.includes(period) !== cell.inProgress
+        )
+          disagreements.push(
+            `${period} · ${student.name} · la nota del año o lo que falta no coincide`,
+          );
         if (inReport.periodGrades[period] !== settled)
           disagreements.push(
             `${period} · ${student.name} · recuperada: ficha ${settled}, reporte a Dirección ${inReport.periodGrades[period]}`,

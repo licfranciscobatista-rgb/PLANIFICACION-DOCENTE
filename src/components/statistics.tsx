@@ -291,7 +291,9 @@ export default function StatisticsPanel({
         report.students
           .filter((row) => row.student.active)
           .map((row) => {
+            // Lo acumulado en un período en curso no es una nota: no sirve para medir un avance.
             const values = PERIODS.slice(0, periodIndex + 1)
+              .filter((key) => !row.openPeriods.includes(key))
               .map((key) => row.periodGrades[key])
               .filter((value): value is number => value !== null && value !== undefined);
             if (values.length < 2) return null;

@@ -34,6 +34,9 @@ export const shortDate = (value: string) => {
 export const issuedNow = () => `Emitido: ${formatReportTimestamp().replace(/ \(.*\)$/, '')}`;
 
 /** Lo que Helvetica sabe escribir (Windows-1252). Con otro signo, pdf-lib se niega a dibujar. */
+/** Nota al pie de las tablas que marcan con † un período recuperado. */
+export const RECOVERED_NOTE =
+  '† Con recuperación. La nota de antes está en la sábana anual y en la ficha del estudiante.';
 const PRINTABLE = /[\x20-\x7E\xA0-\xFF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
 const REPLACEMENTS: Record<string, string> = { '→': '->', '←': '<-', '≥': '>=', '≤': '<=' };
 

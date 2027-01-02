@@ -1159,10 +1159,13 @@ export interface CourseExecutiveReport {
     periodGrades: Record<string, number | null>;
     /** La nota de antes, solo en los períodos que se recuperaron. */
     beforeRecovery: Record<string, number>;
+    /** Los que la sábana muestra «En curso»: su cifra es lo acumulado, todavía no es una nota. */
+    openPeriods: string[];
     selectedGrade: number | null;
     selectedGradeLabel: string;
     /** Nota final del año según la sábana anual; mientras falten períodos, lo que lleva. */
     finalAverage: number | null;
+    finalProvisional: boolean;
     /** Nota exacta de quien el docente elevó al mínimo. */
     raisedFrom: number | null;
     attendancePercent: number | null;

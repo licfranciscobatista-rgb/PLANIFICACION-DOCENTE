@@ -36,6 +36,7 @@ import {
   M,
   PAGE_H,
   PAGE_W,
+  RECOVERED_NOTE,
   drawHeader,
   drawKpiRow,
   drawSignatures,
@@ -893,8 +894,10 @@ export async function buildCourseFinalPdf(input: {
       const values = [
         String(row.student.number).padStart(2, '0'),
         `${row.student.name}${row.student.active ? '' : ' (Inact.)'}`,
-        ...periodsCols.map(
-          (p) => `${fmt(row.periodGrades[p])}${row.beforeRecovery[p] === undefined ? '' : '†'}`,
+        ...periodsCols.map((p) =>
+          row.openPeriods.includes(p)
+            ? 'En curso'
+            : `${fmt(row.periodGrades[p])}${row.beforeRecovery[p] === undefined ? '' : '†'}`,
         ),
         `${fmt(row.finalAverage)}${row.raisedFrom === null ? '' : '*'}`,
         row.attendancePercent === null ? '—' : `${fmt(row.attendancePercent)}%`,
@@ -933,7 +936,9 @@ export async function buildCourseFinalPdf(input: {
     const raised = slice.filter((row) => row.raisedFrom !== null);
     const notes = [
       slice.some((row) => periodsCols.some((p) => row.beforeRecovery[p] !== undefined)) &&
-        '† Con recuperación. La nota de antes está en la sábana anual y en la ficha del estudiante.',
+        RECOVERED_NOTE,
+      slice.some((row) => row.finalProvisional && row.finalAverage !== null) &&
+        'La nota final es provisional mientras falten períodos por calificar: promedia los que ya tienen nota.',
       raised.length > 0 &&
         `* Nota final elevada por decisión del docente. Notas exactas: ${raised.map((row) => `N.º ${row.student.number}, ${fmt(row.raisedFrom)}`).join('; ')}.`,
     ].filter((note) => note !== false);

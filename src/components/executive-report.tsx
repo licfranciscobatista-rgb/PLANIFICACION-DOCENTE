@@ -621,7 +621,11 @@ export function ExecutiveReportView({
                   </td>
                   {report.availablePeriods.map((p) => (
                     <td key={p}>
-                      {formatNum(row.periodGrades[p])}
+                      {row.openPeriods.includes(p) ? (
+                        <span className="pending-label">En curso</span>
+                      ) : (
+                        formatNum(row.periodGrades[p])
+                      )}
                       {row.beforeRecovery[p] !== undefined && (
                         <small className="raised-note">
                           antes de recuperar, {formatNum(row.beforeRecovery[p])}
@@ -631,6 +635,9 @@ export function ExecutiveReportView({
                   ))}
                   <td>
                     <strong>{formatNum(row.finalAverage)}</strong>
+                    {row.finalProvisional && row.finalAverage !== null && (
+                      <small className="muted">provisional</small>
+                    )}
                     {row.raisedFrom !== null && (
                       <small className="raised-note">
                         elevada por el docente; exacta {formatNum(row.raisedFrom)}

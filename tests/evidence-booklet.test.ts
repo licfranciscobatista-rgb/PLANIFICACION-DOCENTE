@@ -7,6 +7,7 @@ import { createTestDatabase, type DBAdapter } from '../src/lib/db';
 import { activityEvidence, buildEvidenceBooklet } from '../src/lib/evidence-booklet';
 import type { Course } from '../src/lib/model';
 import { pdfText as printable } from '../src/lib/pdf-kit';
+import { emptyRecoveryRecord } from '../src/lib/recovery';
 import { round2 } from '../src/lib/rounding';
 import { RegistroService } from '../src/lib/service';
 import { buildStudentFamilyPdf } from '../src/lib/student-reports-pdf';
@@ -152,4 +153,28 @@ test('un nombre con signos que Helvetica no tiene no impide ningún PDF', async 
   ];
   for (const bytes of documents) assert.ok(bytes.byteLength > 1500);
   assert.match(await pdfText(documents[0]!), /Zoë D’Óleo/);
+});
+
+test('un período recuperado sale con su recuperación, como en los demás documentos', async () => {
+  const teacher = 'cuadernillo-recuperado';
+  const { course: other, students } = await randomCourse(db, service, teacher, {
+    seed: 604,
+    students: 5,
+  });
+  await service.saveRecoveries(teacher, {
+    courseId: other.id,
+    rows: students.map((student) => ({ ...emptyRecoveryRecord(student.id), rp2: 80 })),
+  });
+  const booklet = await service.evidenceBooklet(teacher, other.id, 'P2');
+  const text = await pdfText(await buildEvidenceBooklet(booklet));
+  const annual = await service.annualRecovery(teacher, other.id);
+  let recovered = 0;
+  for (const row of annual.rows) {
+    const period = row.periods.find((item) => item.period === 'P2')!;
+    if (period.effective === period.original) continue;
+    recovered++;
+    assert.ok(text.includes(`${period.effective}†`), `${row.student.name}: ${period.effective}`);
+  }
+  assert.ok(recovered > 0);
+  assert.match(text, /† Con recuperación/);
 });
