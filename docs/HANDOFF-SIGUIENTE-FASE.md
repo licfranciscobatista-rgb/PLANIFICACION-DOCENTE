@@ -8,7 +8,7 @@ Documento para que otra persona u otra IA siga exactamente donde quedó este tra
 
 - **`main`:** `fd1c6ea`. Ya tiene unidos el pull request [#6](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/6) (este trabajo), el de Windows y la restauración con la reimportación.
 - **Pull request [#7](https://github.com/licfranciscobatista-rgb/PLANIFICACION-DOCENTE/pull/7)**, abierto: la rama `claude/inspiring-bohr-fsxqpd` corrige la publicación, los informes para padres y el acta. Incluye lo que esta rama tenía hasta `efb0f77` (sección 1.4).
-- **Rama `claude/wonderful-bardeen-bjw608`:** sigue encima de ese pull request, desde `322d077`, con lo de la sección 1.5. Sin pull request propio. Último commit con código: `b2e0965`. Como contiene todo el #7, un solo pull request de esta rama a `main` bastaría para publicar las dos.
+- **Rama `claude/wonderful-bardeen-bjw608`:** sigue encima de ese pull request, desde `322d077`, con lo de la sección 1.5. Último commit con código: `8688b45`. Como contiene todo el #7, el pull request de esta rama a `main` basta para publicar las dos.
 - **En producción sigue `d563fea`**, la versión anterior a #6: el despliegue de `fd1c6ea` falló. No se tocaron ni la base ni el servicio publicado. Causa y arreglo, en la sección 1.4.
 - **Dependencias:** ninguna nueva.
 
@@ -104,6 +104,7 @@ Son los fallos de la [sección 8 de HANDOFF-LOCAL](HANDOFF-LOCAL.md) que quedaba
 | El reporte a Dirección mezclaba períodos sin recuperar con una final recuperada, daba una nota provisional distinta de la sábana y promediaba la asistencia por período: alguien con tres ausencias y cuatro excusas salía con 100 %. | Las tres cifras salen de la sábana y del registro oficial. Los períodos recuperados llevan `†`, también en el cuadernillo; los que faltan dicen «En curso». | `5436015`, `40fe5b7`, `9ca5982` |
 | En modo oscuro no se leían los campos del encabezado de la captura directa. | `features.css`. | `dfaf6ca` |
 | Las clases posteriores al retiro dejaban libretas pendientes en el resumen por competencias. | `period-competencies.ts`. | `d80e818` |
+| **Las actividades creadas desde el menú nacían siempre en P2,** aunque el período activo fuera otro. Desde febrero habrían ido al período equivocado. También está en la versión publicada. | Actividades sigue al período activo hasta que se elija otro. Lo destapó un recorrido que fallaba según el orden; ahora cada uno empieza con P2 activo (`tests/flujos/apoyo.ts`). | `8688b45` |
 | Textos, plurales, la sábana «sin cerrar» y las tablas que el teclado no alcanzaba. | Varios. | `cf256d9` |
 
 `report()` pasó de 790 líneas en una función a cuatro módulos. El resultado se comparó con el anterior en 1 600 informes al azar, con todas las formas de calificar: idéntico.
@@ -219,7 +220,7 @@ Resultados de la rama de la sección 1, en Linux con Chromium.
 | `npm test` con las variables de Render y Node.js 24.22.1 | 381 de 381, en 5 min 43 s |
 | `npm test` con `TEST_DATABASE_URL` (suma concurrencia en PostgreSQL 16) | 469 de 469 |
 | La suite completa con PostgreSQL 16 en lugar de la base embebida | 435 de 440. Las cinco restantes reabren una base en disco, algo que solo existe en la embebida: `workflow.test.ts` (reapertura y la exportación que depende de ella) y las tres de `schema-migrations.test.ts` |
-| `npm run test:flujos` | 42 de 42 |
+| `npm run test:flujos` | 43 de 43, en una sola ejecución y en su orden |
 | `npm run test:ui` | 142 de 142 en accesibilidad, recorridos y errores de consola, **sin comparar capturas** (`--ignore-snapshots`): las de referencia son de Windows con Edge |
 | `npm run build` | Correcto, también con las variables de Render |
 | Arranque como en Render (`db:migrate` dos veces y `npm start`) | Responde 200 en `/api/health`; sin sesión no entrega datos |
