@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createTestDatabase, type DBAdapter } from '../src/lib/db';
 import { buildClosingArchivePdf } from '../src/lib/closing-archive-pdf';
@@ -124,4 +125,46 @@ test('la sábana para firmar dice en qué va el curso', async () => {
   assert.match(await label(), /recuperación, con P1 y P2 cerrados/);
   await close('ANUAL');
   assert.match(await label(), /recuperación, con el año cerrado/);
+});
+
+test('después de retirarse, las clases no le dejan nada pendiente en ninguna parte del informe', async () => {
+  const owner = 'retiro';
+  const { course, student } = await levelCourse(owner, 'secundaria_c2_academica', '5.º');
+  const pass = (date: string, status: 'P' | 'R') =>
+    service.saveAttendance(owner, {
+      requestId: randomUUID(),
+      courseId: course.id,
+      date,
+      block: 1,
+      revision: 0,
+      lessonType: 'teoria',
+      rows: [{ studentId: student, status }],
+    });
+  await pass('2026-11-16', 'P');
+  await pass('2026-11-17', 'P');
+  await pass('2026-11-18', 'R');
+  // Las clases siguientes se impartieron: otra persona del curso tiene marca.
+  const [other] = await service.importRoster(owner, course.id, [
+    { externalId: 'N-2', number: 2, name: 'Luis Dos' },
+  ]);
+  await service.saveAttendance(owner, {
+    requestId: randomUUID(),
+    courseId: course.id,
+    date: '2026-11-19',
+    block: 1,
+    revision: 0,
+    lessonType: 'teoria',
+    rows: [{ studentId: other!.id, status: 'P' }],
+  });
+  const report = await service.report(owner, course.id, student, 'P2');
+  assert.deepEqual(
+    report.timeline.map((session) => session.status),
+    ['P', 'P', 'R', 'R'],
+  );
+  const notebook = report.categories.find((category) => category.key === 'notebook')!;
+  assert.equal(notebook.pending, 2);
+  const { pending, possible } = report.competencies.find(
+    (competency) => competency.key === 'logico_matematica',
+  )!;
+  assert.deepEqual({ pending, possible }, { pending: 2, possible: notebook.rawPossible });
 });
