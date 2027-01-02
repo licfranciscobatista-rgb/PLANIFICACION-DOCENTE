@@ -19,10 +19,15 @@ test('un examen creado en Mis actividades se califica enseguida', async ({ page 
   await accesible(page);
   await ventana.getByRole('button', { name: /Crear actividad lista para calificar/ }).click();
   await expect(ventana).toHaveCount(0);
-  const { activities } = await api<Bootstrap>(page, 'bootstrap');
-  expect(activities.find((item) => item.title === 'Examen de vectores')).toBeTruthy();
+  const { activities, courses } = await api<Bootstrap>(page, 'bootstrap');
+  const examen = activities.find((item) => item.title === 'Examen de vectores');
+  const { code } = courses.find((item) => item.id === examen?.courseId)!;
 
   await ir(page, 'Calificaciones', 'Calificar');
+  await page
+    .getByRole('group', { name: 'Seleccionar curso' })
+    .getByRole('button', { name: new RegExp(code) })
+    .click();
   await expect(page.getByText(/todavía no aparece aquí porque falta configurarla/)).toHaveCount(0);
   await expect(page.getByText('Examen de vectores').first()).toBeVisible();
 });
