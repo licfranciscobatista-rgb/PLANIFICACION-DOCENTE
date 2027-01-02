@@ -53,8 +53,7 @@ export function useCellDraft(name: string, saved: Scores, maximums: Record<strin
   }
   const { accepted, typed } = current;
   const base = useMemo(() => withCells(saved, accepted), [saved, accepted]);
-  const scores = useMemo(() => withCells(base, typed), [base, typed]);
-  /** Lo que falta por guardar. Un renglón que ya no está en la tabla se conserva, pero no se envía. */
+  /** Lo que falta por guardar. Lo de un renglón que ya no se edita aquí se conserva, pero no cuenta. */
   const cells = useMemo(
     () =>
       typed.flatMap((cell): ScoreCell[] => {
@@ -65,6 +64,7 @@ export function useCellDraft(name: string, saved: Scores, maximums: Record<strin
       }),
     [typed, base, saved, maximums],
   );
+  const scores = useMemo(() => withCells(base, cells), [base, cells]);
   useEffect(() => {
     try {
       if (typed.length) localStorage.setItem(key, JSON.stringify(typed));
@@ -84,12 +84,11 @@ export function useCellDraft(name: string, saved: Scores, maximums: Record<strin
   function write(updates: Update[]) {
     setState((now) => {
       const next = new Map(now.typed.map((cell) => [cellId(cell), cell]));
+      const known = withCells(now.saved, now.accepted);
       for (const { studentId, columnId, score } of updates) {
         const place = { studentId, columnId };
         const earlier = next.get(cellId(place));
-        const before = earlier
-          ? earlier.before
-          : scoreAt(withCells(now.saved, now.accepted), place);
+        const before = earlier ? earlier.before : scoreAt(known, place);
         if (before !== undefined && sameScore(before, score)) next.delete(cellId(place));
         else next.set(cellId(place), { ...place, score, before });
       }
