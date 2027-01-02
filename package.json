@@ -7,15 +7,15 @@
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "next typegen && tsc --noEmit",
-    "lint": "oxlint -c .oxlintrc.json src tests scripts",
+    "lint": "oxlint -c .oxlintrc.json src tests scripts public",
     "test": "tsx --no-wasm-code-gc --import ./tests/support/entorno.ts --test --test-concurrency=1 tests/*.test.ts",
     "test:ui": "next build && playwright test",
     "test:flujos": "next build && playwright test -c playwright.flujos.config.ts",
     "test:ui:actualizar": "next build && playwright test --update-snapshots",
     "knip": "knip",
     "db:migrate": "tsx scripts/migrate.ts",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"tests/**/*.{ts,mjs}\" \"scripts/**/*.{ts,mjs}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.{ts,mjs}\" \"scripts/**/*.{ts,mjs}\""
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"tests/**/*.{ts,mjs}\" \"scripts/**/*.{ts,mjs}\" \"public/*.js\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.{ts,mjs}\" \"scripts/**/*.{ts,mjs}\" \"public/*.js\""
   },
   "engines": {
     "node": ">=22.0.0 <25.0.0"

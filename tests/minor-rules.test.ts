@@ -85,7 +85,7 @@ test('en el Excel, las competencias de un período promedian su nota', async () 
   const [grade] = column(/^Nota P2$/);
   const [effective] = column(/^Efectiva P2$/);
   let compared = 0;
-  for (const cells of rows.filter((item) => /^Estudiante R91/.test(item.get(3) ?? ''))) {
+  for (const cells of rows.filter((item) => (item.get(3) ?? '').startsWith('Estudiante R91'))) {
     const scores = column(/^C\d/).flatMap((at) => {
       const value = Number(cells.get(at));
       return Number.isFinite(value) ? [value] : [];

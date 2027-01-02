@@ -55,6 +55,7 @@ import { otherEnrolments } from '@/lib/student-identity';
 import { documentHeading } from '@/lib/teacher-config';
 import { useEvaluationProfile } from './evaluation-profile-context';
 import NearPassingPanel from './near-passing';
+import ScreenBoundary from './screen-boundary';
 import StudentOtherCourses from './student-other-courses';
 import type { PeriodEvolutionPoint } from './student-profile-charts';
 import { plural } from '@/lib/plural';
@@ -655,17 +656,19 @@ function StudentProfileContent({
 
           {profileSection === 'progress' && (
             <>
-              <StudentProfileCharts
-                report={report}
-                periodPoints={periodEvolution}
-                selectedPeriods={comparisonPeriods}
-                availablePeriods={orderedPlans.map((item) => item.period)}
-                periodReports={effectivePeriodReports}
-                onTogglePeriod={toggleComparisonPeriod}
-                passingScore={passingScore}
-                mode={audience}
-                words={words}
-              />
+              <ScreenBoundary>
+                <StudentProfileCharts
+                  report={report}
+                  periodPoints={periodEvolution}
+                  selectedPeriods={comparisonPeriods}
+                  availablePeriods={orderedPlans.map((item) => item.period)}
+                  periodReports={effectivePeriodReports}
+                  onTogglePeriod={toggleComparisonPeriod}
+                  passingScore={passingScore}
+                  mode={audience}
+                  words={words}
+                />
+              </ScreenBoundary>
               {/* No interpretamos un período vacío como buen o mal rendimiento. */}
               {annual.loading ? (
                 <div className="loading-state" role="status">

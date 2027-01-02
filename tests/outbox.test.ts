@@ -11,7 +11,7 @@ import {
   saveCapture,
   startOutbox,
 } from '../src/lib/capture-queue';
-import { keepUnchanged, readRemote } from '../src/lib/client';
+import { forgetSeen, keepUnchanged, readRemote } from '../src/lib/client';
 import type { AttendanceMark, AttendanceView, GradesView } from '../src/lib/model';
 import {
   Outbox,
@@ -22,7 +22,9 @@ import {
   sessionTarget,
   type PendingSave,
 } from '../src/lib/outbox';
+import { startOfflineCopy } from '../src/lib/offline-copy';
 import { RegistroService } from '../src/lib/service';
+import { fakeCaches } from './support/almacen';
 import { fakeBrowser, MemoryStorage, type Network } from './support/browser';
 import { seeded } from './support/random-course';
 
@@ -40,12 +42,17 @@ describe('guardados sin conexión', () => {
     db = await createTestDatabase();
     service = new RegistroService(db, { today: () => TODAY });
   });
-  after(() => db.close());
-  beforeEach(() => {
+  after(async () => {
+    Reflect.deleteProperty(globalThis, 'caches');
+    await db.close();
+  });
+  beforeEach(async () => {
     stop();
     owner = `docente-${++sequence}`;
     browser = fakeBrowser(service, () => owner);
-    forgetLocalWork();
+    await forgetLocalWork();
+    Object.assign(globalThis, { caches: fakeCaches().caches });
+    await startOfflineCopy(owner);
     stop = startOutbox(owner);
   });
 
@@ -395,7 +402,7 @@ describe('guardados sin conexión', () => {
 
   /*
    * El docente trabaja un buen rato con una red que falla de todas las formas posibles: guarda,
-   * corrige, cambia de pantalla y vuelve. En todo momento debe ver lo último que escribió, y al
+   * corrige, cambia de pantalla, cierra la página y vuelve. En todo momento debe ver lo último que escribió, y al
    * final el servidor debe tener exactamente eso, una sola vez.
    */
   const [first, last] = (process.env.JORNADAS ?? '1-12').split('-').map(Number);
@@ -443,7 +450,7 @@ describe('guardados sin conexión', () => {
         const date = random.pick(dates);
         const view = sessions.get(date)!;
         const target = sessionTarget(course.id, date, 1);
-        switch (random.int(0, 5)) {
+        switch (random.int(0, 6)) {
           case 0:
           case 1: {
             for (const row of view.rows)
@@ -516,8 +523,16 @@ describe('guardados sin conexión', () => {
             grades.activity.revision = receipt.revision;
             break;
           }
-          case 4: {
-            // Cambia de pantalla y regresa: debe encontrar lo último que escribió.
+          case 4:
+          case 5: {
+            // Cambia de pantalla y regresa, o cierra la página y la abre otra vez, con o sin red:
+            // debe encontrar lo último que escribió.
+            if (random.chance(0.5)) {
+              if (random.chance(0.5)) await settle();
+              stop();
+              forgetSeen();
+              stop = startOutbox(owner);
+            }
             const again = await openSession(date);
             assert.deepEqual(visible(again), visible(view), `paso ${step}: asistencia`);
             assert.equal(again.session.revision, view.session.revision, `paso ${step}: revisión`);

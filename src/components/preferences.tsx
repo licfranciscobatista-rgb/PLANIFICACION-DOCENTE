@@ -20,6 +20,7 @@ import {
 import { ApiError, apiGet, downloadJson, errorText } from '@/lib/client';
 import { buildLedgerCsv } from '@/lib/grade-capture-helpers';
 import type { Course, TeacherLedgerSummary } from '@/lib/model';
+import { canReopen } from '@/lib/offline-copy';
 import { buildAnnualRecoveryCsv, type CourseAnnualRecoverySummary } from '@/lib/recovery';
 import { useEvaluationProfile } from './evaluation-profile-context';
 
@@ -61,6 +62,26 @@ async function downloadFromServer(url: string, fallbackName: string) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+/** Si este equipo puede abrir el registro sin conexión: conviene saberlo antes de ir al aula. */
+function OfflineCopy() {
+  const [ready, setReady] = useState<boolean>();
+  useEffect(() => {
+    void canReopen().then(setReady, () => setReady(false));
+  }, []);
+  return (
+    <section className="panel preferences-section" aria-labelledby="preferences-offline">
+      <h2 id="preferences-offline">Trabajar sin internet</h2>
+      <p>
+        {ready === undefined
+          ? 'Comprobando este equipo…'
+          : ready
+            ? 'Este equipo está listo. Sin conexión puedes cerrar y abrir la página, ver lo último que consultaste y pasar lista; se enviará cuando vuelva el internet. La copia dura siete días y se borra al cerrar sesión.'
+            : 'Este equipo todavía no puede abrir el registro sin conexión. Recarga la página con internet y vuelve aquí. Si sigue igual, este navegador no lo permite; pasa, por ejemplo, en una ventana privada.'}
+      </p>
+    </section>
+  );
 }
 
 export default function PreferencesPanel({
@@ -147,7 +168,9 @@ export default function PreferencesPanel({
       <div className="section-heading">
         <div>
           <h1>Configuración</h1>
-          <p className="muted">Apariencia de la página y descargas de tu registro.</p>
+          <p className="muted">
+            Apariencia de la página, trabajo sin internet y descargas de tu registro.
+          </p>
         </div>
       </div>
 
@@ -216,6 +239,8 @@ export default function PreferencesPanel({
           </div>
         </fieldset>
       </section>
+
+      <OfflineCopy />
 
       <section className="panel preferences-section" aria-labelledby="preferences-export">
         <h2 id="preferences-export">Exportación</h2>

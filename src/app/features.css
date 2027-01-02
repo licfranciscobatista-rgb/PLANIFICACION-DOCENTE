@@ -655,3 +655,6 @@ dialog.popup {
   color: var(--muted);
   font-weight: 400;
 }
+.offline-copy {
+  margin-bottom: 16px;
+}

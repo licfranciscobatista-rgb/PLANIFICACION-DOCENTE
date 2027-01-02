@@ -1,11 +1,15 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createAuthClient } from '@neon/auth/next';
 import { LoaderCircle, ShieldCheck, BadgeCheck } from 'lucide-react';
 import type { Bootstrap, EvaluationPlan } from '@/lib/model';
 import { apiPost, errorText, formatDate, useRemote } from '@/lib/client';
 import { forgetLocalWork, pendingBeforeSignOut, startOutbox } from '@/lib/capture-queue';
+import { keepPage, startOfflineCopy } from '@/lib/offline-copy';
+import { formatMoment } from '@/lib/school-clock';
+import ScreenBoundary from './screen-boundary';
+import { useSchoolDay } from './use-school-day';
 import { AttendancePanel, AttendanceSummaryPanel, GradesPanel } from './captures';
 import TeacherLedgerPanel from './ledger';
 import StudentPanel, { RosterWorkbookImportPanel } from './students';
@@ -107,12 +111,23 @@ export default function RegistroApp({
   const [planTargetPeriod, setPlanTargetPeriod] = useState('');
   const [registerDate, setRegisterDate] = useState('');
   const [registerBlock, setRegisterBlock] = useState(1);
-  const data = boot.data;
+  const today = useSchoolDay(boot.data?.today, boot.seenAt);
+  const data = useMemo(
+    () => boot.data && { ...boot.data, today: today ?? boot.data.today },
+    [boot.data, today],
+  );
   const course = data?.courses.find((c) => c.id === courseId) || data?.courses[0];
   // Pone al día los datos sin desmontar la pantalla: siguen a la vista el aviso de lo guardado, el
   // lugar de la página y lo que esté abierto.
   const refresh = () => boot.refresh().catch(() => boot.reload());
-  useEffect(() => startOutbox(accountId || 'demo'), [accountId]);
+  const account = accountId || 'demo';
+  useEffect(() => startOutbox(account), [account]);
+  useEffect(() => void startOfflineCopy(account).catch(() => undefined), [account]);
+  // Con los datos ya en pantalla, esta página queda lista para abrir otra vez sin internet.
+  const loaded = Boolean(boot.data) && !boot.offline;
+  useEffect(() => {
+    if (loaded) void keepPage(account).catch(() => undefined);
+  }, [loaded, account]);
   async function signOut() {
     const pending = await pendingBeforeSignOut();
     if (
@@ -123,7 +138,7 @@ export default function RegistroApp({
     )
       return;
     await createAuthClient().signOut();
-    forgetLocalWork();
+    await forgetLocalWork();
     window.location.assign('/auth/sign-in');
   }
   const globalView =
@@ -271,6 +286,13 @@ export default function RegistroApp({
                 </span>
               </div>
             )}
+            {boot.offline && data && (
+              <div className="notice warning offline-copy" role="status">
+                No hay conexión con el servidor. Ves lo último que se consultó en este equipo, el{' '}
+                {formatMoment(boot.seenAt)}. Puedes pasar lista y calificar: se enviará cuando
+                vuelva.
+              </div>
+            )}
             {data?.account && data.account.status !== 'paid' && (
               <div className="plan-banner" role="note">
                 <BadgeCheck size={17} />
@@ -343,7 +365,7 @@ export default function RegistroApp({
                 </button>
               </div>
             ) : data && (course || WITHOUT_COURSES.includes(view)) ? (
-              <div
+              <ScreenBoundary
                 key={view + (globalView ? '' : (course?.id ?? 'none'))}
                 className="view-transition"
               >
@@ -717,7 +739,7 @@ export default function RegistroApp({
                     }}
                   />
                 )}
-              </div>
+              </ScreenBoundary>
             ) : null}
           </main>
           <footer className="app-footer">
